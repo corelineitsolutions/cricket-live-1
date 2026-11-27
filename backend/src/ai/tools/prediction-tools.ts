@@ -46,10 +46,11 @@ export function resolveTeamHint(
   const re = TEAM_ALIAS_RE[alias.toLowerCase()];
   if (!re) return null;
   for (const side of [match.localTeam, match.visitorTeam]) {
-    const name = side.name ?? '';
+    if (side.sportmonksId == null || !side.name) continue;
+    const name = side.name;
     const short = side.shortName ?? '';
     if (re.test(name) || re.test(short)) {
-      return { sportmonksId: side.sportmonksId, name: side.name };
+      return { sportmonksId: side.sportmonksId, name };
     }
   }
   return null;
