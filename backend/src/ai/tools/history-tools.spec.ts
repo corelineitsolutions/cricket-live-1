@@ -353,6 +353,105 @@ describe('AI history tools', () => {
     expect(res.label).toContain('2019');
   });
 
+  it('infers IPL season winner from last match when match_number is numeric (original CSV)', async () => {
+    db.rows.histMatch.push(
+      {
+        id: 10,
+        eventName: 'Indian Premier League',
+        season: '2024',
+        startDate: new Date('2024-05-26T00:00:00.000Z'),
+        matchType: 'T20',
+        gender: 'male',
+        matchNumber: '74',
+        outcome: 'WIN',
+        winByRuns: null,
+        winByWickets: 8,
+        eliminatorTeam: null,
+        method: null,
+        team1: { name: 'Sunrisers Hyderabad' },
+        team2: { name: 'Kolkata Knight Riders' },
+        winner: { name: 'Kolkata Knight Riders' },
+      },
+      {
+        id: 9,
+        eventName: 'Indian Premier League',
+        season: '2024',
+        startDate: new Date('2024-05-24T00:00:00.000Z'),
+        matchType: 'T20',
+        gender: 'male',
+        matchNumber: '73',
+        outcome: 'WIN',
+        winByRuns: 27,
+        winByWickets: null,
+        eliminatorTeam: null,
+        method: null,
+        team1: { name: 'Sunrisers Hyderabad' },
+        team2: { name: 'Rajasthan Royals' },
+        winner: { name: 'Sunrisers Hyderabad' },
+      },
+    );
+    const res = await run('get_event_results', {
+      event: 'Indian Premier League',
+      year: 2024,
+      format: 'T20',
+    });
+    expect(res.ok).toBe(true);
+    expect(res.data.tournamentWinner).toBe('Kolkata Knight Riders');
+    expect(res.data.final).toMatchObject({
+      matchNumber: '74',
+      teams: ['Sunrisers Hyderabad', 'Kolkata Knight Riders'],
+    });
+    expect(String(res.data.note)).toMatch(/last match of the season/i);
+  });
+
+  it('counts IPL titles from last match per season when Final labels are absent', async () => {
+    db.rows.histMatch.push(
+      {
+        id: 21,
+        eventName: 'Indian Premier League',
+        season: '2024',
+        startDate: new Date('2024-05-26T00:00:00.000Z'),
+        matchType: 'T20',
+        gender: 'male',
+        matchNumber: '74',
+        winnerId: 1,
+        winner: { id: 1, name: 'Kolkata Knight Riders' },
+      },
+      {
+        id: 20,
+        eventName: 'Indian Premier League',
+        season: '2024',
+        startDate: new Date('2024-04-01T00:00:00.000Z'),
+        matchType: 'T20',
+        gender: 'male',
+        matchNumber: '1',
+        winnerId: 2,
+        winner: { id: 2, name: 'Chennai Super Kings' },
+      },
+      {
+        id: 11,
+        eventName: 'Indian Premier League',
+        season: '2023',
+        startDate: new Date('2023-05-29T00:00:00.000Z'),
+        matchType: 'T20',
+        gender: 'male',
+        matchNumber: '74',
+        winnerId: 2,
+        winner: { id: 2, name: 'Chennai Super Kings' },
+      },
+    );
+    const res = await run('get_event_titles', { event: 'Indian Premier League', format: 'T20' });
+    expect(res.ok).toBe(true);
+    expect(res.data.finalCount).toBe(2);
+    expect(res.data.top).toMatchObject({ team: 'Chennai Super Kings', titles: 1 });
+    expect(res.data.leaders).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ team: 'Chennai Super Kings', titles: 1 }),
+        expect.objectContaining({ team: 'Kolkata Knight Riders', titles: 1 }),
+      ]),
+    );
+  });
+
   it('returns tournament batting leaders without requiring a player name', async () => {
     db.$queryRaw.mockResolvedValueOnce([
       { personId: 'aaaaaaaa', name: 'RG Sharma', matches: 9, innings: 9, runs: 648, hundreds: 5, highest: 140 },

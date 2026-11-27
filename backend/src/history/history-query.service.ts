@@ -205,6 +205,22 @@ export class HistoryQueryService {
   }
 
   /**
+   * Cricsheet original CSV stores match_number as an integer for most league/cup games.
+   * Only some files put the literal "final" there — never treat "eliminator" as the trophy match.
+   */
+  private isLabelledFinal(matchNumber: string | null | undefined): boolean {
+    return !!matchNumber && /final/i.test(matchNumber) && !/semi|quarter|eliminator|play.?off/i.test(matchNumber);
+  }
+
+  private seasonKey(season: string | null | undefined, startDate: Date | string | null | undefined): string {
+    const fromSeason = season?.trim();
+    if (fromSeason) return fromSeason;
+    if (startDate instanceof Date) return String(startDate.getUTCFullYear());
+    if (typeof startDate === 'string' && startDate.length >= 4) return startDate.slice(0, 4);
+    return '';
+  }
+
+  /**
    * Batting totals for one player limited to matches whose Cricsheet event_name contains
    * `eventContains` (e.g. "World Cup"). Fixed SQL with bound parameters only.
    */
@@ -337,7 +353,8 @@ export class HistoryQueryService {
 
   /**
    * Matches whose event_name contains `eventContains`, optionally limited by year / format / gender.
-   * Highlights a Final when match_number says so; otherwise the latest dated match in the filter.
+   * Prefer a match_number Final when present; otherwise the last dated match of the season
+   * (Cricsheet original CSV uses numeric match_number, so Final is usually unlabelled).
    */
   async eventResults(
     eventContains: string,
@@ -375,12 +392,26 @@ export class HistoryQueryService {
       eliminator: m.eliminatorTeam,
       method: m.method,
     }));
-    const isFinalNumber = (n: string | null) =>
-      !!n && /final/i.test(n) && !/semi|quarter|eliminator|play.?off/i.test(n);
-    // Prefer an explicit Final. Never treat a random "eliminator" group match as the tournament winner
-    // (that produced USA for T20 WC 2024 and Canada for ODI WC 2023).
-    const labelledFinal = mapped.find((m) => isFinalNumber(m.matchNumber)) ?? null;
-    const tournamentWinner = labelledFinal?.winner ?? labelledFinal?.eliminator ?? null;
+    // Prefer an explicit Final label. Never treat "eliminator" / semi as the trophy match.
+    const labelledFinal = mapped.find((m) => this.isLabelledFinal(m.matchNumber)) ?? null;
+    let finalMatch = labelledFinal;
+    let inferredFromLastMatch = false;
+    if (!finalMatch && mapped.length > 0) {
+      // Original CSV: match_number is "74", not "final". Season trophy ≈ last dated match.
+      const yearStr = year != null ? String(year) : null;
+      const pool = yearStr
+        ? mapped.filter(
+            (m) =>
+              this.seasonKey(m.season, m.date).includes(yearStr) || (m.date != null && m.date.startsWith(yearStr)),
+          )
+        : mapped.filter((m) => this.seasonKey(m.season, m.date) === this.seasonKey(mapped[0].season, mapped[0].date));
+      const from = (pool.length ? pool : mapped).find((m) => m.winner || m.eliminator) ?? null;
+      if (from) {
+        finalMatch = from;
+        inferredFromLastMatch = true;
+      }
+    }
+    const tournamentWinner = finalMatch?.winner ?? finalMatch?.eliminator ?? null;
     return {
       event: eventContains,
       year,
@@ -388,20 +419,22 @@ export class HistoryQueryService {
       gender: gender ?? 'any',
       matchCount: mapped.length,
       tournamentWinner,
-      final: labelledFinal,
+      final: finalMatch,
       matches: mapped.slice(0, 12),
       note:
         mapped.length === 0
           ? `No archive matches whose event name contains "${eventContains}"${year ? ` in ${year}` : ''}.`
           : labelledFinal
             ? 'Tournament winner taken from the Final (Cricsheet archive).'
-            : `Found ${mapped.length} archive match(es) but no match_number Final — cannot confirm the tournament winner.`,
+            : inferredFromLastMatch
+              ? 'Tournament winner taken from the last match of the season (Cricsheet original CSV uses numeric match_number, not "Final").'
+              : `Found ${mapped.length} archive match(es) but could not determine a tournament winner.`,
     };
   }
 
   /**
-   * Count of Final wins per team for an event (e.g. most IPL titles).
-   * Uses Cricsheet match_number containing "Final" (excludes Semi/Quarter). Team trophies only.
+   * Count of tournament titles per team (e.g. most IPL titles).
+   * Prefer match_number Final rows; otherwise last dated match per season (original CSV).
    */
   async eventTitles(
     eventContains: string,
@@ -414,25 +447,34 @@ export class HistoryQueryService {
       where: {
         eventName: { contains: eventContains },
         winnerId: { not: null },
-        matchNumber: { contains: 'Final' },
-        NOT: [
-          { matchNumber: { contains: 'Semi' } },
-          { matchNumber: { contains: 'Quarter' } },
-          { matchNumber: { contains: 'Eliminator' } },
-        ],
         ...(format ? { matchType: { in: FORMAT_MATCH_TYPES[format] } } : {}),
         ...(gender ? { gender } : {}),
         ...(tighten ? { AND: this.worldCupTightenWhere() } : {}),
       },
       include: { winner: { select: { id: true, name: true } } },
-      orderBy: [{ startDate: 'asc' }],
+      orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
     });
+    const labelled = rows.filter((m) => this.isLabelledFinal(m.matchNumber));
+    const titleRows =
+      labelled.length > 0
+        ? labelled
+        : (() => {
+            const seen = new Set<string>();
+            const out: typeof rows = [];
+            for (const m of rows) {
+              const season = this.seasonKey(m.season, m.startDate);
+              if (!season || seen.has(season) || !m.winnerId || !m.winner) continue;
+              seen.add(season);
+              out.push(m);
+            }
+            return out;
+          })();
     const byTeam = new Map<number, { team: string; titles: number; seasons: string[] }>();
-    for (const m of rows) {
+    for (const m of titleRows) {
       if (!m.winnerId || !m.winner) continue;
       const cur = byTeam.get(m.winnerId) ?? { team: m.winner.name, titles: 0, seasons: [] };
       cur.titles += 1;
-      const season = m.season?.trim() || (m.startDate ? String(m.startDate.getUTCFullYear()) : '');
+      const season = this.seasonKey(m.season, m.startDate);
       if (season && !cur.seasons.includes(season)) cur.seasons.push(season);
       byTeam.set(m.winnerId, cur);
     }
@@ -443,13 +485,15 @@ export class HistoryQueryService {
       event: eventContains,
       format: format ?? 'all',
       gender: gender ?? 'any',
-      finalCount: rows.length,
+      finalCount: titleRows.length,
       top: leaders[0] ?? null,
       leaders: leaders.slice(0, 12),
       note:
         leaders.length === 0
           ? `No Final winners found in the archive for "${eventContains}".`
-          : 'IPL/tournament titles are team trophies (Final winners in Cricsheet). Not a player award.',
+          : labelled.length > 0
+            ? 'IPL/tournament titles are team trophies (Final winners in Cricsheet). Not a player award.'
+            : 'IPL/tournament titles are team trophies (last match of each season in Cricsheet original CSV). Not a player award.',
     };
   }
 

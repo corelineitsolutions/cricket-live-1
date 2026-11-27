@@ -190,6 +190,71 @@ describe('prediction helpers', () => {
     expect(summed).toMatchObject({ available: true, complete: true, runs: 211, oversRequested: 40 });
   });
 
+  it('treats IND first-6 as upcoming when NZ have finished batting', async () => {
+    const betweenInnings = {
+      ...match,
+      matchType: 'ODI',
+      isLive: true,
+      isFinished: false,
+      localTeam: { sportmonksId: 101, name: 'New Zealand', shortName: 'NZ' },
+      visitorTeam: { sportmonksId: 202, name: 'India', shortName: 'IND' },
+      battingTeamSportmonksId: 101,
+      score: 293,
+      wickets: 6,
+      overs: 50.0,
+      runRate: null,
+      currentInning: 1,
+      target: null,
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 293, wickets: 6, overs: 50 }],
+    } as unknown as MatchDto;
+    const feeds = {
+      get: vi.fn(async () => ({ data: null, stale: false, message: null, updatedAt: '', endpoint: '', params: {} })),
+    } as unknown as FeedsService;
+    const matches = { getMatch: vi.fn(async () => betweenInnings) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const result = await registry.execute(
+      'get_first_overs_score',
+      JSON.stringify({ matchId: '61521', overs: 6, teamHint: 'ind' }),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.data).toMatchObject({
+      available: true,
+      mode: 'upcoming_innings',
+      team: 'India',
+      firstInningsScore: 293,
+      estimatedChaseTarget: 294,
+    });
+  });
+
+  it('returns NZ actual 50-over total via project_score, not archive', async () => {
+    const finishedFirst = {
+      ...match,
+      matchType: 'ODI',
+      isLive: true,
+      localTeam: { sportmonksId: 101, name: 'New Zealand', shortName: 'NZ' },
+      visitorTeam: { sportmonksId: 202, name: 'India', shortName: 'IND' },
+      battingTeamSportmonksId: 101,
+      score: 293,
+      wickets: 6,
+      overs: 50,
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 293, wickets: 6, overs: 50 }],
+    } as unknown as MatchDto;
+    const feeds = {
+      get: vi.fn(async () => ({ data: {}, stale: false, message: null, updatedAt: '', endpoint: '', params: {} })),
+    } as unknown as FeedsService;
+    const matches = { getMatch: vi.fn(async () => finishedFirst) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const result = await registry.execute('project_score', JSON.stringify({ matchId: '61521', teamHint: 'nz' }));
+    expect(result.ok).toBe(true);
+    expect(result.data).toMatchObject({
+      available: true,
+      projectionMethod: 'actual_innings',
+      projectedScore: 293,
+      team: 'New Zealand',
+      estimatedChaseTargetIfFinishNearProjection: 294,
+    });
+  });
+
   it('answers first-40 after a finished 50-over innings even when over history is empty', async () => {
     const finished = {
       ...match,

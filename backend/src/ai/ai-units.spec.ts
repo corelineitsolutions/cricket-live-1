@@ -1,7 +1,7 @@
 import { AiGateway, buildSystemPrompt, MAX_MODEL_CALLS } from './ai-gateway';
 import type { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { LlmChatRequest, LlmProvider, LlmProviderError } from './llm/llm.types';
-import { MOCK_NOTE, MockLlmProvider, planAskTools } from './llm/mock-llm.provider';
+import { guessPlayerName, MOCK_NOTE, MockLlmProvider, planAskTools } from './llm/mock-llm.provider';
 import { OpenAiCompatibleProvider, validateLlmBaseUrl } from './llm/openai-compatible.provider';
 import { AiToolRegistry, boundedJson } from './tools/ai-tool.registry';
 import { AiTool } from './tools/ai-tool.types';
@@ -320,7 +320,13 @@ describe('planAskTools', () => {
   });
 
   it('routes first overs / powerplay to live get_first_overs_score, not next-overs or archive', () => {
-    const tools = new Set(['get_first_overs_score', 'project_next_overs', 'get_player_history', 'get_event_phase_stats']);
+    const tools = new Set([
+      'get_first_overs_score',
+      'project_next_overs',
+      'project_score',
+      'get_player_history',
+      'get_event_phase_stats',
+    ]);
     for (const q of [
       'in first 6 over how many run nz hit',
       'in first power play how many run nz hit',
@@ -338,9 +344,26 @@ describe('planAskTools', () => {
     const thirty = planAskTools('पहले 30 ओवर में कितने रन?', '15136', tools, { strict: true });
     expect(thirty[0]?.name).toBe('get_first_overs_score');
     expect(JSON.parse(thirty[0]!.arguments).overs).toBe(30);
+    const indFirst = planAskTools('ind pahale 6 overs me kitane run bana sakata', '15136', tools, { strict: true });
+    expect(indFirst[0]?.name).toBe('get_first_overs_score');
+    expect(JSON.parse(indFirst[0]!.arguments)).toMatchObject({ overs: 6, teamHint: 'ind' });
     expect(planAskTools('How many runs in the next 6 overs?', '15131', tools, { strict: true })[0]?.name).toBe(
       'project_next_overs',
     );
+  });
+
+  it('routes NZ 50-over Hinglish asks to project_score, not Cricsheet player history', () => {
+    const tools = new Set(['project_score', 'get_first_overs_score', 'get_player_history', 'get_match']);
+    for (const q of [
+      'Nz 50 overs me kitane run nikal sakate',
+      'NZ 50 ओवर में कितना स्कोर कर सकता है?',
+      'What score might NZ reach in 50 overs?',
+    ]) {
+      const calls = planAskTools(q, '15136', tools, { strict: true });
+      expect(calls[0]?.name, q).toBe('project_score');
+      expect(JSON.parse(calls[0]!.arguments).teamHint, q).toBe('nz');
+    }
+    expect(guessPlayerName('Nz 50 overs me kitane run nikal sakate')).toBeNull();
   });
 
   it('passes year on World Cup player questions', () => {

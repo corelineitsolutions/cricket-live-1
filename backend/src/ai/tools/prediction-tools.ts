@@ -24,6 +24,37 @@ function teamName(match: MatchDto, sportmonksId: number | null): string | null {
   return null;
 }
 
+const TEAM_ALIAS_RE: Record<string, RegExp> = {
+  nz: /new\s*zealand|^nz$/i,
+  ind: /india|^ind$|bharat/i,
+  aus: /australia|^aus$/i,
+  eng: /england|^eng$/i,
+  pak: /pakistan|^pak$/i,
+  sa: /south\s*africa|^sa$/i,
+  wi: /west\s*indies|^wi$/i,
+  sl: /sri\s*lanka|^sl$/i,
+  ban: /bangladesh|^ban$/i,
+  afg: /afghanistan|^afg$/i,
+};
+
+/** Map a short alias from the user question onto one of the match teams. */
+export function resolveTeamHint(
+  match: MatchDto,
+  alias: string | null | undefined,
+): { sportmonksId: number; name: string } | null {
+  if (!alias) return null;
+  const re = TEAM_ALIAS_RE[alias.toLowerCase()];
+  if (!re) return null;
+  for (const side of [match.localTeam, match.visitorTeam]) {
+    const name = side.name ?? '';
+    const short = side.shortName ?? '';
+    if (re.test(name) || re.test(short)) {
+      return { sportmonksId: side.sportmonksId, name: side.name };
+    }
+  }
+  return null;
+}
+
 /** Latiyal team-comparison APIs use numeric match_type (same family as H2H samples). */
 export function latiyalTeamMatchTypeParam(matchType: string | null): string {
   const t = (matchType ?? '').toUpperCase();
@@ -1166,36 +1197,104 @@ export function createPredictionTools(
     label: ({ matchId }) => `Toss outlook ${matchId}`,
   };
 
-  const projectScore: AiTool<{ matchId: string }> = {
+  const projectScore: AiTool<{ matchId: string; teamHint?: string }> = {
     definition: {
       name: 'project_score',
       description:
-        'Projected innings total / estimated target for the batting side. Prefers Latiyal liveMatch projected_score ' +
-        '(20-over / final prediction when the feed sends it), blended with current run-rate arithmetic. Estimate only.',
-      parameters: matchIdSchema,
+        'Projected innings total / estimated target for the batting side (or a named team). Prefers Latiyal liveMatch projected_score ' +
+        '(20-over / final prediction when the feed sends it), blended with current run-rate arithmetic. ' +
+        'If the named team has already finished their innings, return that actual total — not Cricsheet archive.',
+      parameters: {
+        type: 'object',
+        properties: {
+          matchId: { type: 'string', description: 'Numeric match id.' },
+          teamHint: {
+            type: 'string',
+            description: 'Optional team alias (ind, nz, …) when the user names who will score the total.',
+          },
+        },
+        required: ['matchId'],
+        additionalProperties: false,
+      },
     },
-    parse: getWinProbability.parse,
-    run: async ({ matchId }) => {
+    parse: (raw) => {
+      const matchId = parseMatchId(raw.matchId);
+      if (!matchId) return 'matchId must be a numeric id';
+      const teamHint =
+        typeof raw.teamHint === 'string' && /^[a-z]{2,3}$/i.test(raw.teamHint.trim())
+          ? raw.teamHint.trim().toLowerCase()
+          : undefined;
+      return { matchId, ...(teamHint ? { teamHint } : {}) };
+    },
+    run: async ({ matchId, teamHint }) => {
       const match = await matches.getMatch(matchId);
       const summary = summarizeMatch(match);
       const current = summary.current;
+      const hinted = resolveTeamHint(match, teamHint);
       // Prefer live innings fields from summary when top-level match score/RR is briefly null.
-      const score = match.score ?? current?.score ?? null;
-      const overs = match.overs ?? current?.overs ?? null;
-      const runRate = match.runRate ?? current?.runRate ?? null;
-      const wickets = match.wickets ?? current?.wickets ?? null;
+      const score = num(match.score) ?? num(current?.score) ?? null;
+      const overs = num(match.overs) ?? num(current?.overs) ?? null;
+      const runRate = num(match.runRate) ?? num(current?.runRate) ?? null;
+      const wickets = num(match.wickets) ?? num(current?.wickets) ?? null;
       let limit = oversLimitFor(match.matchType);
       // Unknown format strings still get a limited-overs projection (prefer 50 unless clearly T20).
       if (limit === null) {
         limit = /t20|it20|t10/i.test(match.matchType ?? '') ? 20 : 50;
       }
+
+      // Named team already finished their limited-overs innings → actual total (live), not archive.
+      if (hinted) {
+        const completed = match.innings.find((inn) => inn.teamSportmonksId === hinted.sportmonksId);
+        const completedOvers = completed ? num(completed.overs) : null;
+        const completedScore = completed ? num(completed.score) : null;
+        const completedWkts = completed ? num(completed.wickets) : null;
+        const completedDone =
+          completed != null &&
+          completedScore != null &&
+          ((completedOvers != null && completedOvers >= limit - 0.05) ||
+            (completedWkts != null && completedWkts >= 10) ||
+            match.isFinished ||
+            (match.currentInning ?? 0) >= 2);
+        // Still showing as current batters but innings already at limit (common before innings flip).
+        const liveDoneForHint =
+          match.battingTeamSportmonksId === hinted.sportmonksId &&
+          score != null &&
+          overs != null &&
+          (overs >= limit - 0.05 || (wickets != null && wickets >= 10));
+        if ((completedDone && completedScore != null) || liveDoneForHint) {
+          const actual = completedDone && completedScore != null ? completedScore : score!;
+          const actualOvers = completedDone && completedOvers != null ? completedOvers : overs;
+          const actualWkts = completedDone && completedWkts != null ? completedWkts : wickets;
+          return {
+            matchId,
+            matchType: match.matchType,
+            isLive: match.isLive,
+            phase: 'completed_innings',
+            chaseActive: false,
+            team: hinted.name,
+            teamHint: teamHint ?? null,
+            available: true,
+            projectedScore: actual,
+            currentScore: actual,
+            wickets: actualWkts,
+            overs: actualOvers,
+            runRate: null,
+            target: match.target,
+            estimatedFinalTotal: actual,
+            estimatedChaseTargetIfFinishNearProjection: actual + 1,
+            projectionMethod: 'actual_innings',
+            note: `Actual innings total for ${hinted.name} (live match data, not Cricsheet archive).`,
+          };
+        }
+      }
+
       const projection = projectInningsScore({
-        team: current?.battingTeam ?? teamName(match, match.battingTeamSportmonksId),
-        score: typeof score === 'number' ? score : null,
-        overs: typeof overs === 'number' ? overs : null,
-        runRate: typeof runRate === 'number' ? runRate : null,
+        team: hinted?.name ?? current?.battingTeam ?? teamName(match, match.battingTeamSportmonksId),
+        score,
+        overs,
+        runRate,
         oversLimit: limit,
-        wickets: typeof wickets === 'number' ? wickets : null,
+        wickets,
       });
       const chasing = (match.currentInning ?? 0) >= 2 && match.target != null;
       const crrProjected =
@@ -1289,14 +1388,15 @@ export function createPredictionTools(
     label: ({ matchId }) => `Projected score ${matchId}`,
   };
 
-  const getFirstOversScore: AiTool<{ matchId: string; overs: number }> = {
+  const getFirstOversScore: AiTool<{ matchId: string; overs: number; teamHint?: string }> = {
     definition: {
       name: 'get_first_overs_score',
       description:
-        'PREDICT how many runs the batting side may score in the first N overs / powerplay ' +
-        '("first powerplay me kitane run nikal sakate", "pehle 6 over me kitne run"). ' +
+        'PREDICT how many runs a side may score in the first N overs / powerplay ' +
+        '("ind pahale 6 overs", "pehle 6 over me kitne run"). ' +
         'Uses live RR + recent overs + Latiyal liveMatch projected/powerplay/session fields when present. ' +
-        'Not Cricsheet archive. If the phase is already finished, returns the actual total.',
+        'Not Cricsheet archive. If the named team has not started batting yet (next innings), say so — ' +
+        'never reuse the other team\'s finished total as their first-N score.',
       parameters: {
         type: 'object',
         properties: {
@@ -1306,6 +1406,10 @@ export function createPredictionTools(
             minimum: 1,
             maximum: 50,
             description: 'First N overs (T20 powerplay=6, ODI powerplay=10, ODI milestones 20/30/40/50). Default 6.',
+          },
+          teamHint: {
+            type: 'string',
+            description: 'Optional team alias from the question (ind, nz, aus, …) when the user names a side.',
           },
         },
         required: ['matchId'],
@@ -1317,12 +1421,15 @@ export function createPredictionTools(
       if (!matchId) return 'matchId must be a numeric id';
       const overs = raw.overs === undefined ? 6 : parseIntInRange(raw.overs, 1, 50);
       if (overs === null) return 'overs must be an integer from 1 to 50';
-      return { matchId, overs };
+      const teamHint =
+        typeof raw.teamHint === 'string' && /^[a-z]{2,3}$/i.test(raw.teamHint.trim())
+          ? raw.teamHint.trim().toLowerCase()
+          : undefined;
+      return { matchId, overs, ...(teamHint ? { teamHint } : {}) };
     },
-    run: async ({ matchId, overs }) => {
+    run: async ({ matchId, overs, teamHint }) => {
       const match = await matches.getMatch(matchId);
       const summary = summarizeMatch(match);
-      const team = summary.current?.battingTeam ?? teamName(match, match.battingTeamSportmonksId);
       // Coerce — Redis/JSON occasionally yields string scores; typeof === 'number' then fails.
       const scoreNum = num(match.score);
       const wicketsNum = num(match.wickets);
@@ -1332,6 +1439,54 @@ export function createPredictionTools(
       const remainingBalls = Math.max(0, phaseBalls - ballsBowled);
       const remainingOvers = Math.round((remainingBalls / 6) * 100) / 100;
       const currentScore = scoreNum ?? 0;
+      const formatLimit = oversLimitFor(match.matchType) ?? 50;
+      const hinted = resolveTeamHint(match, teamHint);
+      const battingId = match.battingTeamSportmonksId;
+      const team =
+        hinted?.name ?? summary.current?.battingTeam ?? teamName(match, battingId);
+      const askingOtherTeam =
+        hinted != null && battingId != null && hinted.sportmonksId !== battingId;
+      const currentPastAsk =
+        ballsBowled >= phaseBalls || (oversNum != null && oversNum >= overs);
+      const firstInningsLikelyDone =
+        (match.currentInning ?? 0) >= 2 ||
+        match.target != null ||
+        (oversNum != null && oversNum >= formatLimit - 0.05) ||
+        (match.innings.length >= 1 && (match.isFinished || (askingOtherTeam && currentPastAsk)));
+      // "ind pahale 6" while NZ have finished 50 overs → next-innings ask, not NZ's 293 as first-6.
+      if (askingOtherTeam && (currentPastAsk || firstInningsLikelyDone)) {
+        const firstInns = match.innings[0];
+        const firstInnsScore = firstInns ? num(firstInns.score) : scoreNum;
+        return {
+          matchId,
+          matchType: match.matchType,
+          isLive: match.isLive,
+          team,
+          teamHint: teamHint ?? null,
+          oversRequested: overs,
+          currentScore: 0,
+          currentOvers: 0,
+          wickets: 0,
+          phaseDone: false,
+          phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
+          mode: 'upcoming_innings',
+          available: true,
+          runsSoFar: null,
+          estimatedPhaseTotalMid: null,
+          estimatedPhaseTotalLow: null,
+          estimatedPhaseTotalHigh: null,
+          rangeText: null,
+          firstInningsScore: firstInnsScore,
+          estimatedChaseTarget: firstInnsScore != null ? firstInnsScore + 1 : match.target,
+          perOver: [],
+          stale: false,
+          note:
+            `${team} have not started this first-${overs}-over phase yet (next innings / chase). ` +
+            (firstInnsScore != null
+              ? `Other innings total so far: ${firstInnsScore}. Target about ${firstInnsScore + 1}.`
+              : 'Wait for their innings to begin for a live powerplay estimate.'),
+        };
+      }
 
       // Optional: actual overs so far (context only — prediction does not depend on this).
       // Latiyal docs: matchOverHistory is for live matches; finished innings often return empty.

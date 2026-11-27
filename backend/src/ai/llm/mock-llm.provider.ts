@@ -62,7 +62,7 @@ const CHASE_POSSIBLE_WORDS =
 const NEXT_WICKET_WORDS =
   /next\s+wicket|wicket\s+(?:kab|kb)\s+hog|kab\s+(?:wicket|out)|kb\s+(?:wicket|out)|when\s+(?:will\s+)?(?:the\s+)?next\s+wicket|अगला\s*विकेट|विकेट\s*कब/i;
 const PROJECT_SCORE_WORDS =
-  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|अनुमानित\s*स्कोर|कितना\s*स्कोर/i;
+  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:\d{1,2})\s*overs?\s*me\s+kitn|(?:kitn[ae]|kya)\s+score|(?:kitn[ae]|kya)\s+run\s+(?:nikal|bana|banaye|score)|(?:nikal|bana)\s*sakat.*(?:\d{1,2})\s*overs?|(?:\d{1,2})\s*overs?.*(?:nikal|bana)\s*sakat|अनुमानित\s*स्कोर|कितना\s*स्कोर|कितने\s*रन\s*(?:निकल|बना)/i;
 /** Target / "kitna target" — 1st innings → project_score; chase → get_match. Never invent score+1 as the official target. */
 const TARGET_WORDS =
   /\btarget\b|लक्ष्य|kitn[ae]\s+(?:ka\s+)?target|target\s+kitn|target\s+might|might\s+.+\s+set|set\s+(?:a\s+)?target|mil\s+sakat|de\s+shakt|दे\s*सक|जीतने\s*के\s*लिए|jeetne\s*ke\s*liye/i;
@@ -75,7 +75,7 @@ const NEXT_BALLS_WORDS =
   /(?:next|coming|agle|agli)\s*\d+\s*balls?|runs?\s+in\s+(?:the\s+)?next\s+\d+\s*balls?|अगले\s*\d+\s*गेंद/i;
 /** First N overs / powerplay of THIS innings — live over history, never archive or "next overs". */
 const FIRST_OVERS_WORDS =
-  /(?:first|pehle|starting|opening|initial)\s*\d{0,2}\s*overs?|(?:in\s+)?(?:the\s+)?first\s+(?:power\s*play|powerplay)|power\s*play|powerplay|पहले\s*\d*|पावर\s*प्ले|shuruati\s*\d*\s*over/i;
+  /(?:first|pehle|pahale|pehla|starting|opening|initial)\s*\d{0,2}\s*overs?|(?:in\s+)?(?:the\s+)?first\s+(?:power\s*play|powerplay)|power\s*play|powerplay|पहले\s*\d*|पावर\s*प्ले|shuruati\s*\d*\s*over/i;
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
 export function isLiveMatchQuestion(question: string): boolean {
@@ -106,7 +106,11 @@ const NOT_A_NAME = new Set([
   'win', 'won', 'winner', 'winning', 'lifted', 'champion', 'final', 'chance', 'probability', 'projected', 'project',
   'will', 'vs', 'versus', 'per', 'over', 'overs', 'need', 'needs', 'needed', 'score', 'scoring', 'make', 'get',
   'current', 'batter', 'batters', 'batsman', 'batsmen', 'performing', 'performance', 'wa', 'ql', 'team', 'teams',
-  'next', 'kab', 'kb', 'hogi', 'hoga', 'hogaa', 'sakta', 'sakata', 'sakte', 'kon', 'kaun', 'kya', 'hai', 'hain',
+  'next', 'kab', 'kb', 'hogi', 'hoga', 'hogaa', 'sakta', 'sakata', 'sakte', 'sakate', 'saka', 'kon', 'kaun', 'kya', 'hai', 'hain',
+  // Hinglish verbs/particles — "nikal sakate" must never become a fake player name.
+  'nikal', 'nikaal', 'nikale', 'bana', 'banaye', 'banaya', 'banegi', 'banega', 'kitne', 'kitna', 'kitni', 'kitane', 'kitana',
+  'pahale', 'pehle', 'pehela', 'shuruati', 'powerplay', 'power', 'play', 'me', 'mein', 'mai', 'se', 'ko', 'ka', 'ki', 'ke',
+  'ind', 'nz', 'aus', 'eng', 'pak', 'sa', 'wi', 'sl', 'ban', 'afg',
   'kitna', 'kitne', 'kaise', 'when', 'fall', 'falls', 'out', 'might', 'reach', 'set', 'mil', 'sakat', 'total',
   'compare', 'compared', 'across', 'between', 'against', 'result', 'results', 'available', 'specified', 'international',
   'distinguish', 'series', 'format', 'formats', 'season', 'seasons', 'year', 'years', 'performance', 'opponent',
@@ -299,7 +303,7 @@ export const MAX_FIRST_OVERS_ASK = 50;
 export function guessFirstOvers(question: string): number | null {
   if (!FIRST_OVERS_WORDS.test(question)) return null;
   const numbered =
-    /(?:first|pehle|starting|opening|initial|पहले)\s*(\d{1,2})\s*overs?|(\d{1,2})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run)|पहले\s*(\d{1,2})/i.exec(
+    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,2})\s*overs?|(\d{1,2})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run)|पहले\s*(\d{1,2})/i.exec(
       question,
     );
   if (numbered) {
@@ -309,6 +313,27 @@ export function guessFirstOvers(question: string): number | null {
   }
   // Bare "powerplay" / "first power play" → T20 default 6 (tool may refine via match type).
   if (/power\s*play|powerplay|पावर/i.test(question)) return 6;
+  return null;
+}
+
+/** Team alias mentioned in a live ask ("ind pahale 6", "NZ 50 overs"). */
+export function guessMentionedTeamAlias(question: string): string | null {
+  const q = question.toLowerCase();
+  const patterns: Array<{ re: RegExp; alias: string }> = [
+    { re: /\b(?:new\s*zealand|nz)\b|न्यू\s*ज़ीलैंड|न्यूजीलैंड/, alias: 'nz' },
+    { re: /\b(?:india|ind|bharat)\b|भारत|इंडिया/, alias: 'ind' },
+    { re: /\b(?:australia|aus)\b|ऑस्ट्रेलिया/, alias: 'aus' },
+    { re: /\b(?:england|eng)\b|इंग्लैंड/, alias: 'eng' },
+    { re: /\b(?:pakistan|pak)\b|पाकिस्तान/, alias: 'pak' },
+    { re: /\b(?:south\s*africa|sa)\b|दक्षिण\s*अफ्रीका/, alias: 'sa' },
+    { re: /\b(?:west\s*indies|wi)\b|वेस्ट\s*इंडीज/, alias: 'wi' },
+    { re: /\b(?:sri\s*lanka|sl)\b|श्रीलंका|श्री\s*लंका/, alias: 'sl' },
+    { re: /\b(?:bangladesh|ban)\b|बांग्लादेश/, alias: 'ban' },
+    { re: /\b(?:afghanistan|afg)\b|अफगानिस्तान/, alias: 'afg' },
+  ];
+  for (const p of patterns) {
+    if (p.re.test(q)) return p.alias;
+  }
   return null;
 }
 
@@ -483,6 +508,24 @@ export function planAskTools(
   if (p.matchId && available.has('get_win_probability') && WIN_PROB_WORDS.test(p.question) && !TOSS_WORDS.test(p.question)) {
     return [{ id: 'mock_1', name: 'get_win_probability', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
+  // "NZ 50 overs me kitane run nikal sakate" / projected total / target — BEFORE first-overs
+  // (otherwise "50 overs" can collide) and BEFORE archive ("nikal sakate" ≠ player name).
+  if (
+    p.matchId &&
+    available.has('project_score') &&
+    !CHASE_POSSIBLE_WORDS.test(p.question) &&
+    !FIRST_OVERS_WORDS.test(p.question) &&
+    (TARGET_WORDS.test(p.question) || PROJECT_SCORE_WORDS.test(p.question))
+  ) {
+    const teamHint = guessMentionedTeamAlias(p.question);
+    return [
+      {
+        id: 'mock_1',
+        name: 'project_score',
+        arguments: JSON.stringify({ matchId: p.matchId, ...(teamHint ? { teamHint } : {}) }),
+      },
+    ];
+  }
   // First N overs / powerplay of THIS innings — before "next overs" (old bug: "first 6" → next 6).
   const firstOvers = guessFirstOvers(p.question);
   if (
@@ -490,11 +533,16 @@ export function planAskTools(
     available.has('get_first_overs_score') &&
     (FIRST_OVERS_WORDS.test(p.question) || firstOvers != null)
   ) {
+    const teamHint = guessMentionedTeamAlias(p.question);
     return [
       {
         id: 'mock_1',
         name: 'get_first_overs_score',
-        arguments: JSON.stringify({ matchId: p.matchId, overs: firstOvers ?? 6 }),
+        arguments: JSON.stringify({
+          matchId: p.matchId,
+          overs: firstOvers ?? 6,
+          ...(teamHint ? { teamHint } : {}),
+        }),
       },
     ];
   }
@@ -518,15 +566,6 @@ export function planAskTools(
         arguments: JSON.stringify({ matchId: p.matchId, overs: nextOvers ?? 6 }),
       },
     ];
-  }
-  // "Target kitna / projected score" — but not "chase ho sakata" (handled above).
-  if (
-    p.matchId &&
-    available.has('project_score') &&
-    !CHASE_POSSIBLE_WORDS.test(p.question) &&
-    (TARGET_WORDS.test(p.question) || PROJECT_SCORE_WORDS.test(p.question))
-  ) {
-    return [{ id: 'mock_1', name: 'project_score', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
   if (p.matchId && TARGET_WORDS.test(p.question) && available.has('get_match')) {
     return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
@@ -1177,10 +1216,15 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     }
   } else if (name === 'get_event_results') {
     if (!data.tournamentWinner && !data.final) {
+      const matchCount = Number(data.matchCount ?? 0);
       lines.push(
         hi
-          ? `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} के लिए संग्रह में परिणाम नहीं मिले — सीजन अभी अधूरा हो सकता है।`
-          : `No archive results for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} — the season may not be finished in the archive yet.`,
+          ? matchCount > 0
+            ? `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} के ${matchCount} संग्रह मैच मिले, लेकिन विजेता तय नहीं हो सका।`
+            : `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} के लिए संग्रह में परिणाम नहीं मिले — सीजन अभी अधूरा हो सकता है।`
+          : matchCount > 0
+            ? `Found ${matchCount} archive match(es) for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} but could not confirm the tournament winner.`
+            : `No archive results for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} — the season may not be finished in the archive yet.`,
       );
     } else {
       const final = data.final as Record<string, unknown> | undefined;
@@ -1294,6 +1338,18 @@ function compose(p: Parsed): string {
             ? `अनुमानित स्कोर नहीं मिल सका${data.note ? ` (${str(data.note)})` : ''}.`
             : `Could not project a score${data.note ? ` (${str(data.note)})` : ''}.`,
         );
+      } else if (data.projectionMethod === 'actual_innings' || data.phase === 'completed_innings') {
+        const total = str(data.projectedScore ?? data.currentScore);
+        const ov = str(data.overs ?? '50');
+        const wk = data.wickets != null ? str(data.wickets) : null;
+        const tgt = data.estimatedChaseTargetIfFinishNearProjection;
+        lines.push(
+          lang === 'hi'
+            ? `${str(data.team)} ne ${ov} overs me ${total} runs banaye${wk != null ? ` (${wk} wicket)` : ''}.` +
+              (tgt != null ? ` Chase target ~${str(tgt)}.` : '')
+            : `${str(data.team)} scored ${total} in ${ov} overs${wk != null ? ` (${wk} wkts)` : ''}.` +
+              (tgt != null ? ` Chase target about ${str(tgt)}.` : ''),
+        );
       } else if (data.chaseActive) {
         if (CHASE_POSSIBLE_WORDS.test(p.question)) {
           lines.push(...describeChasePossibleOutlook(data, lang));
@@ -1355,7 +1411,21 @@ function compose(p: Parsed): string {
         );
       }
     } else if (name === 'get_first_overs_score') {
-      if (data.mode === 'phase_complete_no_split') {
+      if (data.mode === 'upcoming_innings') {
+        lines.push(
+          lang === 'hi'
+            ? `${str(data.team)} ki pehli ${str(data.oversRequested)} overs abhi shuru nahi hui (agli innings / chase).` +
+              (data.firstInningsScore != null
+                ? ` Dusri taraf ka score ${str(data.firstInningsScore)} — target ~${str(data.estimatedChaseTarget ?? Number(data.firstInningsScore) + 1)}.`
+                : '') +
+              ` Jab unki batting shuru hogi tab live powerplay estimate milega.`
+            : `${str(data.team)} have not started their first ${str(data.oversRequested)} overs yet (next innings / chase).` +
+              (data.firstInningsScore != null
+                ? ` Other innings: ${str(data.firstInningsScore)} — target about ${str(data.estimatedChaseTarget ?? Number(data.firstInningsScore) + 1)}.`
+                : '') +
+              ` A live powerplay estimate will be available once they bat.`,
+        );
+      } else if (data.mode === 'phase_complete_no_split') {
         lines.push(
           lang === 'hi'
             ? `Pehle ${str(data.oversRequested)} overs complete ho chuke hain, lekin over-by-over history nahi mili isliye exact pehle-${str(data.oversRequested)} total alag nahi bata sakte. Innings score: ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov).`
