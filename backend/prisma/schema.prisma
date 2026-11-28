@@ -36,6 +36,8 @@ enum AdPlacement {
   POINTS_TABLE
   GRAPHS
   INFO
+  LIVE_MATCH_AI
+  INFO_AI
 }
 
 enum ProPlanCode {
