@@ -1,4 +1,4 @@
--- AI assistant screen placements (live match AI + info AI).
+-- AI assistant + fixtures screen placements.
 ALTER TABLE `ads` MODIFY COLUMN `placement` ENUM(
   'HOME',
   'LIVE_SCREEN_1',
@@ -13,5 +13,6 @@ ALTER TABLE `ads` MODIFY COLUMN `placement` ENUM(
   'GRAPHS',
   'INFO',
   'LIVE_MATCH_AI',
-  'INFO_AI'
+  'INFO_AI',
+  'FIXTURES'
 ) NOT NULL;

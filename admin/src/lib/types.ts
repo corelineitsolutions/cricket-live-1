@@ -149,6 +149,7 @@ export const AD_PLACEMENTS = [
   'INFO',
   'LIVE_MATCH_AI',
   'INFO_AI',
+  'FIXTURES',
 ] as const;
 export type AdPlacement = (typeof AD_PLACEMENTS)[number];
 
@@ -168,6 +169,7 @@ export const AD_PLACEMENT_LABELS: Record<AdPlacement, string> = {
   INFO: 'Info',
   LIVE_MATCH_AI: 'Live match AI',
   INFO_AI: 'Info AI',
+  FIXTURES: 'Fixtures',
 };
 
 export interface Ad {

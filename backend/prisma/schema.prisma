@@ -38,6 +38,7 @@ enum AdPlacement {
   INFO
   LIVE_MATCH_AI
   INFO_AI
+  FIXTURES
 }
 
 enum ProPlanCode {
