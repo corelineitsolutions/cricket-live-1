@@ -160,7 +160,7 @@ export const AD_PLACEMENT_LABELS: Record<AdPlacement, string> = {
   LIVE_SCREEN_2: 'Live screen 2',
   COMMENTARY: 'Commentary',
   SCORECARD: 'Scorecard',
-  HISTORY: 'History',
+  HISTORY: 'History', 
   FANTASY: 'Fantasy',
   OVERS: 'Overs',
   TRACKER: 'Tracker',
