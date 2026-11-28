@@ -977,11 +977,6 @@ const HISTORY_TOOLS = new Set([
   'get_venue_history',
   'get_team_phase_stats',
 ]);
-const ARCHIVE_NOTE = {
-  en: 'Source: Cricsheet archive (cricsheet.org) - not official career totals.',
-  hi: 'स्रोत: Cricsheet संग्रह (cricsheet.org) - ये आधिकारिक करियर आंकड़े नहीं हैं।',
-} as const;
-
 function describeHistory(name: string, data: Record<string, unknown>, lang: Lang, question: string): string[] {
   const hi = lang === 'hi';
   const candidates = data.candidates as Array<Record<string, unknown>> | undefined;
@@ -1010,8 +1005,8 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
           const wickets = Number(data.wicketsInEvent ?? bowlingByEvent.reduce((s, r) => s + Number(r.wickets ?? 0), 0));
           lines.push(
             hi
-              ? `${str(data.player)} के Cricsheet संग्रह में "${str(data.event)}" से मेल खाते मैचों में ${wickets} विकेट हैं।`
-              : `${str(data.player)} has ${wickets} wicket(s) in Cricsheet archive matches whose event name contains "${str(data.event)}".`,
+              ? `${str(data.player)} के "${str(data.event)}" में ${wickets} विकेट हैं।`
+              : `${str(data.player)} has ${wickets} wicket(s) in ${str(data.event)}.`,
           );
           for (const row of bowlingByEvent.slice(0, 4)) {
             lines.push(
@@ -1031,14 +1026,14 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
         if (wantsHundredStats(question)) {
           lines.push(
             hi
-              ? `${str(data.player)} के Cricsheet संग्रह में "${eventLabel}" से मेल खाते मैचों में कुल ${hundreds} शतक हैं।`
-              : `${str(data.player)} has ${hundreds} hundred(s) in Cricsheet archive matches whose event name contains "${eventLabel}".`,
+              ? `${str(data.player)} ने "${eventLabel}" में ${hundreds} शतक लगाए हैं।`
+              : `${str(data.player)} has ${hundreds} hundred(s) in ${eventLabel}.`,
           );
         } else {
           lines.push(
             hi
-              ? `${str(data.player)} — Cricsheet "${eventLabel}": ${runs} रन, ${hundreds} शतक.`
-              : `${str(data.player)} — Cricsheet "${eventLabel}": ${runs} runs, ${hundreds} hundreds.`,
+              ? `${str(data.player)} — ${eventLabel}: ${runs} रन, ${hundreds} शतक.`
+              : `${str(data.player)} — ${eventLabel}: ${runs} runs, ${hundreds} hundreds.`,
           );
         }
         for (const row of battingByEvent.slice(0, 4)) {
@@ -1121,32 +1116,32 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     } else if (data.kind === 'bowling') {
       lines.push(
         hi
-          ? `Cricsheet संग्रह के अनुसार ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक विकेट: ${str(top.player)} — ${str(top.wickets)} विकेट (${str(top.matches)} मैच).`
-          : `In the Cricsheet archive, most wickets in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.wickets)} wickets (${str(top.matches)} matches).`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक विकेट: ${str(top.player)} — ${str(top.wickets)} विकेट (${str(top.matches)} मैच).`
+          : `Most wickets in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.wickets)} wickets (${str(top.matches)} matches).`,
       );
     } else if (data.kind === 'runs_conceded') {
       lines.push(
         hi
-          ? `Cricsheet संग्रह: ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक रन दिए: ${str(top.player)} — ${str(top.runsConceded)} रन.`
-          : `In the Cricsheet archive, most runs conceded in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.runsConceded)} runs.`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक रन दिए: ${str(top.player)} — ${str(top.runsConceded)} रन.`
+          : `Most runs conceded in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.runsConceded)} runs.`,
       );
     } else if (data.kind === 'sixes') {
       lines.push(
         hi
-          ? `Cricsheet संग्रह: ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक छक्के: ${str(top.player)} — ${str(top.sixes)}.`
-          : `In the Cricsheet archive, most sixes in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.sixes)}.`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक छक्के: ${str(top.player)} — ${str(top.sixes)}.`
+          : `Most sixes in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.sixes)}.`,
       );
     } else if (data.kind === 'hundreds') {
       lines.push(
         hi
-          ? `Cricsheet संग्रह: ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक शतक: ${str(top.player)} — ${str(top.hundreds)} शतक (${str(top.runs)} रन).`
-          : `In the Cricsheet archive, most hundreds in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.hundreds)} hundreds (${str(top.runs)} runs).`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक शतक: ${str(top.player)} — ${str(top.hundreds)} शतक (${str(top.runs)} रन).`
+          : `Most hundreds in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.hundreds)} hundreds (${str(top.runs)} runs).`,
       );
     } else {
       lines.push(
         hi
-          ? `Cricsheet संग्रह के अनुसार ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक रन: ${str(top.player)} — ${str(top.runs)} रन (${str(top.matches)} मैच, सर्वोच्च ${str(top.highest)}).`
-          : `In the Cricsheet archive, most runs in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.runs)} runs (${str(top.matches)} matches, highest ${str(top.highest)}).`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सबसे अधिक रन: ${str(top.player)} — ${str(top.runs)} रन (${str(top.matches)} मैच, सर्वोच्च ${str(top.highest)}).`
+          : `Most runs in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.player)} — ${str(top.runs)} runs (${str(top.matches)} matches, highest ${str(top.highest)}).`,
       );
     }
     for (const row of ((data.leaders as Array<Record<string, unknown>> | undefined) ?? []).slice(0, 5)) {
@@ -1168,8 +1163,8 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     } else {
       lines.push(
         hi
-          ? `Cricsheet संग्रह: ${str(data.team1)} बनाम ${str(data.team2)} (${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}):`
-          : `Cricsheet archive: ${str(data.team1)} vs ${str(data.team2)} (${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}):`,
+          ? `${str(data.team1)} बनाम ${str(data.team2)} (${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}):`
+          : `${str(data.team1)} vs ${str(data.team2)} (${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}):`,
       );
       for (const m of matches.slice(0, 5)) {
         const inns = ((m.innings as Array<Record<string, unknown>> | undefined) ?? [])
@@ -1192,8 +1187,8 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
       const top = high[0];
       lines.push(
         hi
-          ? `Cricsheet: ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सर्वोच्च टीम स्कोर ${str(top.team)} ${str(top.score)}.`
-          : `Cricsheet archive: highest team total in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.team)} ${str(top.score)}.`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} में सर्वोच्च टीम स्कोर: ${str(top.team)} ${str(top.score)}.`
+          : `Highest team total in ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''}: ${str(top.team)} ${str(top.score)}.`,
       );
       const low = (data.lowestAllOutTotals as Array<Record<string, unknown>> | undefined)?.[0];
       if (low) lines.push(hi ? `सबसे कम ऑल-आउट: ${str(low.team)} ${str(low.score)}.` : `Lowest all-out: ${str(low.team)} ${str(low.score)}.`);
@@ -1215,15 +1210,14 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     } else {
       lines.push(
         hi
-          ? `Cricsheet संग्रह स्टैंडिंग ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} (2 अंक जीत + NRR):`
-          : `Cricsheet archive standings for ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} (2 pts/win + NRR):`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} स्टैंडिंग (2 अंक जीत + NRR):`
+          : `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} standings (2 pts/win + NRR):`,
       );
       for (const row of rows.slice(0, 8)) {
         lines.push(
           `- ${str(row.team)}: ${str(row.played)} played, ${str(row.won)} won, ${str(row.points)} pts, NRR ${str(row.nrr ?? '-')}`,
         );
       }
-      if (data.note) lines.push(str(data.note));
     }
   } else if (name === 'get_event_awards') {
     const top = data.top as Record<string, unknown> | undefined;
@@ -1236,8 +1230,8 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     } else {
       lines.push(
         hi
-          ? `Cricsheet: सबसे अधिक Player of the Match — ${str(top.player)} (${str(top.playerOfMatchAwards)}). आधिकारिक Player of the Tournament संग्रह में नहीं है; यह निकटतम अनुमान है।`
-          : `Cricsheet archive: most Player of the Match awards — ${str(top.player)} (${str(top.playerOfMatchAwards)}). Official Player of the Tournament is not stored; this is the closest proxy.`,
+          ? `सबसे अधिक Player of the Match: ${str(top.player)} (${str(top.playerOfMatchAwards)}).`
+          : `Most Player of the Match awards: ${str(top.player)} (${str(top.playerOfMatchAwards)}).`,
       );
       for (const row of ((data.leaders as Array<Record<string, unknown>> | undefined) ?? []).slice(0, 5)) {
         lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.playerOfMatchAwards)}`);
@@ -1254,35 +1248,33 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     } else if (data.subject === 'batter') {
       lines.push(
         hi
-          ? `Cricsheet ${str(data.phase)}: ${str(top.player)} — ${str(top.runs)} रन (SR ${str(top.strikeRate)}).`
-          : `Cricsheet ${str(data.phase)}: ${str(top.player)} — ${str(top.runs)} runs (SR ${str(top.strikeRate)}).`,
+          ? `${str(data.phase)}: ${str(top.player)} — ${str(top.runs)} रन (SR ${str(top.strikeRate)}).`
+          : `${str(data.phase)}: ${str(top.player)} — ${str(top.runs)} runs (SR ${str(top.strikeRate)}).`,
       );
     } else {
       lines.push(
         hi
-          ? `Cricsheet ${str(top.phase ?? data.phase)}: ${str(top.team)} — रन रेट ${str(top.runRate)}.`
-          : `Cricsheet ${str(top.phase ?? data.phase)}: ${str(top.team)} — run rate ${str(top.runRate)}.`,
+          ? `${str(top.phase ?? data.phase)}: ${str(top.team)} — रन रेट ${str(top.runRate)}.`
+          : `${str(top.phase ?? data.phase)}: ${str(top.team)} — run rate ${str(top.runRate)}.`,
       );
     }
-    if (data.note) lines.push(str(data.note));
   } else if (name === 'get_event_titles') {
     const top = data.top as Record<string, unknown> | undefined;
     if (!top) {
       lines.push(
         hi
-          ? `"${str(data.event)}" के लिए संग्रह में फ़ाइनल विजेता नहीं मिले।`
-          : `No Final winners found in the archive for "${str(data.event)}".`,
+          ? `"${str(data.event)}" के लिए फ़ाइनल विजेता नहीं मिले।`
+          : `No Final winners found for "${str(data.event)}".`,
       );
     } else {
       lines.push(
         hi
-          ? `Cricsheet संग्रह के अनुसार ${str(data.event)} में सबसे अधिक टाइटल: ${str(top.team)} — ${str(top.titles)} (टीम ट्रॉफी; खिलाड़ी अवॉर्ड नहीं).`
-          : `In the Cricsheet archive, most titles in ${str(data.event)}: ${str(top.team)} — ${str(top.titles)} (team trophies from Final winners, not a player award).`,
+          ? `${str(data.event)} में सबसे अधिक टाइटल: ${str(top.team)} — ${str(top.titles)}.`
+          : `Most titles in ${str(data.event)}: ${str(top.team)} — ${str(top.titles)}.`,
       );
       for (const row of ((data.leaders as Array<Record<string, unknown>> | undefined) ?? []).slice(0, 5)) {
         lines.push(`- ${str(row.rank)}. ${str(row.team)}: ${str(row.titles)}`);
       }
-      if (data.note) lines.push(str(data.note));
     }
   } else if (name === 'get_event_results') {
     if (!data.tournamentWinner && !data.final) {
@@ -1290,19 +1282,19 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
       lines.push(
         hi
           ? matchCount > 0
-            ? `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} के ${matchCount} संग्रह मैच मिले, लेकिन विजेता तय नहीं हो सका।`
-            : `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} के लिए संग्रह में परिणाम नहीं मिले — सीजन अभी अधूरा हो सकता है।`
+            ? `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} के ${matchCount} मैच मिले, लेकिन विजेता तय नहीं हो सका।`
+            : `"${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} का विजेता अभी उपलब्ध नहीं है।`
           : matchCount > 0
-            ? `Found ${matchCount} archive match(es) for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} but could not confirm the tournament winner.`
-            : `No archive results for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} — the season may not be finished in the archive yet.`,
+            ? `Found ${matchCount} match(es) for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} but could not confirm the winner.`
+            : `Winner for "${str(data.event)}"${data.year ? ` ${str(data.year)}` : ''} is not available yet.`,
       );
     } else {
       const final = data.final as Record<string, unknown> | undefined;
       const winner = str(data.tournamentWinner);
       lines.push(
         hi
-          ? `Cricsheet संग्रह के अनुसार ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} का विजेता: ${winner || 'अज्ञात'}.`
-          : `In the Cricsheet archive, ${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} winner: ${winner || 'unknown'}.`,
+          ? `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} का विजेता: ${winner || 'अज्ञात'}.`
+          : `${str(data.event)}${data.year ? ` ${str(data.year)}` : ''} winner: ${winner || 'unknown'}.`,
       );
       if (final) {
         const margin =
@@ -1325,7 +1317,6 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
             : `${str(final.matchNumber) || 'Highlight'}: ${(final.teams as string[] | undefined)?.join(' vs ') ?? ''} (${str(final.date)})${margin ? `, ${margin}` : ''}.`,
         );
       }
-      if (data.note) lines.push(str(data.note));
     }
   }
   return lines;
@@ -1346,7 +1337,6 @@ export function composeAskAnswer(messages: LlmMessage[], language: 'en' | 'hi' =
 function compose(p: Parsed): string {
   const { lang } = p;
   const lines: string[] = [];
-  let usedHistory = false;
   for (const { name, data } of p.toolMessages) {
     if (data.error) {
       lines.push(lang === 'hi' ? `यह जानकारी अभी उपलब्ध नहीं है (${str(data.error)}).` : `That information is not available right now (${str(data.error)}).`);
@@ -1639,11 +1629,9 @@ function compose(p: Parsed): string {
         }
       }
     } else if (HISTORY_TOOLS.has(name)) {
-      usedHistory = true;
       lines.push(...describeHistory(name, data, lang, p.question));
     }
   }
-  if (usedHistory) lines.push(ARCHIVE_NOTE[lang]);
   if (lines.length === 0) {
     if (wantsPlayerHistory(p.question) || wantsEventResults(p.question)) {
       lines.push(

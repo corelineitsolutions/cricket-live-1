@@ -123,19 +123,25 @@ describe('AI assistant (e2e)', () => {
     expect(api.llmFetch).not.toHaveBeenCalled();
   });
 
-  it('runs the tool loop with a real-style provider and stops at the daily token budget', async () => {
+  it('answers planned live tools offline (no LLM) and still records usage against the daily budget', async () => {
     ({ api } = await start(
       { aiEnabled: true, llmProvider: 'openai-compatible', llmBaseUrl: 'https://llm.example.com/v1', llmApiKey: API_KEY, llmModel: 'model-x', aiDailyTokenBudget: 500 },
       { llmFetch: scriptedLlm },
     ));
     const res = await ask(api).expect(200);
-    expect(res.body.data).toMatchObject({ answer: 'Delhi Royals need 61 runs from 28 balls.', mocked: false, sources: ['Match 61521'] });
-    expect(api.llmFetch).toHaveBeenCalledTimes(2);
-    const toolMessage = JSON.parse(String(api.llmFetch.mock.calls[1][1].body)).messages.find((m: { role: string }) => m.role === 'tool');
-    expect(JSON.parse(toolMessage.content)).toMatchObject({ matchId: 61521, teams: ['Mumbai Strikers', 'Delhi Royals'] });
+    expect(res.body.data).toMatchObject({ mocked: false, sources: ['Match 61521'] });
+    expect(res.body.data.answer).toContain('need 61 runs from 28 balls');
+    // Score/match asks are answered from tools + templates (saves provider tokens).
+    expect(api.llmFetch).not.toHaveBeenCalled();
 
-    expect((await ask(api).expect(503)).body.code).toBe('AI_BUDGET_EXHAUSTED');
-    expect(api.llmFetch).toHaveBeenCalledTimes(2);
+    // Force the chat-LLM path with an unplanned question so budget accounting still applies.
+    const llmAsk = await ask(api, { question: 'Tell me a short cricket fun fact about fielding positions' }).expect(200);
+    expect(api.llmFetch).toHaveBeenCalled();
+    expect(llmAsk.body.data.mocked).toBe(false);
+
+    expect((await ask(api, { question: 'Another cricket fun fact please about slips cordon' }).expect(503)).body.code).toBe(
+      'AI_BUDGET_EXHAUSTED',
+    );
   });
 
   it('maps provider failures to 502 and keeps secrets and user data out of logs and storage', async () => {
@@ -145,7 +151,10 @@ describe('AI assistant (e2e)', () => {
     );
     ({ api, db, redis } = started);
     const { logs } = started;
-    const failed = await ask(api).set('X-Forwarded-For', '203.0.113.77').expect(502);
+    // Use a question that is not answered by the offline tool planner, so the provider is actually called.
+    const failed = await ask(api, { question: 'Invent a short cricket fun fact about the slips cordon' })
+      .set('X-Forwarded-For', '203.0.113.77')
+      .expect(502);
     expect(failed.body.code).toBe('AI_PROVIDER_ERROR');
     expect(JSON.stringify(failed.body)).not.toContain(API_KEY);
 
@@ -203,16 +212,16 @@ describe('AI assistant (e2e)', () => {
     };
     const venueQuestion = { question: 'How does this ground usually play?' };
 
-    it('answers venue questions from the archive and labels the source', async () => {
+    it('answers venue questions from the archive without a Source footer', async () => {
       ({ api } = await start({ aiEnabled: true, aiHistoryEnabled: true }, { db: historyDb() }));
       const res = await ask(api, venueQuestion).expect(200);
       expect(res.body.data.sources).toEqual(['Cricsheet archive: venue of match 61521']);
       expect(res.body.data.answer).toContain('average first-innings score 170');
-      expect(res.body.data.answer).toContain('Cricsheet archive');
-      expect(res.body.data.answer).toContain('not official career totals');
+      expect(res.body.data.answer).not.toMatch(/Source:\s*Cricsheet|cricsheet\.org|not official career totals/i);
 
       const hi = await ask(api, { ...venueQuestion, language: 'hi' }).expect(200);
-      expect(hi.body.data.answer).toContain('Cricsheet संग्रह');
+      expect(hi.body.data.answer).toContain('पहली पारी');
+      expect(hi.body.data.answer).not.toMatch(/स्रोत:\s*Cricsheet|cricsheet\.org/i);
     });
 
     it('offers no history tools while AI_HISTORY_ENABLED is off', async () => {

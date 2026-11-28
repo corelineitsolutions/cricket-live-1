@@ -199,10 +199,12 @@ describe('AI history tools', () => {
   });
 
   it('returns most-hundreds leaders for an IPL-style event', async () => {
-    db.$queryRaw.mockResolvedValueOnce([
-      { personId: 'cccccccc', name: 'V Kohli', matches: 200, innings: 200, runs: 7000, hundreds: 8, highest: 113 },
-      { personId: 'aaaaaaaa', name: 'RG Sharma', matches: 200, innings: 200, runs: 6000, hundreds: 7, highest: 109 },
-    ]);
+    db.$queryRaw
+      .mockResolvedValueOnce([{ n: 1 }])
+      .mockResolvedValueOnce([
+        { personId: 'cccccccc', name: 'V Kohli', matches: 200, innings: 200, runs: 7000, hundreds: 8, highest: 113 },
+        { personId: 'aaaaaaaa', name: 'RG Sharma', matches: 200, innings: 200, runs: 6000, hundreds: 7, highest: 109 },
+      ]);
     const res = await run('get_event_leaders', {
       event: 'Indian Premier League',
       format: 'T20',
@@ -453,10 +455,12 @@ describe('AI history tools', () => {
   });
 
   it('returns tournament batting leaders without requiring a player name', async () => {
-    db.$queryRaw.mockResolvedValueOnce([
-      { personId: 'aaaaaaaa', name: 'RG Sharma', matches: 9, innings: 9, runs: 648, hundreds: 5, highest: 140 },
-      { personId: 'cccccccc', name: 'V Kohli', matches: 9, innings: 9, runs: 443, hundreds: 1, highest: 82 },
-    ]);
+    db.$queryRaw
+      .mockResolvedValueOnce([{ n: 1 }])
+      .mockResolvedValueOnce([
+        { personId: 'aaaaaaaa', name: 'RG Sharma', matches: 9, innings: 9, runs: 648, hundreds: 5, highest: 140 },
+        { personId: 'cccccccc', name: 'V Kohli', matches: 9, innings: 9, runs: 443, hundreds: 1, highest: 82 },
+      ]);
     const res = await run('get_event_leaders', {
       event: 'World Cup',
       year: 2019,
@@ -468,5 +472,19 @@ describe('AI history tools', () => {
     expect(res.data.top).toMatchObject({ player: 'RG Sharma', runs: 648, rank: 1 });
     expect(res.data.leaders).toHaveLength(2);
     expect(res.label).toContain('batting leaders');
+  });
+
+  it('returns empty leaders quickly when the event/year has no matches', async () => {
+    db.$queryRaw.mockResolvedValueOnce([{ n: 0 }]);
+    const res = await run('get_event_leaders', {
+      event: 'Indian Premier League',
+      year: 2026,
+      format: 'T20',
+      kind: 'batting',
+    });
+    expect(res.ok).toBe(true);
+    expect(res.data.top).toBeNull();
+    expect(res.data.leaders).toEqual([]);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
   });
 });

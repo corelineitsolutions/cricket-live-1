@@ -527,6 +527,24 @@ export class HistoryQueryService {
     const tighten = /world\s*cup/i.test(eventContains) && gender !== 'female';
     const { formatSql, genderSql, tightenSql, yearSql } = this.eventMatchSql(format, gender, tighten, year);
 
+    // Fail fast when the season/event is missing (avoids 20s scans of hist_deliveries for e.g. IPL 2026).
+    const matchCountRows = await this.prisma.$queryRaw<Array<{ n: bigint | number }>>(Prisma.sql`
+      SELECT COUNT(*) AS n FROM hist_matches m
+      WHERE m.event_name IS NOT NULL AND m.event_name LIKE ${pattern}
+        ${formatSql} ${genderSql} ${tightenSql} ${yearSql}`);
+    if (Number(matchCountRows[0]?.n ?? 0) === 0) {
+      return {
+        kind,
+        event: eventContains,
+        year,
+        format: format ?? 'all',
+        gender: gender ?? 'any',
+        leaders: [],
+        top: null,
+        note: `No archive matches for "${eventContains}"${year ? ` ${year}` : ''}.`,
+      };
+    }
+
     if (kind === 'sixes' || kind === 'fours') {
       const boundary = kind === 'sixes' ? 6 : 4;
       const rows = await this.prisma.$queryRaw<
@@ -594,14 +612,14 @@ export class HistoryQueryService {
         FROM (
           SELECT d.match_id, d.innings_no, d.batter_id, SUM(d.runs_batter) AS runs
           FROM hist_deliveries d
+          JOIN hist_matches m ON m.id = d.match_id
           WHERE d.batter_id IS NOT NULL
+            AND m.event_name IS NOT NULL AND m.event_name LIKE ${pattern}
+            ${formatSql} ${genderSql} ${tightenSql} ${yearSql}
           GROUP BY d.match_id, d.innings_no, d.batter_id
         ) s
         JOIN hist_innings i ON i.match_id = s.match_id AND i.innings_no = s.innings_no AND i.is_super_over = 0
-        JOIN hist_matches m ON m.id = s.match_id
         JOIN hist_people p ON p.id = s.batter_id
-        WHERE m.event_name IS NOT NULL AND m.event_name LIKE ${pattern}
-          ${formatSql} ${genderSql} ${tightenSql} ${yearSql}
         GROUP BY p.id, p.name
         ${orderSql}
         LIMIT ${Prisma.raw(String(limit))}`);
@@ -663,14 +681,14 @@ export class HistoryQueryService {
                    AND w.bowler_id = d.bowler_id AND w.credited_to_bowler = 1
                ), 0) AS wickets
         FROM hist_deliveries d
+        JOIN hist_matches m ON m.id = d.match_id
         WHERE d.bowler_id IS NOT NULL
+          AND m.event_name IS NOT NULL AND m.event_name LIKE ${pattern}
+          ${formatSql} ${genderSql} ${tightenSql} ${yearSql}
         GROUP BY d.match_id, d.innings_no, d.bowler_id
       ) s
       JOIN hist_innings i ON i.match_id = s.match_id AND i.innings_no = s.innings_no AND i.is_super_over = 0
-      JOIN hist_matches m ON m.id = s.match_id
       JOIN hist_people p ON p.id = s.bowler_id
-      WHERE m.event_name IS NOT NULL AND m.event_name LIKE ${pattern}
-        ${formatSql} ${genderSql} ${tightenSql} ${yearSql}
       GROUP BY p.id, p.name
       ${orderSql}
       LIMIT ${Prisma.raw(String(limit))}`);

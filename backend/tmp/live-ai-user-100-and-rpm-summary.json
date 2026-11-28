@@ -1,0 +1,28 @@
+{
+  "at": "2026-11-28T08:02:35.969Z",
+  "base": "https://backend.cricketmasterlineai.com",
+  "matchId": "14835",
+  "user100": {
+    "total": 100,
+    "ok": 65,
+    "weak": 24,
+    "fail": 35,
+    "sequentialRpmOk": 1,
+    "wallSec": 3729.5
+  },
+  "loadWave": {
+    "rpmOk": 93,
+    "ok": 96,
+    "fail": 0,
+    "p50": 506,
+    "waves": []
+  },
+  "loadTimed": {
+    "rpmOk": 102.1,
+    "ok": 119,
+    "fail": 0,
+    "p50": 10032,
+    "waves": []
+  },
+  "handledPerMinuteEstimate": 102.1
+}
