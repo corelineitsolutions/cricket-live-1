@@ -173,6 +173,8 @@ export interface Ad {
   clickUrl: string;
   placement: AdPlacement;
   priority: number;
+  /** Seconds this slide is shown before rotating to the next ad (loops). */
+  displaySeconds: number;
   isActive: boolean;
   isVisibleNow: boolean;
   startAt: string | null;
@@ -187,6 +189,7 @@ export interface AdPayload {
   clickUrl: string;
   placement: AdPlacement;
   priority: number;
+  displaySeconds: number;
   isActive: boolean;
   startAt: string | null;
   endAt: string | null;

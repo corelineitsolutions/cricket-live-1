@@ -1,28 +1,30 @@
 import { AD_PLACEMENTS, type Ad, type AdPayload, type AdPlacement } from './types';
 
 /** Mirrors the backend CreateAdDto rules so most mistakes are caught before submitting. */
-export const AD_LIMITS = { titleMax: 191, urlMax: 512, priorityMin: 0, priorityMax: 10_000 } as const;
+export const AD_LIMITS = {
+  titleMax: 191,
+  urlMax: 512,
+  priorityMin: 0,
+  priorityMax: 10_000,
+  displaySecondsMin: 1,
+  displaySecondsMax: 86_400,
+} as const;
 
-export const AD_DURATION_UNITS = [
-  { value: 'seconds', label: 'Seconds', ms: 1_000 },
-  { value: 'minutes', label: 'Minutes', ms: 60_000 },
-  { value: 'hours', label: 'Hours', ms: 3_600_000 },
-  { value: 'days', label: 'Days', ms: 86_400_000 },
+/** Units for the rotate-every control (stored as displaySeconds). */
+export const AD_ROTATE_UNITS = [
+  { value: 'seconds', label: 'Seconds', seconds: 1 },
+  { value: 'minutes', label: 'Minutes', seconds: 60 },
 ] as const;
 
-export type AdDurationUnit = (typeof AD_DURATION_UNITS)[number]['value'];
+export type AdRotateUnit = (typeof AD_ROTATE_UNITS)[number]['value'];
 
-/** Quick picks shown as chips; still editable via number + unit. */
-export const AD_DURATION_QUICK = [
+export const AD_ROTATE_QUICK = [
+  { amount: 10, unit: 'seconds' as const, label: '10 sec' },
   { amount: 30, unit: 'seconds' as const, label: '30 sec' },
   { amount: 1, unit: 'minutes' as const, label: '1 min' },
   { amount: 5, unit: 'minutes' as const, label: '5 min' },
-  { amount: 1, unit: 'hours' as const, label: '1 hour' },
-  { amount: 3, unit: 'hours' as const, label: '3 hours' },
-  { amount: 1, unit: 'days' as const, label: '1 day' },
 ] as const;
 
-export type AdScheduleMode = 'duration' | 'custom';
 export type AdImageMode = 'upload' | 'url';
 
 export interface AdFormValues {
@@ -32,16 +34,13 @@ export interface AdFormValues {
   placement: AdPlacement;
   priority: string;
   isActive: boolean;
-  /** `datetime-local` value in the browser's time zone, or ''. */
+  /** How long this slide shows before the next ad (number + unit → displaySeconds). */
+  rotateAmount: string;
+  rotateUnit: AdRotateUnit;
+  /** Campaign window: `datetime-local` in the browser's time zone, or ''. */
   startAt: string;
   endAt: string;
-  /** How the image is provided in the UI (not sent to the API). */
   imageMode: AdImageMode;
-  /** Duration vs free-form start/end (not sent to the API). */
-  scheduleMode: AdScheduleMode;
-  /** Positive whole number when scheduleMode is duration. */
-  durationAmount: string;
-  durationUnit: AdDurationUnit;
 }
 
 export type AdFormErrors = Partial<Record<keyof AdFormValues, string>>;
@@ -53,17 +52,16 @@ export const EMPTY_AD_FORM: AdFormValues = {
   placement: 'HOME',
   priority: '0',
   isActive: true,
+  rotateAmount: '10',
+  rotateUnit: 'seconds',
   startAt: '',
   endAt: '',
   imageMode: 'upload',
-  scheduleMode: 'custom',
-  durationAmount: '3',
-  durationUnit: 'hours',
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** ISO -> `YYYY-MM-DDTHH:mm:ss` in local time, for `<input type="datetime-local" step="1">`. */
+/** ISO -> `YYYY-MM-DDTHH:mm:ss` in local time. */
 export function toLocalInput(iso: string | null): string {
   if (!iso) {
     return '';
@@ -90,53 +88,30 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
-export function durationUnitMs(unit: AdDurationUnit): number {
-  return AD_DURATION_UNITS.find((row) => row.value === unit)?.ms ?? 3_600_000;
+export function rotateUnitSeconds(unit: AdRotateUnit): number {
+  return AD_ROTATE_UNITS.find((row) => row.value === unit)?.seconds ?? 1;
 }
 
-export function parseDurationAmount(raw: string): number | null {
+export function parsePositiveInt(raw: string, min: number, max: number): number | null {
   const n = Number(raw);
-  if (!Number.isInteger(n) || n < 1) return null;
-  if (n > 1_000_000) return null;
+  if (!Number.isInteger(n) || n < min || n > max) return null;
   return n;
 }
 
-/** Apply amount + unit: start = now, end = now + duration. */
-export function applyDuration(
-  amount: number,
-  unit: AdDurationUnit,
-  now = new Date(),
-): Pick<AdFormValues, 'startAt' | 'endAt' | 'scheduleMode' | 'durationAmount' | 'durationUnit'> {
-  const start = new Date(now);
-  const end = new Date(now.getTime() + amount * durationUnitMs(unit));
-  return {
-    scheduleMode: 'duration',
-    durationAmount: String(amount),
-    durationUnit: unit,
-    startAt: toLocalInput(start.toISOString()),
-    endAt: toLocalInput(end.toISOString()),
-  };
+export function toDisplaySeconds(amount: string, unit: AdRotateUnit): number | null {
+  const n = parsePositiveInt(amount, 1, AD_LIMITS.displaySecondsMax);
+  if (n == null) return null;
+  const seconds = n * rotateUnitSeconds(unit);
+  if (seconds < AD_LIMITS.displaySecondsMin || seconds > AD_LIMITS.displaySecondsMax) return null;
+  return seconds;
 }
 
-/** Recompute start/end from the current amount + unit (keeps scheduleMode=duration). */
-export function refreshDurationSchedule(
-  values: Pick<AdFormValues, 'durationAmount' | 'durationUnit'>,
-  now = new Date(),
-): Pick<AdFormValues, 'startAt' | 'endAt'> | null {
-  const amount = parseDurationAmount(values.durationAmount);
-  if (amount == null) return null;
-  const applied = applyDuration(amount, values.durationUnit, now);
-  return { startAt: applied.startAt, endAt: applied.endAt };
-}
-
-export function durationHint(amount: string, unit: AdDurationUnit): string {
-  const n = parseDurationAmount(amount);
-  if (n == null) return 'Enter a positive whole number.';
-  const label = AD_DURATION_UNITS.find((row) => row.value === unit)?.label.toLowerCase() ?? unit;
-  const singular =
-    unit === 'seconds' ? 'second' : unit === 'minutes' ? 'minute' : unit === 'hours' ? 'hour' : 'day';
-  const unitLabel = n === 1 ? singular : label;
-  return `Starts now and ends after ${n} ${unitLabel} (you can still tweak the times below).`;
+/** Prefer seconds when under 60; otherwise whole minutes when exact. */
+export function fromDisplaySeconds(seconds: number): { amount: string; unit: AdRotateUnit } {
+  if (seconds >= 60 && seconds % 60 === 0) {
+    return { amount: String(seconds / 60), unit: 'minutes' };
+  }
+  return { amount: String(Math.max(1, seconds)), unit: 'seconds' };
 }
 
 export function validateAdForm(values: AdFormValues): AdFormErrors {
@@ -170,14 +145,8 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
     errors.priority = `Priority must be between ${AD_LIMITS.priorityMin} and ${AD_LIMITS.priorityMax}.`;
   }
 
-  if (values.scheduleMode === 'duration') {
-    const amount = parseDurationAmount(values.durationAmount);
-    if (amount == null) {
-      errors.durationAmount = 'Enter a whole number of at least 1.';
-    }
-    if (!AD_DURATION_UNITS.some((row) => row.value === values.durationUnit)) {
-      errors.durationUnit = 'Choose seconds, minutes, hours or days.';
-    }
+  if (toDisplaySeconds(values.rotateAmount, values.rotateUnit) == null) {
+    errors.rotateAmount = `Enter 1–${AD_LIMITS.displaySecondsMax} seconds (or minutes that stay in that range).`;
   }
 
   const startAt = fromLocalInput(values.startAt);
@@ -188,9 +157,6 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
   if (values.endAt && !endAt) {
     errors.endAt = 'Invalid date.';
   }
-  if (values.scheduleMode === 'duration' && !values.endAt) {
-    errors.endAt = 'Choose how long this ad should run.';
-  }
   if (startAt && endAt && Date.parse(endAt) < Date.parse(startAt)) {
     errors.endAt = 'End must be after the start.';
   }
@@ -198,12 +164,14 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
 }
 
 export function toAdPayload(values: AdFormValues): AdPayload {
+  const displaySeconds = toDisplaySeconds(values.rotateAmount, values.rotateUnit) ?? 10;
   return {
     title: values.title.trim(),
     imageUrl: values.imageUrl.trim(),
     clickUrl: values.clickUrl.trim(),
     placement: values.placement,
     priority: Number(values.priority),
+    displaySeconds,
     isActive: values.isActive,
     startAt: fromLocalInput(values.startAt),
     endAt: fromLocalInput(values.endAt),
@@ -211,6 +179,7 @@ export function toAdPayload(values: AdFormValues): AdPayload {
 }
 
 export function fromAd(ad: Ad): AdFormValues {
+  const rotate = fromDisplaySeconds(ad.displaySeconds ?? 10);
   return {
     title: ad.title,
     imageUrl: ad.imageUrl,
@@ -218,20 +187,16 @@ export function fromAd(ad: Ad): AdFormValues {
     placement: ad.placement,
     priority: String(ad.priority),
     isActive: ad.isActive,
+    rotateAmount: rotate.amount,
+    rotateUnit: rotate.unit,
     startAt: toLocalInput(ad.startAt),
     endAt: toLocalInput(ad.endAt),
     imageMode: 'url',
-    scheduleMode: 'custom',
-    durationAmount: '3',
-    durationUnit: 'hours',
   };
 }
 
-export function newAdForm(now = new Date()): AdFormValues {
-  return {
-    ...EMPTY_AD_FORM,
-    ...applyDuration(3, 'hours', now),
-  };
+export function newAdForm(): AdFormValues {
+  return { ...EMPTY_AD_FORM };
 }
 
 export type AdState = 'visible' | 'scheduled' | 'expired' | 'inactive';

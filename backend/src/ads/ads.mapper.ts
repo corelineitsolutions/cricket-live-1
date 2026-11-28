@@ -10,6 +10,7 @@ export function toAdResponse(ad: Ad): AdResponseDto {
     clickUrl: ad.clickUrl,
     placement: ad.placement,
     priority: ad.priority,
+    displaySeconds: ad.displaySeconds,
     isActive: ad.isActive,
     startAt: ad.startAt ? ad.startAt.toISOString() : null,
     endAt: ad.endAt ? ad.endAt.toISOString() : null,

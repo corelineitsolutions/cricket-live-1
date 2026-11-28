@@ -308,6 +308,7 @@ export function adRow(id: string, placement: AdPlacement, priority = 0, override
     clickUrl: `https://example.com/${id}`,
     placement,
     priority,
+    displaySeconds: 10,
     isActive: true,
     startAt: null,
     endAt: null,

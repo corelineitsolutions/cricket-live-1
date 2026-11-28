@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   adState,
-  applyDuration,
-  durationHint,
   EMPTY_AD_FORM,
   fromAd,
+  fromDisplaySeconds,
   fromLocalInput,
   isHttpUrl,
   newAdForm,
-  parseDurationAmount,
   toAdPayload,
+  toDisplaySeconds,
   toLocalInput,
   validateAdForm,
   type AdFormValues,
@@ -23,7 +22,8 @@ const valid: AdFormValues = {
   clickUrl: 'https://example.com/offer',
   priority: '10',
   isActive: true,
-  scheduleMode: 'custom',
+  rotateAmount: '10',
+  rotateUnit: 'seconds',
 };
 
 describe('validateAdForm', () => {
@@ -63,42 +63,41 @@ describe('validateAdForm', () => {
     expect(validateAdForm({ ...valid, placement: 'POPUP' as never }).placement).toBeDefined();
   });
 
-  it('requires a positive duration amount in duration mode', () => {
-    expect(
-      validateAdForm({
-        ...valid,
-        scheduleMode: 'duration',
-        durationAmount: '0',
-        durationUnit: 'seconds',
-        startAt: '2026-10-01T10:00:00',
-        endAt: '2026-10-01T10:00:30',
-      }).durationAmount,
-    ).toMatch(/whole number/);
-    expect(
-      validateAdForm({
-        ...valid,
-        scheduleMode: 'duration',
-        durationAmount: '30',
-        durationUnit: 'seconds',
-        startAt: '2026-10-01T10:00:00',
-        endAt: '2026-10-01T10:00:30',
-      }).durationAmount,
-    ).toBeUndefined();
+  it('requires a valid rotate interval', () => {
+    expect(validateAdForm({ ...valid, rotateAmount: '0' }).rotateAmount).toBeDefined();
+    expect(validateAdForm({ ...valid, rotateAmount: '10', rotateUnit: 'seconds' }).rotateAmount).toBeUndefined();
   });
 });
 
 describe('payload conversion', () => {
-  it('trims strings, converts priority and maps empty dates to null', () => {
+  it('trims strings, converts priority/displaySeconds and maps empty dates to null', () => {
     expect(toAdPayload(valid)).toEqual({
       title: 'Summer offer',
       imageUrl: 'https://cdn.example.com/banner.png',
       clickUrl: 'https://example.com/offer',
       placement: 'HOME',
       priority: 10,
+      displaySeconds: 10,
       isActive: true,
       startAt: null,
       endAt: null,
     });
+  });
+
+  it('converts minutes rotate unit to seconds', () => {
+    expect(toAdPayload({ ...valid, rotateAmount: '2', rotateUnit: 'minutes' }).displaySeconds).toBe(120);
+  });
+
+  it('does not tie rotate interval to campaign end', () => {
+    const payload = toAdPayload({
+      ...valid,
+      rotateAmount: '10',
+      rotateUnit: 'seconds',
+      startAt: '2026-11-28T17:00:00',
+      endAt: '2026-11-29T17:00:00',
+    });
+    expect(payload.displaySeconds).toBe(10);
+    expect(Date.parse(payload.endAt!) - Date.parse(payload.startAt!)).toBe(24 * 60 * 60 * 1000);
   });
 
   it('round-trips datetime-local values through ISO including seconds', () => {
@@ -118,6 +117,7 @@ describe('payload conversion', () => {
       clickUrl: 'https://example.com',
       placement: 'COMMENTARY',
       priority: 3,
+      displaySeconds: 30,
       isActive: false,
       isVisibleNow: false,
       startAt: null,
@@ -132,42 +132,27 @@ describe('payload conversion', () => {
       placement: 'COMMENTARY',
       priority: '3',
       isActive: false,
+      rotateAmount: '30',
+      rotateUnit: 'seconds',
       startAt: '',
       endAt: '',
       imageMode: 'url',
-      scheduleMode: 'custom',
-      durationAmount: '3',
-      durationUnit: 'hours',
     });
   });
 
-  it('new ad form defaults to 3 hours from now', () => {
-    const form = newAdForm(new Date('2026-10-01T12:00:00'));
-    expect(form.scheduleMode).toBe('duration');
-    expect(form.durationAmount).toBe('3');
-    expect(form.durationUnit).toBe('hours');
+  it('new ad form defaults to 10 second rotate without a forced campaign window', () => {
+    const form = newAdForm();
+    expect(form.rotateAmount).toBe('10');
+    expect(form.rotateUnit).toBe('seconds');
+    expect(form.startAt).toBe('');
+    expect(form.endAt).toBe('');
     expect(form.isActive).toBe(true);
-    expect(form.startAt).toBeTruthy();
-    expect(form.endAt).toBeTruthy();
-    expect(Date.parse(fromLocalInput(form.endAt!)!) - Date.parse(fromLocalInput(form.startAt!)!)).toBe(3 * 60 * 60 * 1000);
   });
 
-  it('applyDuration supports seconds and days', () => {
-    const thirtySec = applyDuration(30, 'seconds', new Date('2026-10-01T10:00:00'));
-    expect(thirtySec.scheduleMode).toBe('duration');
-    expect(thirtySec.durationAmount).toBe('30');
-    expect(thirtySec.durationUnit).toBe('seconds');
-    expect(Date.parse(fromLocalInput(thirtySec.endAt!)!) - Date.parse(fromLocalInput(thirtySec.startAt!)!)).toBe(30_000);
-
-    const oneDay = applyDuration(1, 'days', new Date('2026-10-01T10:00:00'));
-    expect(Date.parse(fromLocalInput(oneDay.endAt!)!) - Date.parse(fromLocalInput(oneDay.startAt!)!)).toBe(86_400_000);
-  });
-
-  it('parseDurationAmount and durationHint', () => {
-    expect(parseDurationAmount('30')).toBe(30);
-    expect(parseDurationAmount('0')).toBeNull();
-    expect(durationHint('30', 'seconds')).toMatch(/30 second/);
-    expect(durationHint('1', 'hours')).toMatch(/1 hour/);
+  it('fromDisplaySeconds prefers whole minutes', () => {
+    expect(fromDisplaySeconds(120)).toEqual({ amount: '2', unit: 'minutes' });
+    expect(fromDisplaySeconds(10)).toEqual({ amount: '10', unit: 'seconds' });
+    expect(toDisplaySeconds('1', 'minutes')).toBe(60);
   });
 });
 

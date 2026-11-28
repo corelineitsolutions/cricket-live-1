@@ -5,22 +5,19 @@ import { Button } from '@/components/ui/button';
 import { Checkbox, Field, FormError, Select, TextInput } from '@/components/ui/form';
 import { Modal } from '@/components/ui/modal';
 import {
-  AD_DURATION_QUICK,
-  AD_DURATION_UNITS,
   AD_LIMITS,
-  applyDuration,
-  durationHint,
+  AD_ROTATE_QUICK,
+  AD_ROTATE_UNITS,
   fromAd,
   isHttpUrl,
   newAdForm,
-  parseDurationAmount,
   toAdPayload,
+  toDisplaySeconds,
   validateAdForm,
-  type AdDurationUnit,
   type AdFormErrors,
   type AdFormValues,
   type AdImageMode,
-  type AdScheduleMode,
+  type AdRotateUnit,
 } from '@/lib/ad-form';
 import { ApiError, apiRequest, apiUpload } from '@/lib/api';
 import { AD_PLACEMENT_LABELS, AD_PLACEMENTS, type Ad, type AdPlacement } from '@/lib/types';
@@ -35,17 +32,19 @@ function serverFieldErrors(error: ApiError): AdFormErrors {
     'clickUrl',
     'placement',
     'priority',
+    'rotateAmount',
     'isActive',
     'startAt',
     'endAt',
-    'durationAmount',
-    'durationUnit',
   ];
   const result: AdFormErrors = {};
   for (const message of error.errors) {
-    const field = fields.find((name) => message.startsWith(`${name} `));
-    if (field && !result[field]) {
-      result[field] = message;
+    const mapped =
+      message.startsWith('displaySeconds ')
+        ? 'rotateAmount'
+        : fields.find((name) => message.startsWith(`${name} `));
+    if (mapped && !result[mapped]) {
+      result[mapped] = message;
     }
   }
   return result;
@@ -81,40 +80,9 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
     setFormError(null);
   };
 
-  const setScheduleMode = (mode: AdScheduleMode) => {
-    if (mode === 'custom') {
-      setValues((current) => ({ ...current, scheduleMode: 'custom' }));
-      setErrors((current) => ({ ...current, durationAmount: undefined, durationUnit: undefined }));
-      return;
-    }
-    setValues((current) => {
-      const amount = parseDurationAmount(current.durationAmount) ?? 3;
-      const unit = current.durationUnit || 'hours';
-      return { ...current, ...applyDuration(amount, unit) };
-    });
-    setErrors((current) => ({
-      ...current,
-      startAt: undefined,
-      endAt: undefined,
-      durationAmount: undefined,
-      durationUnit: undefined,
-    }));
-  };
-
-  const setDurationFields = (amount: string, unit: AdDurationUnit) => {
-    const parsed = parseDurationAmount(amount);
-    setValues((current) => {
-      const next = { ...current, scheduleMode: 'duration' as const, durationAmount: amount, durationUnit: unit };
-      if (parsed == null) return next;
-      return { ...next, ...applyDuration(parsed, unit) };
-    });
-    setErrors((current) => ({
-      ...current,
-      startAt: undefined,
-      endAt: undefined,
-      durationAmount: undefined,
-      durationUnit: undefined,
-    }));
+  const setRotate = (amount: string, unit: AdRotateUnit) => {
+    setValues((current) => ({ ...current, rotateAmount: amount, rotateUnit: unit }));
+    setErrors((current) => ({ ...current, rotateAmount: undefined, rotateUnit: undefined }));
   };
 
   const onPickFile = async (file: File | null) => {
@@ -166,6 +134,7 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
   const imageUrl = values.imageUrl.trim();
   const showPreview = isHttpUrl(imageUrl) && !previewFailed;
   const busy = saving || uploading;
+  const rotateSeconds = toDisplaySeconds(values.rotateAmount, values.rotateUnit);
 
   return (
     <Modal
@@ -243,61 +212,54 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
         </Field>
 
         <div className="space-y-2">
-          <p className="text-sm font-medium text-slate-800">How long should this ad run?</p>
-          <div className="flex flex-wrap gap-2">
-            <ModeChip active={values.scheduleMode === 'duration'} onClick={() => setScheduleMode('duration')} disabled={busy}>
-              Run for…
-            </ModeChip>
-            <ModeChip active={values.scheduleMode === 'custom'} onClick={() => setScheduleMode('custom')} disabled={busy}>
-              Custom schedule
-            </ModeChip>
-          </div>
-          {values.scheduleMode === 'duration' && (
-            <>
-              <div className="flex flex-wrap items-end gap-2">
-                <Field label="Number" htmlFor="ad-duration-amount" error={errors.durationAmount}>
-                  <TextInput
-                    id="ad-duration-amount"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    step={1}
-                    value={values.durationAmount}
-                    invalid={Boolean(errors.durationAmount)}
-                    disabled={busy}
-                    onChange={(e) => setDurationFields(e.target.value, values.durationUnit)}
-                  />
-                </Field>
-                <Field label="Unit" htmlFor="ad-duration-unit" error={errors.durationUnit}>
-                  <Select
-                    id="ad-duration-unit"
-                    value={values.durationUnit}
-                    invalid={Boolean(errors.durationUnit)}
-                    disabled={busy}
-                    onChange={(e) => setDurationFields(values.durationAmount, e.target.value as AdDurationUnit)}
-                  >
-                    {AD_DURATION_UNITS.map((unit) => (
-                      <option key={unit.value} value={unit.value}>
-                        {unit.label}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {AD_DURATION_QUICK.map((quick) => (
-                  <ModeChip
-                    key={quick.label}
-                    active={values.durationAmount === String(quick.amount) && values.durationUnit === quick.unit}
-                    onClick={() => setDurationFields(String(quick.amount), quick.unit)}
-                    disabled={busy}
-                  >
-                    {quick.label}
-                  </ModeChip>
+          <p className="text-sm font-medium text-slate-800">Rotate every</p>
+          <p className="text-xs text-slate-500">
+            How long this ad stays on screen before the next active ad in the same placement. Ads loop; if only one is active, it repeats.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="Number" htmlFor="ad-rotate-amount" error={errors.rotateAmount}>
+              <TextInput
+                id="ad-rotate-amount"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                value={values.rotateAmount}
+                invalid={Boolean(errors.rotateAmount)}
+                disabled={busy}
+                onChange={(e) => setRotate(e.target.value, values.rotateUnit)}
+              />
+            </Field>
+            <Field label="Unit" htmlFor="ad-rotate-unit" error={errors.rotateUnit}>
+              <Select
+                id="ad-rotate-unit"
+                value={values.rotateUnit}
+                invalid={Boolean(errors.rotateUnit)}
+                disabled={busy}
+                onChange={(e) => setRotate(values.rotateAmount, e.target.value as AdRotateUnit)}
+              >
+                {AD_ROTATE_UNITS.map((unit) => (
+                  <option key={unit.value} value={unit.value}>
+                    {unit.label}
+                  </option>
                 ))}
-              </div>
-              <p className="text-xs text-slate-500">{durationHint(values.durationAmount, values.durationUnit)}</p>
-            </>
+              </Select>
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {AD_ROTATE_QUICK.map((quick) => (
+              <ModeChip
+                key={quick.label}
+                active={values.rotateAmount === String(quick.amount) && values.rotateUnit === quick.unit}
+                onClick={() => setRotate(String(quick.amount), quick.unit)}
+                disabled={busy}
+              >
+                {quick.label}
+              </ModeChip>
+            ))}
+          </div>
+          {rotateSeconds != null && (
+            <p className="text-xs text-slate-500">App will show this slide for {rotateSeconds} second{rotateSeconds === 1 ? '' : 's'}.</p>
           )}
         </div>
 
@@ -311,70 +273,35 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
               ))}
             </Select>
           </Field>
-          <Field label="Priority" htmlFor="ad-priority" error={errors.priority} hint={`${AD_LIMITS.priorityMin}–${AD_LIMITS.priorityMax}; higher is shown first.`}>
+          <Field label="Priority" htmlFor="ad-priority" error={errors.priority} hint={`${AD_LIMITS.priorityMin}–${AD_LIMITS.priorityMax}; higher is shown first in the loop.`}>
             <TextInput id="ad-priority" type="number" inputMode="numeric" min={AD_LIMITS.priorityMin} max={AD_LIMITS.priorityMax} step={1} value={values.priority} invalid={Boolean(errors.priority)} onChange={(e) => set('priority', e.target.value)} />
           </Field>
-          <Field
-            label="Start"
-            htmlFor="ad-start"
-            error={errors.startAt}
-            hint={
-              values.startAt ? (
-                <ClearButton
-                  onClick={() => {
-                    set('startAt', '');
-                    set('scheduleMode', 'custom');
-                  }}
-                />
-              ) : (
-                'Empty: starts immediately.'
-              )
-            }
-          >
-            <TextInput
-              id="ad-start"
-              type="datetime-local"
-              step={1}
-              value={values.startAt}
-              invalid={Boolean(errors.startAt)}
-              onChange={(e) => {
-                set('startAt', e.target.value);
-                set('scheduleMode', 'custom');
-              }}
-            />
-          </Field>
-          <Field
-            label="End"
-            htmlFor="ad-end"
-            error={errors.endAt}
-            hint={
-              values.endAt ? (
-                <ClearButton
-                  onClick={() => {
-                    set('endAt', '');
-                    set('scheduleMode', 'custom');
-                  }}
-                />
-              ) : (
-                'Empty: never ends.'
-              )
-            }
-          >
-            <TextInput
-              id="ad-end"
-              type="datetime-local"
-              step={1}
-              value={values.endAt}
-              min={values.startAt || undefined}
-              invalid={Boolean(errors.endAt)}
-              onChange={(e) => {
-                set('endAt', e.target.value);
-                set('scheduleMode', 'custom');
-              }}
-            />
-          </Field>
         </div>
-        <p className="text-xs text-slate-500">Times are in your browser&apos;s time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
+
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-slate-800">Campaign schedule</p>
+          <p className="text-xs text-slate-500">When this ad is allowed in the rotation. Empty start = now; empty end = never expires.</p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field
+              label="Start"
+              htmlFor="ad-start"
+              error={errors.startAt}
+              hint={values.startAt ? <ClearButton onClick={() => set('startAt', '')} /> : 'Empty: available immediately.'}
+            >
+              <TextInput id="ad-start" type="datetime-local" step={1} value={values.startAt} invalid={Boolean(errors.startAt)} onChange={(e) => set('startAt', e.target.value)} />
+            </Field>
+            <Field
+              label="End"
+              htmlFor="ad-end"
+              error={errors.endAt}
+              hint={values.endAt ? <ClearButton onClick={() => set('endAt', '')} /> : 'Empty: never expires.'}
+            >
+              <TextInput id="ad-end" type="datetime-local" step={1} value={values.endAt} min={values.startAt || undefined} invalid={Boolean(errors.endAt)} onChange={(e) => set('endAt', e.target.value)} />
+            </Field>
+          </div>
+          <p className="text-xs text-slate-500">Times are in your browser&apos;s time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
+        </div>
+
         <Checkbox label="Active" description="Inactive ads are never shown, whatever the schedule." checked={values.isActive} onChange={(e) => set('isActive', e.target.checked)} />
       </form>
     </Modal>

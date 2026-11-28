@@ -21,13 +21,20 @@ export class AdResponseDto {
   @ApiProperty({ example: 10, description: 'Higher first. Lists are already sorted by priority.' })
   priority!: number;
 
+  @ApiProperty({
+    example: 10,
+    description:
+      'Seconds to show this creative before the app rotates to the next active ad in the same placement. Loops; a single ad repeats.',
+  })
+  displaySeconds!: number;
+
   @ApiProperty({ example: true })
   isActive!: boolean;
 
-  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Shown from this time. Null: no start limit.' })
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Campaign start. Null: no start limit.' })
   startAt!: string | null;
 
-  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Shown until this time. Null: no end limit.' })
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Campaign end (expires). Null: no end limit.' })
   endAt!: string | null;
 
   @ApiProperty({ format: 'date-time' })

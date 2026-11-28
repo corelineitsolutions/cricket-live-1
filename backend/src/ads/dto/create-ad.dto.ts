@@ -44,6 +44,17 @@ export class CreateAdDto {
   @Max(10000)
   priority: number = 0;
 
+  @ApiPropertyOptional({
+    default: 10,
+    description: 'Seconds each slide is shown before rotating to the next ad (1–86400).',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(86400)
+  displaySeconds: number = 10;
+
   @ApiProperty()
   @IsBoolean()
   isActive!: boolean;
