@@ -1,5 +1,5 @@
 import { LlmToolCall } from '../llm/llm.types';
-import { isLiveMatchQuestion, planAskTools } from '../llm/mock-llm.provider';
+import { guessPlayerName, isLiveMatchQuestion, normalizeAskQuestion, planAskTools } from '../llm/mock-llm.provider';
 import { AiIntentClassifier } from './ai-intent-classifier';
 import { intentToToolCalls } from './intent-to-tools';
 
@@ -42,7 +42,7 @@ const ARCHIVE_TOOL_NAMES = new Set([
 
 /** Strong patterns that are safe without the local classifier (latency). */
 export function shouldPreferIntentClassifier(question: string): boolean {
-  const q = question.trim();
+  const q = normalizeAskQuestion(question).trim();
   if (!q) return false;
   // Exact "N runs in M overs" arithmetic is handled separately.
   if (/\d{1,4}\s*(?:runs?|रन).{0,24}\d{1,3}(?:\.\d)?\s*(?:overs?|balls?|ओवर|गेंद)/i.test(q)) return false;
@@ -55,6 +55,13 @@ export function shouldPreferIntentClassifier(question: string): boolean {
     /who\s+won|who\s+win|जीता|विजेता|kon\s+jit|kaun\s+jit|koun\s+jit|world\s*cup|word\s*cup|विश्व\s*कप|\bipl\b|आयपीएल|आईपीएल|orange\s*cap|purple\s*cap|most\s+wickets?|most\s+runs?/i.test(
       q,
     )
+  ) {
+    return false;
+  }
+  // Named player + career/hundreds → deterministic get_player_history (avoid classifier inventing event=ODI).
+  if (
+    guessPlayerName(q) &&
+    /hundred|centur|career|stats|record|average|wickets?|bowling|शतक|करियर|आंकड़/i.test(q)
   ) {
     return false;
   }

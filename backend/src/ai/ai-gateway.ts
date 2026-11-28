@@ -1,7 +1,7 @@
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { resolveAskPlan } from './intent/resolve-ask-plan';
 import { AiLanguage, LlmMessage, LlmProvider, LlmProviderError, LlmToolCall, LlmUsage } from './llm/llm.types';
-import { composeAskAnswer, directClarifyAnswer, MOCK_NOTE, planAskTools, wantsLanguageSwitch } from './llm/mock-llm.provider';
+import { composeAskAnswer, directClarifyAnswer, normalizeAskQuestion, planAskTools, wantsLanguageSwitch } from './llm/mock-llm.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
 
 /** Model calls per question, tool rounds included; the last call cannot request tools. */
@@ -126,9 +126,10 @@ export class AiGateway {
   ) {}
 
   async answer(input: GatewayInput): Promise<GatewayResult> {
-    const switchLang = wantsLanguageSwitch(input.question);
+    const normalizedQuestion = normalizeAskQuestion(input.question);
+    const switchLang = wantsLanguageSwitch(normalizedQuestion) ?? wantsLanguageSwitch(input.question);
     const language = switchLang ?? input.language;
-    const effective: GatewayInput = { ...input, language };
+    const effective: GatewayInput = { ...input, question: normalizedQuestion, language };
 
     // Meta/tester prompts or language-switch without a match — answer offline (never LLM refuse).
     if (!(effective.matchId && switchLang)) {
@@ -238,10 +239,7 @@ export class AiGateway {
       if (result.label) sources.add(result.label);
       messages.push({ role: 'tool', toolCallId: calls[index].id, name: calls[index].name, content: result.content });
     });
-    let answer = composeAskAnswer(messages, input.language) || FALLBACK[input.language];
-    if (this.provider.mocked && !answer.includes(MOCK_NOTE[input.language])) {
-      answer = `${answer}\n${MOCK_NOTE[input.language]}`;
-    }
+    const answer = composeAskAnswer(messages, input.language) || FALLBACK[input.language];
     return {
       answer: answer.slice(0, MAX_ANSWER_CHARS),
       sources: [...sources],

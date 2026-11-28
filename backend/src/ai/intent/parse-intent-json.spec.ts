@@ -43,6 +43,18 @@ describe('parseIntentPayload', () => {
     expect(result?.parameters).toEqual({ playerName: 'Virat Kohli' });
   });
 
+  it('promotes event=ODI to format and drops event', () => {
+    const result = parseIntentPayload(
+      JSON.stringify({
+        domain: 'cricket',
+        intent: 'player_history',
+        parameters: { playerName: 'Rohit Sharma', event: 'ODI' },
+        confidence: 0.9,
+      }),
+    );
+    expect(result?.parameters).toEqual({ playerName: 'Rohit Sharma', format: 'ODI' });
+  });
+
   it('marks out_of_domain', () => {
     const result = parseIntentPayload(
       '{"domain":"other","intent":"out_of_domain","parameters":{},"needs_match":false,"confidence":0.99}',

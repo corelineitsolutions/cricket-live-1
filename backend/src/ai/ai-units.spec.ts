@@ -6,7 +6,9 @@ import {
   guessPlayerName,
   MOCK_NOTE,
   MockLlmProvider,
+  normalizeAskQuestion,
   planAskTools,
+  sanitizeArchiveEvent,
   wantsLanguageSwitch,
 } from './llm/mock-llm.provider';
 import { OpenAiCompatibleProvider, validateLlmBaseUrl } from './llm/openai-compatible.provider';
@@ -312,6 +314,36 @@ describe('planAskTools', () => {
     }
   });
 
+  it('keeps ODI career asks on format=ODI without event=ODI', () => {
+    const calls = planAskTools('rohit sharma odi hundred', null, available, { strict: true });
+    expect(calls[0]?.name).toBe('get_player_history');
+    const args = JSON.parse(calls[0]!.arguments);
+    expect(args).toMatchObject({ name: 'Rohit Sharma', format: 'ODI' });
+    expect(args.event).toBeUndefined();
+  });
+
+  it('normalizes Hindi Kohli IPL hundreds and orange-cap chips', () => {
+    expect(normalizeAskQuestion('विराट कोहली ने IPL में कितने शतक लगाए?')).toMatch(/Virat Kohli/i);
+    expect(normalizeAskQuestion('IPL 2026 में ऑरेंज कैप में कौन आगे है?')).toMatch(/orange cap/i);
+    expect(sanitizeArchiveEvent('ODI', null)).toEqual({ event: null, format: 'ODI' });
+
+    const kohli = planAskTools('विराट कोहली ने IPL में कितने शतक लगाए?', null, available, { strict: true });
+    expect(kohli[0]?.name).toBe('get_player_history');
+    expect(JSON.parse(kohli[0]!.arguments)).toMatchObject({
+      name: 'Virat Kohli',
+      event: 'Indian Premier League',
+      format: 'T20',
+    });
+
+    const orange = planAskTools('IPL 2026 में ऑरेंज कैप में कौन आगे है?', null, available, { strict: true });
+    expect(orange[0]?.name).toBe('get_event_leaders');
+    expect(JSON.parse(orange[0]!.arguments)).toMatchObject({
+      event: 'Indian Premier League',
+      year: 2026,
+      kind: 'batting',
+    });
+  });
+
   it('routes toss and match-win Hinglish to live prediction tools', () => {
     expect(planAskTools('toss kon jit sakata', '14193', available, { strict: true })[0]?.name).toBe(
       'get_toss_prediction',
@@ -436,15 +468,15 @@ describe('MockLlmProvider', () => {
   const provider = new MockLlmProvider();
   const gateway = new AiGateway(provider, new AiToolRegistry([requiredRateTool as unknown as AiTool]));
 
-  it('answers the 100-in-6-overs question in English and Hindi', async () => {
+  it('answers the 100-in-6-overs question in English and Hindi without a demo footer', async () => {
     const en = await gateway.answer({ question: 'We need 100 runs in 6 overs, what rate?', language: 'en', matchId: null, maxOutputTokens: 100, signal: signal() });
     expect(en.answer).toContain('16.67');
-    expect(en.answer).toContain(MOCK_NOTE.en);
+    expect(en.answer).not.toContain(MOCK_NOTE.en);
     expect(en.sources).toEqual(['Run-rate calculation']);
 
     const hi = await gateway.answer({ question: '6 ओवर में 100 रन चाहिए', language: 'hi', matchId: null, maxOutputTokens: 100, signal: signal() });
     expect(hi.answer).toContain('16.67');
-    expect(hi.answer).toContain(MOCK_NOTE.hi);
+    expect(hi.answer).not.toContain(MOCK_NOTE.hi);
   });
 });
 

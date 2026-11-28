@@ -3,17 +3,26 @@ import { AD_PLACEMENTS, type Ad, type AdPayload, type AdPlacement } from './type
 /** Mirrors the backend CreateAdDto rules so most mistakes are caught before submitting. */
 export const AD_LIMITS = { titleMax: 191, urlMax: 512, priorityMin: 0, priorityMax: 10_000 } as const;
 
-export const AD_DURATION_PRESETS = [
-  { value: '1', label: '1 hour' },
-  { value: '2', label: '2 hours' },
-  { value: '3', label: '3 hours' },
-  { value: '6', label: '6 hours' },
-  { value: '12', label: '12 hours' },
-  { value: '24', label: '24 hours' },
-  { value: 'custom', label: 'Custom schedule' },
+export const AD_DURATION_UNITS = [
+  { value: 'seconds', label: 'Seconds', ms: 1_000 },
+  { value: 'minutes', label: 'Minutes', ms: 60_000 },
+  { value: 'hours', label: 'Hours', ms: 3_600_000 },
+  { value: 'days', label: 'Days', ms: 86_400_000 },
 ] as const;
 
-export type AdDurationPreset = (typeof AD_DURATION_PRESETS)[number]['value'];
+export type AdDurationUnit = (typeof AD_DURATION_UNITS)[number]['value'];
+
+/** Quick picks shown as chips; still editable via number + unit. */
+export const AD_DURATION_QUICK = [
+  { amount: 30, unit: 'seconds' as const, label: '30 sec' },
+  { amount: 1, unit: 'minutes' as const, label: '1 min' },
+  { amount: 5, unit: 'minutes' as const, label: '5 min' },
+  { amount: 1, unit: 'hours' as const, label: '1 hour' },
+  { amount: 3, unit: 'hours' as const, label: '3 hours' },
+  { amount: 1, unit: 'days' as const, label: '1 day' },
+] as const;
+
+export type AdScheduleMode = 'duration' | 'custom';
 export type AdImageMode = 'upload' | 'url';
 
 export interface AdFormValues {
@@ -28,8 +37,11 @@ export interface AdFormValues {
   endAt: string;
   /** How the image is provided in the UI (not sent to the API). */
   imageMode: AdImageMode;
-  /** Duration preset for new/edit scheduling (not sent to the API). */
-  durationPreset: AdDurationPreset;
+  /** Duration vs free-form start/end (not sent to the API). */
+  scheduleMode: AdScheduleMode;
+  /** Positive whole number when scheduleMode is duration. */
+  durationAmount: string;
+  durationUnit: AdDurationUnit;
 }
 
 export type AdFormErrors = Partial<Record<keyof AdFormValues, string>>;
@@ -44,18 +56,20 @@ export const EMPTY_AD_FORM: AdFormValues = {
   startAt: '',
   endAt: '',
   imageMode: 'upload',
-  durationPreset: 'custom',
+  scheduleMode: 'custom',
+  durationAmount: '3',
+  durationUnit: 'hours',
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** ISO -> `YYYY-MM-DDTHH:mm` in local time, for `<input type="datetime-local">`. */
+/** ISO -> `YYYY-MM-DDTHH:mm:ss` in local time, for `<input type="datetime-local" step="1">`. */
 export function toLocalInput(iso: string | null): string {
   if (!iso) {
     return '';
   }
   const date = new Date(iso);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 /** `datetime-local` value (local time) -> ISO in UTC, or null when empty/invalid. */
@@ -76,19 +90,53 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
-/** Apply a duration preset: start = now, end = now + hours (unless custom). */
-export function applyDurationPreset(preset: AdDurationPreset, now = new Date()): Pick<AdFormValues, 'startAt' | 'endAt' | 'durationPreset'> {
-  if (preset === 'custom') {
-    return { durationPreset: 'custom', startAt: '', endAt: '' };
-  }
-  const hours = Number(preset);
+export function durationUnitMs(unit: AdDurationUnit): number {
+  return AD_DURATION_UNITS.find((row) => row.value === unit)?.ms ?? 3_600_000;
+}
+
+export function parseDurationAmount(raw: string): number | null {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) return null;
+  if (n > 1_000_000) return null;
+  return n;
+}
+
+/** Apply amount + unit: start = now, end = now + duration. */
+export function applyDuration(
+  amount: number,
+  unit: AdDurationUnit,
+  now = new Date(),
+): Pick<AdFormValues, 'startAt' | 'endAt' | 'scheduleMode' | 'durationAmount' | 'durationUnit'> {
   const start = new Date(now);
-  const end = new Date(now.getTime() + hours * 60 * 60 * 1000);
+  const end = new Date(now.getTime() + amount * durationUnitMs(unit));
   return {
-    durationPreset: preset,
+    scheduleMode: 'duration',
+    durationAmount: String(amount),
+    durationUnit: unit,
     startAt: toLocalInput(start.toISOString()),
     endAt: toLocalInput(end.toISOString()),
   };
+}
+
+/** Recompute start/end from the current amount + unit (keeps scheduleMode=duration). */
+export function refreshDurationSchedule(
+  values: Pick<AdFormValues, 'durationAmount' | 'durationUnit'>,
+  now = new Date(),
+): Pick<AdFormValues, 'startAt' | 'endAt'> | null {
+  const amount = parseDurationAmount(values.durationAmount);
+  if (amount == null) return null;
+  const applied = applyDuration(amount, values.durationUnit, now);
+  return { startAt: applied.startAt, endAt: applied.endAt };
+}
+
+export function durationHint(amount: string, unit: AdDurationUnit): string {
+  const n = parseDurationAmount(amount);
+  if (n == null) return 'Enter a positive whole number.';
+  const label = AD_DURATION_UNITS.find((row) => row.value === unit)?.label.toLowerCase() ?? unit;
+  const singular =
+    unit === 'seconds' ? 'second' : unit === 'minutes' ? 'minute' : unit === 'hours' ? 'hour' : 'day';
+  const unitLabel = n === 1 ? singular : label;
+  return `Starts now and ends after ${n} ${unitLabel} (you can still tweak the times below).`;
 }
 
 export function validateAdForm(values: AdFormValues): AdFormErrors {
@@ -122,6 +170,16 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
     errors.priority = `Priority must be between ${AD_LIMITS.priorityMin} and ${AD_LIMITS.priorityMax}.`;
   }
 
+  if (values.scheduleMode === 'duration') {
+    const amount = parseDurationAmount(values.durationAmount);
+    if (amount == null) {
+      errors.durationAmount = 'Enter a whole number of at least 1.';
+    }
+    if (!AD_DURATION_UNITS.some((row) => row.value === values.durationUnit)) {
+      errors.durationUnit = 'Choose seconds, minutes, hours or days.';
+    }
+  }
+
   const startAt = fromLocalInput(values.startAt);
   const endAt = fromLocalInput(values.endAt);
   if (values.startAt && !startAt) {
@@ -130,7 +188,7 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
   if (values.endAt && !endAt) {
     errors.endAt = 'Invalid date.';
   }
-  if (values.durationPreset !== 'custom' && !values.endAt) {
+  if (values.scheduleMode === 'duration' && !values.endAt) {
     errors.endAt = 'Choose how long this ad should run.';
   }
   if (startAt && endAt && Date.parse(endAt) < Date.parse(startAt)) {
@@ -163,14 +221,16 @@ export function fromAd(ad: Ad): AdFormValues {
     startAt: toLocalInput(ad.startAt),
     endAt: toLocalInput(ad.endAt),
     imageMode: 'url',
-    durationPreset: 'custom',
+    scheduleMode: 'custom',
+    durationAmount: '3',
+    durationUnit: 'hours',
   };
 }
 
 export function newAdForm(now = new Date()): AdFormValues {
   return {
     ...EMPTY_AD_FORM,
-    ...applyDurationPreset('3', now),
+    ...applyDuration(3, 'hours', now),
   };
 }
 

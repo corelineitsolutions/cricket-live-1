@@ -53,14 +53,21 @@ function parseParameters(raw: unknown): AiIntentParameters {
   if (overs !== undefined) params.overs = overs;
   const playerName = parseOptionalString(obj.playerName ?? obj.player ?? obj.name, PLAYER_NAME);
   if (playerName) params.playerName = playerName;
-  const event = parseOptionalString(obj.event, EVENT_NAME);
-  if (event) params.event = event;
+  let event = parseOptionalString(obj.event, EVENT_NAME);
   const year = parseOptionalInt(obj.year, 1877, 2100);
   if (year !== undefined) params.year = year;
   const formatRaw = typeof obj.format === 'string' ? obj.format.trim().toUpperCase() : '';
   if (formatRaw === 'T20' || formatRaw === 'ODI' || formatRaw === 'TEST') {
     params.format = formatRaw === 'TEST' ? 'Test' : (formatRaw as 'T20' | 'ODI');
   }
+  // Never treat format labels as tournament event names (breaks ODI career totals).
+  if (event && /^(odi|t20|t20i|it20|tests?|one[\s-]?day)$/i.test(event)) {
+    if (!params.format) {
+      params.format = /^t20/i.test(event) ? 'T20' : /^test/i.test(event) ? 'Test' : 'ODI';
+    }
+    event = undefined;
+  }
+  if (event) params.event = event;
   if (obj.gender === 'male' || obj.gender === 'female') params.gender = obj.gender;
   const kind = typeof obj.leaderKind === 'string' ? obj.leaderKind : typeof obj.kind === 'string' ? obj.kind : '';
   if ((EVENT_LEADER_KINDS as readonly string[]).includes(kind)) params.leaderKind = kind as EventLeaderKind;

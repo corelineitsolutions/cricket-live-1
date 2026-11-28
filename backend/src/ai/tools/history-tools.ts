@@ -146,9 +146,17 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
       if (raw.personId !== undefined && !personId) return 'personId must be an 8-character id';
       if (raw.name !== undefined && !name) return `name must be 2-${MAX_NAME} characters`;
       if (!name && !personId) return 'name or personId is required';
-      const event = raw.event === undefined ? null : text(raw.event, 80);
+      let event = raw.event === undefined ? null : text(raw.event, 80);
       if (raw.event !== undefined && (!event || !/^[A-Za-z0-9][A-Za-z0-9 '&./-]{1,79}$/.test(event))) {
         return 'event must be 2-80 characters (letters, digits, spaces)';
+      }
+      // "ODI" / "T20" are formats, not Cricsheet event_name filters.
+      let resolvedFormat = format;
+      if (event && /^(odi|t20|t20i|it20|tests?|one[\s-]?day)$/i.test(event)) {
+        if (!resolvedFormat) {
+          resolvedFormat = /^t20/i.test(event) ? 'T20' : /^test/i.test(event) ? 'Test' : 'ODI';
+        }
+        event = null;
       }
       const gender = parseGender(raw.gender);
       if (gender === 'invalid') return 'gender must be male or female';
@@ -156,7 +164,7 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
       const year =
         yearRaw === null ? null : Number.isInteger(yearRaw) && yearRaw >= 1877 && yearRaw <= 2100 ? yearRaw : ('invalid' as const);
       if (year === 'invalid') return 'year must be an integer between 1877 and 2100';
-      return { name, personId, format, event, gender, year };
+      return { name, personId, format: resolvedFormat, event, gender, year };
     },
     run: async ({ name, personId, format, event, gender, year }) => {
       let id = personId;

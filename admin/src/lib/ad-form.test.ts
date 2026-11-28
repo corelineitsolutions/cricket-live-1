@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   adState,
-  applyDurationPreset,
+  applyDuration,
+  durationHint,
   EMPTY_AD_FORM,
   fromAd,
   fromLocalInput,
   isHttpUrl,
   newAdForm,
+  parseDurationAmount,
   toAdPayload,
   toLocalInput,
   validateAdForm,
@@ -21,7 +23,7 @@ const valid: AdFormValues = {
   clickUrl: 'https://example.com/offer',
   priority: '10',
   isActive: true,
-  durationPreset: 'custom',
+  scheduleMode: 'custom',
 };
 
 describe('validateAdForm', () => {
@@ -60,6 +62,29 @@ describe('validateAdForm', () => {
   it('rejects an unknown placement', () => {
     expect(validateAdForm({ ...valid, placement: 'POPUP' as never }).placement).toBeDefined();
   });
+
+  it('requires a positive duration amount in duration mode', () => {
+    expect(
+      validateAdForm({
+        ...valid,
+        scheduleMode: 'duration',
+        durationAmount: '0',
+        durationUnit: 'seconds',
+        startAt: '2026-10-01T10:00:00',
+        endAt: '2026-10-01T10:00:30',
+      }).durationAmount,
+    ).toMatch(/whole number/);
+    expect(
+      validateAdForm({
+        ...valid,
+        scheduleMode: 'duration',
+        durationAmount: '30',
+        durationUnit: 'seconds',
+        startAt: '2026-10-01T10:00:00',
+        endAt: '2026-10-01T10:00:30',
+      }).durationAmount,
+    ).toBeUndefined();
+  });
 });
 
 describe('payload conversion', () => {
@@ -76,10 +101,10 @@ describe('payload conversion', () => {
     });
   });
 
-  it('round-trips datetime-local values through ISO', () => {
-    const iso = fromLocalInput('2026-10-01T14:30');
-    expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/);
-    expect(toLocalInput(iso)).toBe('2026-10-01T14:30');
+  it('round-trips datetime-local values through ISO including seconds', () => {
+    const iso = fromLocalInput('2026-10-01T14:30:45');
+    expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:45\.000Z$/);
+    expect(toLocalInput(iso)).toBe('2026-10-01T14:30:45');
     expect(fromLocalInput('')).toBeNull();
     expect(fromLocalInput('not a date')).toBeNull();
     expect(toLocalInput(null)).toBe('');
@@ -110,24 +135,39 @@ describe('payload conversion', () => {
       startAt: '',
       endAt: '',
       imageMode: 'url',
-      durationPreset: 'custom',
+      scheduleMode: 'custom',
+      durationAmount: '3',
+      durationUnit: 'hours',
     });
   });
 
   it('new ad form defaults to 3 hours from now', () => {
     const form = newAdForm(new Date('2026-10-01T12:00:00'));
-    expect(form.durationPreset).toBe('3');
+    expect(form.scheduleMode).toBe('duration');
+    expect(form.durationAmount).toBe('3');
+    expect(form.durationUnit).toBe('hours');
     expect(form.isActive).toBe(true);
     expect(form.startAt).toBeTruthy();
     expect(form.endAt).toBeTruthy();
     expect(Date.parse(fromLocalInput(form.endAt!)!) - Date.parse(fromLocalInput(form.startAt!)!)).toBe(3 * 60 * 60 * 1000);
   });
 
-  it('applyDurationPreset sets start/end for hour presets', () => {
-    const applied = applyDurationPreset('2', new Date('2026-10-01T10:00:00'));
-    expect(applied.durationPreset).toBe('2');
-    expect(applied.startAt).toBeTruthy();
-    expect(applied.endAt).toBeTruthy();
+  it('applyDuration supports seconds and days', () => {
+    const thirtySec = applyDuration(30, 'seconds', new Date('2026-10-01T10:00:00'));
+    expect(thirtySec.scheduleMode).toBe('duration');
+    expect(thirtySec.durationAmount).toBe('30');
+    expect(thirtySec.durationUnit).toBe('seconds');
+    expect(Date.parse(fromLocalInput(thirtySec.endAt!)!) - Date.parse(fromLocalInput(thirtySec.startAt!)!)).toBe(30_000);
+
+    const oneDay = applyDuration(1, 'days', new Date('2026-10-01T10:00:00'));
+    expect(Date.parse(fromLocalInput(oneDay.endAt!)!) - Date.parse(fromLocalInput(oneDay.startAt!)!)).toBe(86_400_000);
+  });
+
+  it('parseDurationAmount and durationHint', () => {
+    expect(parseDurationAmount('30')).toBe(30);
+    expect(parseDurationAmount('0')).toBeNull();
+    expect(durationHint('30', 'seconds')).toMatch(/30 second/);
+    expect(durationHint('1', 'hours')).toMatch(/1 hour/);
   });
 });
 

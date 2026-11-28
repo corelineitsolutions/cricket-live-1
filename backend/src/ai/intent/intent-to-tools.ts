@@ -1,5 +1,12 @@
 import { LlmToolCall } from '../llm/llm.types';
-import { guessEvent, guessFormat, guessGender, guessPlayerName, guessYear } from '../llm/mock-llm.provider';
+import {
+  guessEvent,
+  guessFormat,
+  guessGender,
+  guessPlayerName,
+  guessYear,
+  sanitizeArchiveEvent,
+} from '../llm/mock-llm.provider';
 import { AiIntentParameters, AiIntentResult } from './ai-intent.types';
 
 function call(id: string, name: string, args: Record<string, unknown>): LlmToolCall {
@@ -10,12 +17,12 @@ function mergePlayerArgs(question: string, params: AiIntentParameters): Record<s
   const name = params.playerName ?? guessPlayerName(question);
   if (!name) return {};
   const args: Record<string, unknown> = { name };
-  const format = params.format ?? guessFormat(question);
-  const event = params.event ?? guessEvent(question);
+  const cleaned = sanitizeArchiveEvent(params.event ?? guessEvent(question), params.format ?? guessFormat(question));
   const year = params.year ?? guessYear(question);
-  const gender = params.gender ?? guessGender(question) ?? (event && /icc|men/i.test(question) ? 'male' : null);
-  if (format) args.format = format;
-  if (event) args.event = event;
+  const gender =
+    params.gender ?? guessGender(question) ?? (cleaned.event && /icc|men/i.test(question) ? 'male' : null);
+  if (cleaned.format) args.format = cleaned.format;
+  if (cleaned.event) args.event = cleaned.event;
   if (gender) args.gender = gender;
   if (year) args.year = year;
   return args;

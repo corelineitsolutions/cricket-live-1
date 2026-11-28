@@ -33,6 +33,11 @@ describe('shouldPreferIntentClassifier', () => {
     expect(shouldPreferIntentClassifier('Ab kitne run per over chahiye?')).toBe(false);
     expect(shouldPreferIntentClassifier('explain this please')).toBe(true);
   });
+
+  it('skips classifier for named player career / hundreds (keeps ODI as format, not event)', () => {
+    expect(shouldPreferIntentClassifier('rohit sharma odi hundred')).toBe(false);
+    expect(shouldPreferIntentClassifier('विराट कोहली ने IPL में कितने शतक लगाए?')).toBe(false);
+  });
 });
 
 describe('resolveAskPlan', () => {

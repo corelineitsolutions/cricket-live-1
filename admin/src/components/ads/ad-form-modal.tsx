@@ -5,18 +5,22 @@ import { Button } from '@/components/ui/button';
 import { Checkbox, Field, FormError, Select, TextInput } from '@/components/ui/form';
 import { Modal } from '@/components/ui/modal';
 import {
-  AD_DURATION_PRESETS,
+  AD_DURATION_QUICK,
+  AD_DURATION_UNITS,
   AD_LIMITS,
-  applyDurationPreset,
+  applyDuration,
+  durationHint,
   fromAd,
   isHttpUrl,
   newAdForm,
+  parseDurationAmount,
   toAdPayload,
   validateAdForm,
-  type AdDurationPreset,
+  type AdDurationUnit,
   type AdFormErrors,
   type AdFormValues,
   type AdImageMode,
+  type AdScheduleMode,
 } from '@/lib/ad-form';
 import { ApiError, apiRequest, apiUpload } from '@/lib/api';
 import { AD_PLACEMENT_LABELS, AD_PLACEMENTS, type Ad, type AdPlacement } from '@/lib/types';
@@ -25,7 +29,18 @@ const FORM_ID = 'ad-form';
 
 /** Maps backend validation messages ("imageUrl must be a URL…") onto form fields. */
 function serverFieldErrors(error: ApiError): AdFormErrors {
-  const fields: Array<keyof AdFormValues> = ['title', 'imageUrl', 'clickUrl', 'placement', 'priority', 'isActive', 'startAt', 'endAt'];
+  const fields: Array<keyof AdFormValues> = [
+    'title',
+    'imageUrl',
+    'clickUrl',
+    'placement',
+    'priority',
+    'isActive',
+    'startAt',
+    'endAt',
+    'durationAmount',
+    'durationUnit',
+  ];
   const result: AdFormErrors = {};
   for (const message of error.errors) {
     const field = fields.find((name) => message.startsWith(`${name} `));
@@ -66,12 +81,40 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
     setFormError(null);
   };
 
-  const setDuration = (preset: AdDurationPreset) => {
-    setValues((current) => ({
+  const setScheduleMode = (mode: AdScheduleMode) => {
+    if (mode === 'custom') {
+      setValues((current) => ({ ...current, scheduleMode: 'custom' }));
+      setErrors((current) => ({ ...current, durationAmount: undefined, durationUnit: undefined }));
+      return;
+    }
+    setValues((current) => {
+      const amount = parseDurationAmount(current.durationAmount) ?? 3;
+      const unit = current.durationUnit || 'hours';
+      return { ...current, ...applyDuration(amount, unit) };
+    });
+    setErrors((current) => ({
       ...current,
-      ...applyDurationPreset(preset),
+      startAt: undefined,
+      endAt: undefined,
+      durationAmount: undefined,
+      durationUnit: undefined,
     }));
-    setErrors((current) => ({ ...current, startAt: undefined, endAt: undefined }));
+  };
+
+  const setDurationFields = (amount: string, unit: AdDurationUnit) => {
+    const parsed = parseDurationAmount(amount);
+    setValues((current) => {
+      const next = { ...current, scheduleMode: 'duration' as const, durationAmount: amount, durationUnit: unit };
+      if (parsed == null) return next;
+      return { ...next, ...applyDuration(parsed, unit) };
+    });
+    setErrors((current) => ({
+      ...current,
+      startAt: undefined,
+      endAt: undefined,
+      durationAmount: undefined,
+      durationUnit: undefined,
+    }));
   };
 
   const onPickFile = async (file: File | null) => {
@@ -202,16 +245,59 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
         <div className="space-y-2">
           <p className="text-sm font-medium text-slate-800">How long should this ad run?</p>
           <div className="flex flex-wrap gap-2">
-            {AD_DURATION_PRESETS.map((preset) => (
-              <ModeChip key={preset.value} active={values.durationPreset === preset.value} onClick={() => setDuration(preset.value)} disabled={busy}>
-                {preset.label}
-              </ModeChip>
-            ))}
+            <ModeChip active={values.scheduleMode === 'duration'} onClick={() => setScheduleMode('duration')} disabled={busy}>
+              Run for…
+            </ModeChip>
+            <ModeChip active={values.scheduleMode === 'custom'} onClick={() => setScheduleMode('custom')} disabled={busy}>
+              Custom schedule
+            </ModeChip>
           </div>
-          {values.durationPreset !== 'custom' && (
-            <p className="text-xs text-slate-500">
-              Starts now and ends after {values.durationPreset} hour{values.durationPreset === '1' ? '' : 's'} (you can still tweak the times below).
-            </p>
+          {values.scheduleMode === 'duration' && (
+            <>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Number" htmlFor="ad-duration-amount" error={errors.durationAmount}>
+                  <TextInput
+                    id="ad-duration-amount"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    step={1}
+                    value={values.durationAmount}
+                    invalid={Boolean(errors.durationAmount)}
+                    disabled={busy}
+                    onChange={(e) => setDurationFields(e.target.value, values.durationUnit)}
+                  />
+                </Field>
+                <Field label="Unit" htmlFor="ad-duration-unit" error={errors.durationUnit}>
+                  <Select
+                    id="ad-duration-unit"
+                    value={values.durationUnit}
+                    invalid={Boolean(errors.durationUnit)}
+                    disabled={busy}
+                    onChange={(e) => setDurationFields(values.durationAmount, e.target.value as AdDurationUnit)}
+                  >
+                    {AD_DURATION_UNITS.map((unit) => (
+                      <option key={unit.value} value={unit.value}>
+                        {unit.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {AD_DURATION_QUICK.map((quick) => (
+                  <ModeChip
+                    key={quick.label}
+                    active={values.durationAmount === String(quick.amount) && values.durationUnit === quick.unit}
+                    onClick={() => setDurationFields(String(quick.amount), quick.unit)}
+                    disabled={busy}
+                  >
+                    {quick.label}
+                  </ModeChip>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">{durationHint(values.durationAmount, values.durationUnit)}</p>
+            </>
           )}
         </div>
 
@@ -237,7 +323,7 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
                 <ClearButton
                   onClick={() => {
                     set('startAt', '');
-                    set('durationPreset', 'custom');
+                    set('scheduleMode', 'custom');
                   }}
                 />
               ) : (
@@ -248,11 +334,12 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
             <TextInput
               id="ad-start"
               type="datetime-local"
+              step={1}
               value={values.startAt}
               invalid={Boolean(errors.startAt)}
               onChange={(e) => {
                 set('startAt', e.target.value);
-                set('durationPreset', 'custom');
+                set('scheduleMode', 'custom');
               }}
             />
           </Field>
@@ -265,7 +352,7 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
                 <ClearButton
                   onClick={() => {
                     set('endAt', '');
-                    set('durationPreset', 'custom');
+                    set('scheduleMode', 'custom');
                   }}
                 />
               ) : (
@@ -276,12 +363,13 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
             <TextInput
               id="ad-end"
               type="datetime-local"
+              step={1}
               value={values.endAt}
               min={values.startAt || undefined}
               invalid={Boolean(errors.endAt)}
               onChange={(e) => {
                 set('endAt', e.target.value);
-                set('durationPreset', 'custom');
+                set('scheduleMode', 'custom');
               }}
             />
           </Field>

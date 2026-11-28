@@ -1,9 +1,53 @@
 import { estimateTokens, LlmChatRequest, LlmChatResponse, LlmMessage, LlmProvider, LlmToolCall } from './llm.types';
 
+/** Kept for tests / internal logs — not appended to user-facing answers. */
 export const MOCK_NOTE = {
   en: '(Demo answer built from app data without an AI model.)',
   hi: '(डेमो उत्तर: बिना AI मॉडल के ऐप डेटा से बनाया गया।)',
 } as const;
+
+/** Map common Devanagari / chip phrases to Latin so the planner + player guess work. */
+const ASK_ALIASES: Array<[RegExp, string]> = [
+  [/विराट\s*कोहली/gi, 'Virat Kohli'],
+  [/रोहित\s*शर्मा/gi, 'Rohit Sharma'],
+  [/जसप्रीत\s*बुमराह/gi, 'Jasprit Bumrah'],
+  [/के\.?\s*एल\.?\s*राहुल|केएल\s*राहुल/gi, 'KL Rahul'],
+  [/\bविराट\b/gi, 'Virat'],
+  [/\bकोहली\b/gi, 'Kohli'],
+  [/\bरोहित\b/gi, 'Rohit'],
+  [/\bबुमराह\b/gi, 'Bumrah'],
+  [/ऑरेंज\s*कैप|ओरेंज\s*कैप/gi, 'orange cap'],
+  [/पर्पल\s*कैप|परपल\s*कैप/gi, 'purple cap'],
+  [/सबसे\s*ज्यादा\s*विकेट/gi, 'most wickets'],
+  [/सबसे\s*ज्यादा\s*रन/gi, 'most runs'],
+  [/कितने\s*शतक|शतक\s*लगाए|शतक\s*मारे/gi, 'how many hundreds'],
+  [/\bशतक\b/gi, 'hundred'],
+];
+
+/** Normalize Hindi chips / names before planning (does not change reply language). */
+export function normalizeAskQuestion(question: string): string {
+  let out = question;
+  for (const [re, rep] of ASK_ALIASES) out = out.replace(re, rep);
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Classifier sometimes puts format ("ODI") in `event`. That must never filter by event_name.
+ * Returns cleaned event + format (format wins if both were set).
+ */
+export function sanitizeArchiveEvent(
+  event: string | null | undefined,
+  format: 'T20' | 'ODI' | 'Test' | null | undefined = null,
+): { event: string | null; format: 'T20' | 'ODI' | 'Test' | null } {
+  const f = format ?? null;
+  if (!event || typeof event !== 'string') return { event: null, format: f };
+  const e = event.trim();
+  if (!e) return { event: null, format: f };
+  if (/^(odi|one[\s-]?day|one[\s-]?dayers?)$/i.test(e)) return { event: null, format: f ?? 'ODI' };
+  if (/^(t20|t20i|it20)$/i.test(e)) return { event: null, format: f ?? 'T20' };
+  if (/^(tests?)$/i.test(e)) return { event: null, format: f ?? 'Test' };
+  return { event: e, format: f };
+}
 
 const RUNS_THEN_OVERS = /(\d{1,4})\s*(?:runs?|रन)\D{0,24}?(\d{1,3}(?:\.[0-5])?)\s*(overs?|balls?|ओवर|गेंद)/i;
 const OVERS_THEN_RUNS = /(\d{1,3}(?:\.[0-5])?)\s*(overs?|balls?|ओवर|गेंद)\D{0,24}?(\d{1,4})\s*(?:runs?|रन)/i;
@@ -29,9 +73,9 @@ const EVENT_WORDS =
 const EVENT_WINNER_WORDS =
   /who\s+won|who\s+win|which\s+team\s+won|winner\s+of|won\s+the|how\s+win|who\s+lifted|champion\s+of|ipl\s+\d{4}\s+title|title\b|runner[\s-]?up|result\s+of\s+(?:the\s+)?(?:\d{4}\s+)?|final\s+result|(?:world\s*cup|ipl|champions\s*trophy).{0,40}final|जीता|विजेता|कौन\s*जीत|kon\s+jit[ae]?|kaun\s+jit[ae]?|koun\s+jit[ae]?|jeet[ae]?\s*(?:tha|thi)?|jitaya/i;
 const EVENT_LEADER_RUNS =
-  /most\s+runs?|top\s+scorer|highest\s+runs?|orange\s*cap|hit\s+the\s+most\s+run|कौन\s*ने\s*सबसे\s*ज्यादा\s*रन|सर्वाधिक\s*रन/i;
+  /most\s+runs?|top\s+scorer|highest\s+runs?|orange\s*cap|hit\s+the\s+most\s+run|कौन\s*ने\s*सबसे\s*ज्यादा\s*रन|सर्वाधिक\s*रन|ऑरेंज\s*कैप|ओरेंज\s*कैप|सबसे\s*ज्यादा\s*रन/i;
 const EVENT_LEADER_WICKETS =
-  /most\s+wickets?|top\s+wicket|purple\s*cap|take\s+the\s+most\s+wicket|कौन\s*ने\s*सबसे\s*ज्यादा\s*विकेट|सर्वाधिक\s*विकेट/i;
+  /most\s+wickets?|top\s+wicket|purple\s*cap|take\s+the\s+most\s+wicket|कौन\s*ने\s*सबसे\s*ज्यादा\s*विकेट|सर्वाधिक\s*विकेट|पर्पल\s*कैप|परपल\s*कैप|सबसे\s*ज्यादा\s*विकेट/i;
 const EVENT_LEADER_CONCEDED =
   /most\s+runs?\s+conceded|most\s+(?:runs?\s+)?given|runs?\s+conceded|सबसे\s*ज्यादा\s*रन\s*दिए/i;
 const EVENT_LEADER_SIXES = /most\s+sixes?|hit\s+the\s+most\s+six|सर्वाधिक\s*छक्के|सबसे\s*ज्यादा\s*छक्के/i;
@@ -504,12 +548,12 @@ function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
     const name = guessPlayerName(p.question);
     if (name) {
       const args: Record<string, unknown> = { name };
-      const format = guessFormat(p.question);
-      const event = guessEvent(p.question);
+      const cleaned = sanitizeArchiveEvent(guessEvent(p.question), guessFormat(p.question));
       const year = guessYear(p.question);
-      const gender = guessGender(p.question) ?? (event && /icc|men/i.test(p.question) ? 'male' : null);
-      if (format) args.format = format;
-      if (event) args.event = event;
+      const gender =
+        guessGender(p.question) ?? (cleaned.event && /icc|men/i.test(p.question) ? 'male' : null);
+      if (cleaned.format) args.format = cleaned.format;
+      if (cleaned.event) args.event = cleaned.event;
       if (gender) args.gender = gender;
       if (year) args.year = year;
       return call('get_player_history', args);
@@ -524,11 +568,12 @@ function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
  * When `strict`, never falls back to get_live_matches — returns [] if nothing matches.
  */
 export function planAskTools(
-  question: string,
+  questionRaw: string,
   matchId: string | null,
   available: Set<string>,
   opts: { strict?: boolean } = {},
 ): LlmToolCall[] {
+  const question = normalizeAskQuestion(questionRaw);
   const p: Parsed = { question, matchId, lang: 'en', toolMessages: [] };
   const rate = rateQuestion(p.question);
   if (rate) {
@@ -1643,7 +1688,6 @@ function compose(p: Parsed): string {
       lines.push(lang === 'hi' ? 'मुझे इसका उत्तर देने के लिए डेटा नहीं मिला।' : 'I could not find data to answer that.');
     }
   }
-  lines.push(MOCK_NOTE[lang]);
   return lines.join('\n');
 }
 
