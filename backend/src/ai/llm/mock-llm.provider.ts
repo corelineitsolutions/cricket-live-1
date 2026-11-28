@@ -399,11 +399,11 @@ export function guessMentionedTeamAlias(question: string): string | null {
 }
 
 function wantsBowlingStats(question: string): boolean {
-  return /wickets?|bowling|economy|spell|विकेट|गेंदबाज/i.test(question);
+  return /\bwickets?\b|\bwkts?\b|bowling|economy|spell|विकेट|गेंदबाज/i.test(question);
 }
 
 function wantsHundredStats(question: string): boolean {
-  return /centur(?:y|ies)|hundreds?|\b100s?\b|शतक/i.test(question);
+  return /centur(?:y|ies)|centry|hundreds?|\b100s?\b|शतक/i.test(question);
 }
 
 type Lang = 'en' | 'hi';

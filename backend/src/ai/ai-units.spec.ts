@@ -250,6 +250,31 @@ describe('planAskTools', () => {
     expect(guessPlayerName('bumrah ne ipl me kitne wkt liye')).toBe('Jasprit Bumrah');
   });
 
+  it('composes bowling focus for Hinglish wkt asks', async () => {
+    const { composeAskAnswer } = await import('./llm/mock-llm.provider');
+    const answer = composeAskAnswer(
+      [
+        { role: 'user', content: 'bumrah ne ipl me kitne wkt liye' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'get_player_history',
+          content: JSON.stringify({
+            found: true,
+            player: 'JJ Bumrah',
+            event: 'Indian Premier League',
+            wicketsInEvent: 165,
+            bowlingByEvent: [{ event: 'Indian Premier League', matchType: 'T20', wickets: 165, overs: '600.0', economy: 7.2, average: 22 }],
+            battingByEvent: [{ event: 'Indian Premier League', matchType: 'T20', runs: 75, hundreds: 0, highest: 16, innings: 29 }],
+          }),
+        },
+      ],
+      'en',
+    );
+    expect(answer).toMatch(/165 wicket/i);
+    expect(answer).not.toMatch(/75 runs/i);
+  });
+
   it('routes live target+RR and language-switch to get_match', () => {
     const tools = new Set([...available, 'get_match', 'project_score']);
     expect(planAskTools('target kitna mila aur run rate kya chahiye', '14835', tools, { strict: true })[0]?.name).toBe(
