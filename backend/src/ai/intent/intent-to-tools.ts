@@ -127,6 +127,12 @@ export function intentToToolCalls(
       if (!args.event) return [];
       return [call('intent_1', 'get_event_results', args)];
     }
+    case 'event_titles': {
+      if (!has('get_event_titles')) return [];
+      const args = eventArgs(question, p);
+      if (!args.event) args.event = 'Indian Premier League';
+      return [call('intent_1', 'get_event_titles', args)];
+    }
     case 'event_leaders': {
       if (!has('get_event_leaders')) return [];
       const args = eventArgs(question, p);

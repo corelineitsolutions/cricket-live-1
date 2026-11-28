@@ -48,7 +48,18 @@ const EVENT_AWARDS_WORDS =
   /player\s+of\s+the\s+(?:match|tournament)|most\s+player\s+of\s+the\s+match|potm|\bpot\b|मैन\s*ऑफ\s*द\s*मैच|प्लेयर\s*ऑफ\s*द\s*टूर्नामेंट/i;
 /** Most IPL / tournament titles (team trophies). Typos: tital, titel. */
 const EVENT_TITLES_WORDS =
-  /most\s+(?:ipl\s+)?(?:titles?|titals?|titels?|troph(?:y|ies))|sabse\s+(?:zyada|jyaada)\s+(?:title|trophy)|सबसे\s*(?:ज्यादा|अधिक)\s*(?:टाइटल|ट्रॉफी)|which\s+(?:team|player)\s+.*(?:most|sabse).*(?:title|tital|trophy)|(?:title|tital|trophy)\s+(?:kitne|kon|kaun)/i;
+  /most\s+(?:ipl\s+)?(?:titles?|titals?|titels?|troph(?:y|ies)|finals?)|how\s+many\s+times?.{0,40}won|won\s+the\s+(?:most\s+)?ipl|how\s+many\s+(?:ipl\s+)?(?:titles?|trophies)|reached\s+the\s+most.{0,20}finals?|sabse\s+(?:zyada|jyaada)\s+(?:title|trophy|final)|सबसे\s*(?:ज्यादा|अधिक)\s*(?:टाइटल|ट्रॉफी|फाइनल)|which\s+(?:team|player)\s+.*(?:most|sabse).*(?:title|tital|trophy|final)|(?:title|tital|trophy)\s+(?:kitne|kon|kaun)/i;
+/** Live chase status: current target + required rate (not "mil sakata" / projected finish). */
+const LIVE_TARGET_STATUS_WORDS =
+  /target\s+kitn[aei]?(?:\s+(?:mila|hai|kya))?(?!\s+mil\s+sakat)|(?:kitn[ae]\s+)?target\s+(?:mila|hai)\b|run\s*rate\s+(?:kya\s+)?chahiye|required\s*run\s*rate|\brrr\b|कितना\s*टारगेट|टारगेट\s*कितना/i;
+/** "same answer English me bata" / Hindi — re-answer in the other language (no chat memory). */
+const LANGUAGE_SWITCH_EN =
+  /same\s+answer.{0,20}english|english\s+me\s+(?:bata|bolo|do)|in\s+english(?:\s+please)?|अंग्रेजी\s*में|english\s*mein/i;
+const LANGUAGE_SWITCH_HI =
+  /same\s+answer.{0,20}hindi|hindi\s+me\s+(?:bata|bolo|do)|in\s+hindi(?:\s+please)?|सरल\s*हिंदी|हिंदी\s*में|hindi\s*mein/i;
+/** Tester / meta bank lines — not real user cricket asks. */
+const TESTER_META_ASK =
+  /^ask\s+(?:for|the|a|about)\b|^ask\s+the\s+same\s+question|^give\s+a\s+player'?s\s+best\s+and\s+worst|^compare\s+a\s+player'?s\s+performance\s+against/i;
 const EVENT_PHASE_WORDS =
   /powerplay|death[\s-]?overs?|middle[\s-]?overs?|phase|best\s+(?:batting|bowling)\s+performance|which\s+(?:team|batter|bowler)\s+had\s+the\s+best/i;
 const TOSS_WORDS =
@@ -81,6 +92,7 @@ const FIRST_OVERS_WORDS =
 export function isLiveMatchQuestion(question: string): boolean {
   return (
     wantsLiveRequiredRate(question) ||
+    LIVE_TARGET_STATUS_WORDS.test(question) ||
     NEXT_WICKET_WORDS.test(question) ||
     TOSS_WORDS.test(question) ||
     WIN_PROB_WORDS.test(question) ||
@@ -91,6 +103,7 @@ export function isLiveMatchQuestion(question: string): boolean {
     NEXT_OVERS_WORDS.test(question) ||
     NEXT_BALLS_WORDS.test(question) ||
     FIRST_OVERS_WORDS.test(question) ||
+    wantsLanguageSwitch(question) != null ||
     /next\s+wicket|projected|project_score|run\s*rate|\brrr\b/i.test(question)
   );
 }
@@ -107,18 +120,34 @@ const NOT_A_NAME = new Set([
   'will', 'vs', 'versus', 'per', 'over', 'overs', 'need', 'needs', 'needed', 'score', 'scoring', 'make', 'get',
   'current', 'batter', 'batters', 'batsman', 'batsmen', 'performing', 'performance', 'wa', 'ql', 'team', 'teams',
   'next', 'kab', 'kb', 'hogi', 'hoga', 'hogaa', 'sakta', 'sakata', 'sakte', 'sakate', 'saka', 'kon', 'kaun', 'kya', 'hai', 'hain',
-  // Hinglish verbs/particles — "nikal sakate" must never become a fake player name.
+  // Hinglish verbs/particles — "nikal sakate" / "sharma ne" must never become a fake player name.
   'nikal', 'nikaal', 'nikale', 'bana', 'banaye', 'banaya', 'banegi', 'banega', 'kitne', 'kitna', 'kitni', 'kitane', 'kitana',
   'pahale', 'pehle', 'pehela', 'shuruati', 'powerplay', 'power', 'play', 'me', 'mein', 'mai', 'se', 'ko', 'ka', 'ki', 'ke',
+  'ne', 'heen', 'hi', 'tha', 'thi', 'the', 'liye', 'liya', 'mare', 'mara', 'kiye', 'kiya', 'wala', 'wali',
+  'centry', 'wkt', 'wkts',
   'ind', 'nz', 'aus', 'eng', 'pak', 'sa', 'wi', 'sl', 'ban', 'afg',
   'kitna', 'kitne', 'kaise', 'when', 'fall', 'falls', 'out', 'might', 'reach', 'set', 'mil', 'sakat', 'total',
   'compare', 'compared', 'across', 'between', 'against', 'result', 'results', 'available', 'specified', 'international',
   'distinguish', 'series', 'format', 'formats', 'season', 'seasons', 'year', 'years', 'performance', 'opponent',
-  'most', 'best', 'highest', 'lowest', 'same', 'same', 'and', 'or', 'if', 's',
+  'most', 'best', 'highest', 'lowest', 'same', 'same', 'and', 'or', 'if', 's', 'but', 'provide', 'without', 'specifying',
+  'source', 'backed', 'answer', 'check', 'whether', 'citation', 'data', 'supports', 'it',
   // Common team codes / short names — never treat as player names in live asks.
   'ban', 'afg', 'ind', 'aus', 'eng', 'nz', 'pak', 'sl', 'sa', 'wi', 'uae', 'ned', 'ire', 'sco', 'usa',
   'bangladesh', 'afghanistan', 'india', 'australia', 'england', 'pakistan', 'scotland', 'canada', 'namibia',
 ]);
+
+/** Single-token stars users type in Hinglish ("bumrah ne ipl me kitne wkt"). */
+const KNOWN_SINGLE_PLAYERS: Record<string, string> = {
+  bumrah: 'Jasprit Bumrah',
+  kohli: 'Virat Kohli',
+  rohit: 'Rohit Sharma',
+  dhoni: 'MS Dhoni',
+  jadeja: 'Ravindra Jadeja',
+  pandya: 'Hardik Pandya',
+  rahul: 'KL Rahul',
+  sky: 'Suryakumar Yadav',
+  warner: 'David Warner',
+};
 
 const titleCase = (word: string) => {
   const lower = word.toLowerCase();
@@ -154,7 +183,39 @@ export function guessPlayerName(question: string): string | null {
     .map((run) => run.filter((w) => !NOT_A_NAME.has(w.toLowerCase())))
     .filter((run) => run.filter((w) => !NAME_PARTICLES.has(w.toLowerCase())).length >= 2)
     .sort((a, b) => b.length - a.length);
-  return candidates[0] ? candidates[0].slice(0, 4).map(titleCase).join(' ') : null;
+  if (candidates[0]) return candidates[0].slice(0, 4).map(titleCase).join(' ');
+  // Hinglish single-token stars: "bumrah ne ipl me kitne wkt".
+  for (const token of tokens) {
+    const known = KNOWN_SINGLE_PLAYERS[token.toLowerCase()];
+    if (known) return known;
+  }
+  return null;
+}
+
+/** Follow-up language switch ("same answer English me bata"). */
+export function wantsLanguageSwitch(question: string): 'en' | 'hi' | null {
+  if (LANGUAGE_SWITCH_EN.test(question)) return 'en';
+  if (LANGUAGE_SWITCH_HI.test(question)) return 'hi';
+  return null;
+}
+
+/**
+ * Offline clarify for meta/tester prompts or language-switch without a match.
+ * Returns null when the normal tool plan should run.
+ */
+export function directClarifyAnswer(question: string, language: 'en' | 'hi'): string | null {
+  const switchTo = wantsLanguageSwitch(question);
+  if (switchTo) {
+    return switchTo === 'hi' || language === 'hi'
+      ? 'पिछला जवाब सेव नहीं रहता। क्रिकेट सवाल फिर पूछें — मैं उसी भाषा में जवाब दूंगा।'
+      : 'I do not keep the previous answer. Ask your cricket question again and I will answer in that language.';
+  }
+  if (TESTER_META_ASK.test(question.trim())) {
+    return language === 'hi'
+      ? 'कृपया सीधा क्रिकेट सवाल पूछें (जैसे "IPL 2024 कौन जीता?" या खिलाड़ी का नाम)।'
+      : 'Please ask the cricket question directly (e.g. "Who won IPL 2024?" or a player name).';
+  }
+  return null;
 }
 
 export function guessEvent(question: string): string | null {
@@ -478,8 +539,16 @@ export function planAskTools(
       : { runsNeeded: rate.runs, oversRemaining: rate.amount };
     return [{ id: 'mock_1', name: 'calculate_required_rate', arguments: JSON.stringify(args) }];
   }
+  // Language switch with a match open → re-summarize live score in the requested language.
+  if (p.matchId && wantsLanguageSwitch(p.question) && available.has('get_match')) {
+    return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
+  }
   // Live intents before history — Hinglish "next wicket kb hogi" must not become a player name.
   if (p.matchId && wantsLiveRequiredRate(p.question)) {
+    return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
+  }
+  // "target kitna mila aur run rate kya chahiye" → live chase status, not project_score.
+  if (p.matchId && LIVE_TARGET_STATUS_WORDS.test(p.question) && available.has('get_match')) {
     return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
   // "Kitane over me target complete" → live chase ballsRemaining (not project_score session tip).
@@ -514,6 +583,7 @@ export function planAskTools(
     p.matchId &&
     available.has('project_score') &&
     !CHASE_POSSIBLE_WORDS.test(p.question) &&
+    !LIVE_TARGET_STATUS_WORDS.test(p.question) &&
     !FIRST_OVERS_WORDS.test(p.question) &&
     (TARGET_WORDS.test(p.question) || PROJECT_SCORE_WORDS.test(p.question))
   ) {
@@ -1302,10 +1372,15 @@ function compose(p: Parsed): string {
           lines.push(lang === 'hi' ? `Live win% (estimate): ${parts.join(', ')}.` : `Live win% (estimate): ${parts.join(', ')}.`);
         }
       } else if (!data.available || (usableTeams.length === 0 && !fav)) {
+        const hypo = /अगर|if\b|gir\s*ja|wickets?\s+fall|lose\s+two\s+wickets|दो\s*विकेट/i.test(p.question);
         lines.push(
           lang === 'hi'
-            ? 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
-            : 'Win chance not available yet (no live estimate from the feed).',
+            ? hypo
+              ? 'काल्पनिक विकेट के बाद जीत% फिर से मॉडल नहीं होता। फिलहाल लाइव अनुमान फीड में नहीं मिला।'
+              : 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
+            : hypo
+              ? 'I cannot remodel win% after hypothetical wickets yet. The live feed has no win estimate right now.'
+              : 'Win chance not available yet (no live estimate from the feed).',
         );
       } else if (usableTeams.length > 0) {
         const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);

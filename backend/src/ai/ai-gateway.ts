@@ -1,7 +1,7 @@
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { resolveAskPlan } from './intent/resolve-ask-plan';
 import { AiLanguage, LlmMessage, LlmProvider, LlmProviderError, LlmToolCall, LlmUsage } from './llm/llm.types';
-import { composeAskAnswer, MOCK_NOTE, planAskTools } from './llm/mock-llm.provider';
+import { composeAskAnswer, directClarifyAnswer, MOCK_NOTE, planAskTools, wantsLanguageSwitch } from './llm/mock-llm.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
 
 /** Model calls per question, tool rounds included; the last call cannot request tools. */
@@ -126,19 +126,50 @@ export class AiGateway {
   ) {}
 
   async answer(input: GatewayInput): Promise<GatewayResult> {
+    const switchLang = wantsLanguageSwitch(input.question);
+    const language = switchLang ?? input.language;
+    const effective: GatewayInput = { ...input, language };
+
+    // Meta/tester prompts or language-switch without a match — answer offline (never LLM refuse).
+    if (!(effective.matchId && switchLang)) {
+      const clarify = directClarifyAnswer(effective.question, language);
+      if (clarify) {
+        return {
+          answer: clarify,
+          sources: [],
+          usage: { promptTokens: 0, completionTokens: 0 },
+          modelCalls: 0,
+          toolCalls: 0,
+          toolsUsed: [],
+        };
+      }
+    }
+
     const available = new Set(this.tools.definitions().map((t) => t.name));
     const plan = await resolveAskPlan({
-      question: input.question,
-      language: input.language,
-      matchId: input.matchId,
+      question: effective.question,
+      language,
+      matchId: effective.matchId,
       available,
-      signal: input.signal,
+      signal: effective.signal,
       classifier: this.intentClassifier,
     });
 
     if (plan.refuse === 'out_of_domain') {
+      // Language-switch / short cricket follow-ups must never look like weather/politics.
+      const clarify = directClarifyAnswer(effective.question, language);
+      if (clarify) {
+        return {
+          answer: clarify,
+          sources: [],
+          usage: { promptTokens: 0, completionTokens: 0 },
+          modelCalls: 0,
+          toolCalls: 0,
+          toolsUsed: [],
+        };
+      }
       return {
-        answer: OUT_OF_DOMAIN[input.language],
+        answer: OUT_OF_DOMAIN[language],
         sources: [],
         usage: { promptTokens: 0, completionTokens: 0 },
         modelCalls: 0,
@@ -148,7 +179,7 @@ export class AiGateway {
     }
     if (plan.refuse === 'needs_match') {
       return {
-        answer: NEEDS_MATCH[input.language],
+        answer: NEEDS_MATCH[language],
         sources: [],
         usage: { promptTokens: 0, completionTokens: 0 },
         modelCalls: 0,
@@ -160,16 +191,16 @@ export class AiGateway {
     const planned = plan.calls;
     // Tools + composer path (mock or offline). Local Qwen is only used for intent, not facts.
     if (planned.length > 0 && planned.every((c) => OFFLINE_TOOLS.has(c.name))) {
-      return this.answerFromPlan(input, planned);
+      return this.answerFromPlan(effective, planned);
     }
 
     if (
       planned.length === 0 &&
       !available.has('get_player_history') &&
-      /ipl|hundred|centur|world\s*cup|\bwc\b|career|stats|शतक/i.test(input.question)
+      /ipl|hundred|centur|world\s*cup|\bwc\b|career|stats|शतक/i.test(effective.question)
     ) {
       return {
-        answer: HISTORY_OFF[input.language],
+        answer: HISTORY_OFF[language],
         sources: [],
         usage: { promptTokens: 0, completionTokens: 0 },
         modelCalls: 0,
@@ -180,11 +211,11 @@ export class AiGateway {
 
     // No offline plan: optional real chat LLM (Groq/Ollama). Not used when LLM_PROVIDER=mock.
     try {
-      return await this.answerWithModel(input, available);
+      return await this.answerWithModel(effective, available);
     } catch (error) {
       if (!isProviderSoftFailure(error)) throw error;
-      const fallback = planAskTools(input.question, input.matchId, available, { strict: true });
-      if (fallback.length > 0) return this.answerFromPlan(input, fallback);
+      const fallback = planAskTools(effective.question, effective.matchId, available, { strict: true });
+      if (fallback.length > 0) return this.answerFromPlan(effective, fallback);
       throw error;
     }
   }

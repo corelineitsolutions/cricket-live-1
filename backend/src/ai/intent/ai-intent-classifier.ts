@@ -25,6 +25,8 @@ Rules:
 - Do NOT invent match ids, player ids, scores, or statistics.
 - parameters may include only: playerName, event, year, format (T20|ODI|Test), gender (male|female), leaderKind, team1, team2, overs (1-50), runsNeeded, oversRemaining, ballsRemaining.
 - English, Hindi, and Hinglish are cricket if about a match or cricket stats.
+- "same answer English me bata" / "in Hindi" is still cricket (language switch), needs_match=true when a match is open.
+- "how many times has MI won the IPL" / "most IPL titles" → event_titles (not event_results).
 Examples:
 Q: Can they chase this? → {"domain":"cricket","intent":"win_probability","parameters":{},"needs_match":true,"confidence":0.9}
 Q: Ab kitne run per over chahiye? → {"domain":"cricket","intent":"required_run_rate","parameters":{},"needs_match":true,"confidence":0.9}
@@ -32,6 +34,8 @@ Q: What did Virat Kohli score in the World Cup? → {"domain":"cricket","intent"
 Q: How many runs in the next five overs? → {"domain":"cricket","intent":"project_next_overs","parameters":{"overs":5},"needs_match":true,"confidence":0.9}
 Q: in first 6 over how many run nz hit → {"domain":"cricket","intent":"first_overs_score","parameters":{"overs":6},"needs_match":true,"confidence":0.9}
 Q: powerplay me kitne run → {"domain":"cricket","intent":"first_overs_score","parameters":{"overs":6},"needs_match":true,"confidence":0.9}
+Q: same answer English me bata → {"domain":"cricket","intent":"match_summary","parameters":{},"needs_match":true,"confidence":0.85}
+Q: How many times have Mumbai Indians won the IPL? → {"domain":"cricket","intent":"event_titles","parameters":{"event":"Indian Premier League","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: What is the weather in Paris? → {"domain":"other","intent":"out_of_domain","parameters":{},"needs_match":false,"confidence":0.95}`;
 
 @Injectable()

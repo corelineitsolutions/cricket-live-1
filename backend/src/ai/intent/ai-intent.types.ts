@@ -17,6 +17,7 @@ export const AI_INTENTS = [
   'commentary',
   'player_history',
   'event_results',
+  'event_titles',
   'event_leaders',
   'event_standings',
   'head_to_head',

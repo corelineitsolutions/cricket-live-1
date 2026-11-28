@@ -61,7 +61,10 @@ export function normalizePlayerQuery(name: string): string {
     .replace(/\bkohili\b/gi, 'Kohli')
     .replace(/\bsharama\b/gi, 'Sharma')
     .replace(/\bsharam\b/gi, 'Sharma')
-    .replace(/\bshrama\b/gi, 'Sharma');
+    .replace(/\bshrama\b/gi, 'Sharma')
+    .replace(/\b\s+(?:ne|ko|ka|ki|ke|se|me|mein)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return value;
 }
 

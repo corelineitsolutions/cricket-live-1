@@ -1,7 +1,14 @@
 import { AiGateway, buildSystemPrompt, MAX_MODEL_CALLS } from './ai-gateway';
 import type { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { LlmChatRequest, LlmProvider, LlmProviderError } from './llm/llm.types';
-import { guessPlayerName, MOCK_NOTE, MockLlmProvider, planAskTools } from './llm/mock-llm.provider';
+import {
+  directClarifyAnswer,
+  guessPlayerName,
+  MOCK_NOTE,
+  MockLlmProvider,
+  planAskTools,
+  wantsLanguageSwitch,
+} from './llm/mock-llm.provider';
 import { OpenAiCompatibleProvider, validateLlmBaseUrl } from './llm/openai-compatible.provider';
 import { AiToolRegistry, boundedJson } from './tools/ai-tool.registry';
 import { AiTool } from './tools/ai-tool.types';
@@ -225,11 +232,33 @@ describe('planAskTools', () => {
 
   it('routes most IPL titles (and tital typo) to get_event_titles', () => {
     const tools = new Set([...available, 'get_event_titles']);
-    for (const q of ['which player win most ipl title', 'which team has most ipl titles', 'most ipl tital']) {
+    for (const q of [
+      'which player win most ipl title',
+      'which team has most ipl titles',
+      'most ipl tital',
+      'How many times have Mumbai Indians won the IPL?',
+      'Which team has reached the most IPL finals?',
+    ]) {
       const calls = planAskTools(q, null, tools, { strict: true });
       expect(calls[0]?.name, q).toBe('get_event_titles');
       expect(JSON.parse(calls[0]!.arguments)).toMatchObject({ event: 'Indian Premier League', format: 'T20' });
     }
+  });
+
+  it('strips Hinglish particles and maps single-token stars', () => {
+    expect(guessPlayerName('Rohit sharma ne ipl me kitne centry mare')).toBe('Rohit Sharma');
+    expect(guessPlayerName('bumrah ne ipl me kitne wkt liye')).toBe('Jasprit Bumrah');
+  });
+
+  it('routes live target+RR and language-switch to get_match', () => {
+    const tools = new Set([...available, 'get_match', 'project_score']);
+    expect(planAskTools('target kitna mila aur run rate kya chahiye', '14835', tools, { strict: true })[0]?.name).toBe(
+      'get_match',
+    );
+    expect(planAskTools('same answer English me bata', '14835', tools, { strict: true })[0]?.name).toBe('get_match');
+    expect(wantsLanguageSwitch('same answer English me bata')).toBe('en');
+    expect(directClarifyAnswer('same answer English me bata', 'en')).toMatch(/previous answer/i);
+    expect(directClarifyAnswer('Ask for a tournament winner without specifying the year.', 'en')).toMatch(/directly/i);
   });
 
   it('routes World Cup final / century asks without inventing junk player names', () => {
