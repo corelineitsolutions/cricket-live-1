@@ -628,8 +628,31 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
         ? await resolveTeam(match.visitorTeam.sportmonksId, match.visitorTeam.name, gender)
         : await resolveTeam(null, team2, gender);
       if (!a || !b) return unavailable(!a ? `Team "${match?.localTeam.name ?? team1}"` : `Team "${match?.visitorTeam.name ?? team2}"`);
-      const rows = await history.headToHead(a, b, format ?? (match ? formatOf(match.matchType) : null));
-      return { teams: [a.name, b.name], results: rows, note: rows.length ? undefined : 'No meetings in the archive.', coverage: HISTORY_COVERAGE_NOTE };
+      const fmt = format ?? (match ? formatOf(match.matchType) : null);
+      const askedRecent = 5;
+      const [rows, recent] = await Promise.all([
+        history.headToHead(a, b, fmt),
+        history.headToHeadRecent(a, b, fmt, askedRecent),
+      ]);
+      const recentWins: Record<string, number> = { [a.name]: 0, [b.name]: 0 };
+      const aKey = a.name.toLowerCase();
+      const bKey = b.name.toLowerCase();
+      for (const m of recent) {
+        if (!m.winner) continue;
+        const w = m.winner.toLowerCase();
+        if (w === aKey || w.includes(aKey) || aKey.includes(w)) recentWins[a.name] += 1;
+        else if (w === bKey || w.includes(bKey) || bKey.includes(w)) recentWins[b.name] += 1;
+      }
+      return {
+        teams: [a.name, b.name],
+        results: rows,
+        recentMatches: recent,
+        recentAsked: askedRecent,
+        recentCount: recent.length,
+        recentWins,
+        note: rows.length || recent.length ? undefined : 'No meetings in the archive.',
+        coverage: HISTORY_COVERAGE_NOTE,
+      };
     },
     label: ({ matchId, team1, team2 }) => (matchId ? `Cricsheet archive: head-to-head, match ${matchId}` : `Cricsheet archive: ${team1} v ${team2}`),
   };

@@ -97,9 +97,57 @@ describe('AI history tools', () => {
   });
 
   it('orients head-to-head wins to the teams as asked', async () => {
+    db.rows.histMatch.push(
+      {
+        id: 101,
+        team1Id: 1,
+        team2Id: 2,
+        matchType: 'IT20',
+        gender: 'male',
+        startDate: D('2024-06-24'),
+        winByRuns: 12,
+        winByWickets: null,
+        eliminatorTeam: null,
+        team1: { id: 1, name: 'India' },
+        team2: { id: 2, name: 'Australia' },
+        winner: { id: 1, name: 'India' },
+      },
+      {
+        id: 102,
+        team1Id: 2,
+        team2Id: 1,
+        matchType: 'IT20',
+        gender: 'male',
+        startDate: D('2023-11-01'),
+        winByRuns: null,
+        winByWickets: 5,
+        eliminatorTeam: null,
+        team1: { id: 2, name: 'Australia' },
+        team2: { id: 1, name: 'India' },
+        winner: { id: 2, name: 'Australia' },
+      },
+      {
+        id: 103,
+        team1Id: 1,
+        team2Id: 2,
+        matchType: 'IT20',
+        gender: 'male',
+        startDate: D('2022-09-20'),
+        winByRuns: 7,
+        winByWickets: null,
+        eliminatorTeam: null,
+        team1: { id: 1, name: 'India' },
+        team2: { id: 2, name: 'Australia' },
+        winner: { id: 1, name: 'India' },
+      },
+    );
     const res = await run('get_head_to_head', { team1: 'Australia', team2: 'India', gender: 'male' });
     expect(res.data.teams).toEqual(['Australia', 'India']);
     expect(res.data.results).toEqual([expect.objectContaining({ matchType: 'IT20', matches: 32, 'Australia wins': 11, 'India wins': 20 })]);
+    expect(res.data.recentAsked).toBe(5);
+    expect(res.data.recentCount).toBe(3);
+    expect(res.data.recentMatches).toHaveLength(3);
+    expect(res.data.recentWins).toEqual({ Australia: 1, India: 2 });
     const women = await run('get_head_to_head', { team1: 'India Women', team2: 'Australia Women' });
     expect(women.data.results).toEqual([expect.objectContaining({ gender: 'female', 'India Women wins': 8 })]);
   });

@@ -1,0 +1,390 @@
+{
+  "meta": {
+    "base": "https://backend.cricketmasterlineai.com",
+    "bank": "D:\\CoreLine\\cricket-live\\questions\\cricket_ai_top_500_user_questions.txt",
+    "matchId": "15142",
+    "total": 500,
+    "wallSeconds": 684.3,
+    "concurrency": 2,
+    "delayMs": 200,
+    "generatedAt": "2026-11-30T06:26:32.224Z"
+  },
+  "totals": {
+    "ok": 500,
+    "failHttp": 0,
+    "successRatePct": 100,
+    "byGrade": {
+      "pass": 482,
+      "partial": 18,
+      "fail": 0
+    },
+    "avgHeuristicScore": 8.92,
+    "qualityOutOf10": 8.89
+  },
+  "latencyMs": {
+    "p50": 2556,
+    "p90": 4901,
+    "p95": 5034,
+    "max": 17881
+  },
+  "byCategory": {
+    "live": {
+      "n": 122,
+      "pass": 118,
+      "partial": 4,
+      "fail": 0,
+      "avgScore": 8.9,
+      "passRate": 96.7
+    },
+    "player_stats": {
+      "n": 26,
+      "pass": 25,
+      "partial": 1,
+      "fail": 0,
+      "avgScore": 8.92,
+      "passRate": 96.2
+    },
+    "general": {
+      "n": 158,
+      "pass": 150,
+      "partial": 8,
+      "fail": 0,
+      "avgScore": 8.9,
+      "passRate": 94.9
+    },
+    "knowledge": {
+      "n": 119,
+      "pass": 119,
+      "partial": 0,
+      "fail": 0,
+      "avgScore": 9,
+      "passRate": 100
+    },
+    "ipl": {
+      "n": 46,
+      "pass": 44,
+      "partial": 2,
+      "fail": 0,
+      "avgScore": 8.91,
+      "passRate": 95.7
+    },
+    "icc": {
+      "n": 26,
+      "pass": 23,
+      "partial": 3,
+      "fail": 0,
+      "avgScore": 8.77,
+      "passRate": 88.5
+    },
+    "prediction": {
+      "n": 3,
+      "pass": 3,
+      "partial": 0,
+      "fail": 0,
+      "avgScore": 9,
+      "passRate": 100
+    }
+  },
+  "weakCategories": [
+    {
+      "category": "icc",
+      "n": 26,
+      "pass": 23,
+      "partial": 3,
+      "fail": 0,
+      "avgScore": 8.77,
+      "passRate": 88.5
+    },
+    {
+      "category": "live",
+      "n": 122,
+      "pass": 118,
+      "partial": 4,
+      "fail": 0,
+      "avgScore": 8.9,
+      "passRate": 96.7
+    },
+    {
+      "category": "general",
+      "n": 158,
+      "pass": 150,
+      "partial": 8,
+      "fail": 0,
+      "avgScore": 8.9,
+      "passRate": 94.9
+    },
+    {
+      "category": "ipl",
+      "n": 46,
+      "pass": 44,
+      "partial": 2,
+      "fail": 0,
+      "avgScore": 8.91,
+      "passRate": 95.7
+    },
+    {
+      "category": "player_stats",
+      "n": 26,
+      "pass": 25,
+      "partial": 1,
+      "fail": 0,
+      "avgScore": 8.92,
+      "passRate": 96.2
+    },
+    {
+      "category": "knowledge",
+      "n": 119,
+      "pass": 119,
+      "partial": 0,
+      "fail": 0,
+      "avgScore": 9,
+      "passRate": 100
+    },
+    {
+      "category": "prediction",
+      "n": 3,
+      "pass": 3,
+      "partial": 0,
+      "fail": 0,
+      "avgScore": 9,
+      "passRate": 100
+    }
+  ],
+  "topIssues": [
+    {
+      "issue": "missing_number",
+      "count": 14,
+      "pct": 2.8
+    },
+    {
+      "issue": "thin_refusal",
+      "count": 4,
+      "pct": 0.8
+    }
+  ],
+  "worstSamples": [
+    {
+      "id": 401,
+      "grade": "partial",
+      "score": 6,
+      "category": "live",
+      "issues": [
+        "thin_refusal"
+      ],
+      "question": "Who is likely to win today's match?",
+      "answerPreview": "Win chance not available yet (no live estimate from the feed).",
+      "error": null
+    },
+    {
+      "id": 402,
+      "grade": "partial",
+      "score": 6,
+      "category": "live",
+      "issues": [
+        "thin_refusal"
+      ],
+      "question": "Can you tell me who likely to win today's match?",
+      "answerPreview": "Win chance not available yet (no live estimate from the feed).",
+      "error": null
+    },
+    {
+      "id": 418,
+      "grade": "partial",
+      "score": 6,
+      "category": "live",
+      "issues": [
+        "thin_refusal"
+      ],
+      "question": "Explain this in simple terms: will dew help the team batting second?",
+      "answerPreview": "Win chance not available yet (no live estimate from the feed).",
+      "error": null
+    },
+    {
+      "id": 425,
+      "grade": "partial",
+      "score": 6,
+      "category": "live",
+      "issues": [
+        "thin_refusal"
+      ],
+      "question": "Is this team in a strong position right now?",
+      "answerPreview": "Win chance not available yet (no live estimate from the feed).",
+      "error": null
+    },
+    {
+      "id": 29,
+      "grade": "partial",
+      "score": 7,
+      "category": "player_stats",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many runs were scored in the last 5 overs?",
+      "answerPreview": "Open a match and ask again so I can use the live score for this question.",
+      "error": null
+    },
+    {
+      "id": 31,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many overs are left in the innings?",
+      "answerPreview": "Open a match and ask again so I can use the live score for this question.",
+      "error": null
+    },
+    {
+      "id": 32,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "Tell me how many overs are left in the innings?",
+      "answerPreview": "Open a match and ask again so I can use the live score for this question.",
+      "error": null
+    },
+    {
+      "id": 93,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many bouncers are allowed per over?",
+      "answerPreview": "I only answer cricket questions about matches, scores, and statistics.",
+      "error": null
+    },
+    {
+      "id": 227,
+      "grade": "partial",
+      "score": 7,
+      "category": "ipl",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many overseas players can play in an IPL match?",
+      "answerPreview": "Open a match and ask again so I can use the live score for this question.",
+      "error": null
+    },
+    {
+      "id": 228,
+      "grade": "partial",
+      "score": 7,
+      "category": "ipl",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "Tell me how many overseas players can play in an IPL match?",
+      "answerPreview": "Open a match and ask again so I can use the live score for this question.",
+      "error": null
+    },
+    {
+      "id": 281,
+      "grade": "partial",
+      "score": 7,
+      "category": "icc",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many matches are there in a World Cup?",
+      "answerPreview": "No Final winners found for \"World Cup\".",
+      "error": null
+    },
+    {
+      "id": 282,
+      "grade": "partial",
+      "score": 7,
+      "category": "icc",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "Tell me how many matches are there in a World Cup?",
+      "answerPreview": "No Final winners found for \"World Cup\".",
+      "error": null
+    },
+    {
+      "id": 291,
+      "grade": "partial",
+      "score": 7,
+      "category": "icc",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many times has India won the Asia Cup?",
+      "answerPreview": "No Final winners found for \"Asia Cup\".",
+      "error": null
+    },
+    {
+      "id": 365,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many wicketkeepers should I pick in fantasy cricket?",
+      "answerPreview": "Not found in the archive. \"Wicketkeepers Should\" is not in the Cricsheet archive or is not linked yet.",
+      "error": null
+    },
+    {
+      "id": 366,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "Tell me how many wicketkeepers should I pick in fantasy cricket?",
+      "answerPreview": "Not found in the archive. \"Wicketkeepers Should\" is not in the Cricsheet archive or is not linked yet.",
+      "error": null
+    },
+    {
+      "id": 373,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many points does a wicket earn in fantasy cricket?",
+      "answerPreview": "Not found in the archive. \"Fantasy Cricket\" is not in the Cricsheet archive or is not linked yet.",
+      "error": null
+    },
+    {
+      "id": 374,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "Tell me how many points does a wicket earn in fantasy cricket?",
+      "answerPreview": "Not found in the archive. \"Fantasy Cricket\" is not in the Cricsheet archive or is not linked yet.",
+      "error": null
+    },
+    {
+      "id": 397,
+      "grade": "partial",
+      "score": 7,
+      "category": "general",
+      "issues": [
+        "missing_number"
+      ],
+      "question": "How many players from one team can I select?",
+      "answerPreview": "Not found in the archive. \"any\" is not in the Cricsheet archive or is not linked yet.",
+      "error": null
+    }
+  ],
+  "recommendations": [
+    "Focus first on category \"icc\" (avg 8.77/10).",
+    "Most common quality issue: missing_number (14 cases).",
+    "Fail rate is manageable; prioritize partial→pass conversions.",
+    "Use worstSamples + JSONL answers as training/eval pairs for planner routing and mock templates.",
+    "Re-run this script after each planner/history fix to track qualityOutOf10."
+  ]
+}

@@ -1453,6 +1453,51 @@ export class HistoryQueryService {
       }));
   }
 
+  /** Most recent meetings between two sides (default last 5) for Ask H2H chips. */
+  async headToHeadRecent(
+    a: HistTeamSide,
+    b: HistTeamSide,
+    format: HistoryFormat | null,
+    limit = 5,
+  ): Promise<
+    Array<{
+      date: string | null;
+      matchType: string;
+      teams: [string, string];
+      winner: string | null;
+      winByRuns: number | null;
+      winByWickets: number | null;
+    }>
+  > {
+    const gender = a.gender ?? b.gender ?? undefined;
+    const take = Math.max(1, Math.min(10, Math.floor(limit) || 5));
+    const rows = await this.prisma.histMatch.findMany({
+      where: {
+        matchType: this.matchTypes(format),
+        ...(gender ? { gender } : {}),
+        OR: [
+          { team1Id: { in: a.ids }, team2Id: { in: b.ids } },
+          { team1Id: { in: b.ids }, team2Id: { in: a.ids } },
+        ],
+      },
+      include: {
+        team1: { select: { name: true } },
+        team2: { select: { name: true } },
+        winner: { select: { name: true } },
+      },
+      orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
+      take,
+    });
+    return rows.map((m) => ({
+      date: day(m.startDate),
+      matchType: m.matchType,
+      teams: [m.team1.name, m.team2.name] as [string, string],
+      winner: m.winner?.name ?? m.eliminatorTeam ?? null,
+      winByRuns: m.winByRuns,
+      winByWickets: m.winByWickets,
+    }));
+  }
+
   /** Cricsheet venues with the same ground name and a compatible city. */
   async venuesByName(name: string, city: string | null): Promise<number[]> {
     const wanted = venueParts({ name, city });

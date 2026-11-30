@@ -250,6 +250,15 @@ describe('planAskTools', () => {
     }
   });
 
+  it('routes Hindi head-to-head chips to get_head_to_head via matchId', () => {
+    const tools = new Set([...available, 'get_head_to_head', 'get_match']);
+    for (const q of ['AP और MUM का हेड-टू-हेड?', 'INDA-W और ENGA- W का हेड-टू-हेड?', 'head to head record']) {
+      const calls = planAskTools(q, '15142', tools, { strict: true });
+      expect(calls[0]?.name, q).toBe('get_head_to_head');
+      expect(JSON.parse(calls[0]!.arguments)).toMatchObject({ matchId: '15142' });
+    }
+  });
+
   it('strips Hinglish particles and maps single-token stars', () => {
     expect(guessPlayerName('Rohit sharma ne ipl me kitne centry mare')).toBe('Rohit Sharma');
     expect(guessPlayerName('bumrah ne ipl me kitne wkt liye')).toBe('Jasprit Bumrah');

@@ -61,7 +61,8 @@ function rateQuestion(question: string): { runs: number; amount: string; unit: s
 const SCORECARD_WORDS = /scorecard|batting|bowling|top scorer|highest|wickets? taken|स्कोरकार्ड|बल्लेबाज|गेंदबाज/i;
 const BATTER_WORDS = /current batter|batter(?:s)? performing|batsman|how is .+ batting|on strike|creases?|कैसे\s*खेल|बल्लेबाज/i;
 const COMMENTARY_WORDS = /last (?:over|ball)|recent|commentary|just happened|कमेंट्री|पिछल|आखिरी/i;
-const HEAD_TO_HEAD_WORDS = /head[\s-]?to[\s-]?head|h2h|record (?:against|vs)|आमने[\s-]?सामने/i;
+const HEAD_TO_HEAD_WORDS =
+  /head[\s\-]?to[\s\-]?head|h2h|record (?:against|vs)|आमने[\s\-]?सामने|हेड[\s\-]*टू[\s\-]*हेड|हेडटूहैड|हेड\s*टू\s*हेड/i;
 const VENUE_WORDS = /venue|ground|stadium|pitch|मैदान|पिच|स्टेडियम/i;
 const REQUIRED_RATE_LIVE =
   /runs?\s*per\s*over|required\s*(?:run\s*)?rate|\brrr\b|need(?:s)?\s+(?:to\s+)?(?:score|get|make|win)|how\s+many\s+runs?.{0,40}\bneed(?:s)?(?:\s+to\s+win)?|runs?.{0,24}need(?:s)?\s+to\s+win|kitn[ae]\s+runs?.{0,24}(?:chahiye|jeet)|कितने\s*रन\s*प्रति\s*ओवर|जीतने\s*के\s*लिए\s*कितने|कितने\s*रन\s*(?:चाहिए|बाकी)/i;
@@ -625,10 +626,17 @@ function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
     }
   }
   if (HEAD_TO_HEAD_WORDS.test(p.question)) {
-    const teams = TEAMS_VS.exec(p.question);
-    const clean = (team: string) => team.replace(/\s+(?:T20I?|ODI|Tests?|Head|H2H)$/i, '').trim();
-    if (teams) return call('get_head_to_head', { team1: clean(teams[1]), team2: clean(teams[2]) });
+    // Prefer live match teams when a match is open (handles INDA-W / short codes).
     if (p.matchId) return call('get_head_to_head', { matchId: p.matchId });
+    const teams =
+      TEAMS_VS.exec(p.question) ??
+      /([A-Za-z][\w.'-]{0,32})\s+(?:और|vs\.?|v|versus|बनाम)\s+([A-Za-z][\w.'-]{0,32})/i.exec(p.question);
+    const clean = (team: string) =>
+      team
+        .replace(/\s+(?:T20I?|ODI|Tests?|Head|H2H|का|की|के|हेड|टू).*$/i, '')
+        .replace(/[.\-]+$/g, '')
+        .trim();
+    if (teams) return call('get_head_to_head', { team1: clean(teams[1]), team2: clean(teams[2]) });
   }
   if (VENUE_WORDS.test(p.question) && p.matchId) return call('get_venue_history', { matchId: p.matchId });
   if (wantsPlayerHistory(p.question)) {
@@ -1440,13 +1448,69 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
   } else if (name === 'get_head_to_head') {
     const [a, b] = ((data.teams as unknown[]) ?? []).map(str);
     const rows = (data.results as Array<Record<string, unknown>> | undefined) ?? [];
-    if (rows.length === 0) lines.push(hi ? `${a} और ${b} का संग्रह में कोई मुकाबला नहीं मिला।` : `No ${a} v ${b} matches in the archive.`);
-    for (const r of rows.slice(0, 2)) {
+    const recent = (data.recentMatches as Array<Record<string, unknown>> | undefined) ?? [];
+    const recentCount = typeof data.recentCount === 'number' ? data.recentCount : recent.length;
+    const recentAsked = typeof data.recentAsked === 'number' ? data.recentAsked : 5;
+    const recentWins = (data.recentWins as Record<string, number> | undefined) ?? {};
+    const winsA = Number(recentWins[a] ?? 0);
+    const winsB = Number(recentWins[b] ?? 0);
+
+    if (rows.length === 0 && recent.length === 0) {
       lines.push(
         hi
-          ? `${a} बनाम ${b} (${str(r.matchType)}): ${str(r.matches)} मैच, ${a} ${str(r[`${a} wins`])} जीते, ${b} ${str(r[`${b} wins`])} जीते.`
-          : `${a} v ${b} (${str(r.matchType)}): ${str(r.matches)} matches, ${a} won ${str(r[`${a} wins`])}, ${b} won ${str(r[`${b} wins`])}.`,
+          ? `${a} और ${b} का संग्रह में कोई मुकाबला नहीं मिला।`
+          : `No ${a} v ${b} matches in the archive.`,
       );
+    } else {
+      const top = rows[0];
+      if (top) {
+        lines.push(
+          hi
+            ? `• कुल रिकॉर्ड (${str(top.matchType)}): ${str(top.matches)} मैच — ${a} ${str(top[`${a} wins`])} जीत, ${b} ${str(top[`${b} wins`])} जीत`
+            : `• Overall (${str(top.matchType)}): ${str(top.matches)} matches — ${a} ${str(top[`${a} wins`])} wins, ${b} ${str(top[`${b} wins`])} wins`,
+        );
+      }
+
+      if (recentCount > 0) {
+        if (recentCount < recentAsked) {
+          lines.push(
+            hi
+              ? `• पिछले ${recentAsked}: संग्रह में सिर्फ ${recentCount} ${recentCount === 1 ? 'मुकाबला' : 'मुकाबले'} मिले (पूरे ${recentAsked} नहीं खेले)`
+              : `• Last ${recentAsked}: only ${recentCount} meeting${recentCount === 1 ? '' : 's'} in the archive (they have not played a full last-${recentAsked} set)`,
+          );
+        } else {
+          lines.push(hi ? `• पिछले ${recentAsked} मुकाबले:` : `• Last ${recentAsked} meetings:`);
+        }
+
+        for (const m of recent.slice(0, recentAsked)) {
+          const margin =
+            m.winByRuns != null
+              ? hi
+                ? `${str(m.winByRuns)} रन से`
+                : `by ${str(m.winByRuns)} runs`
+              : m.winByWickets != null
+                ? hi
+                  ? `${str(m.winByWickets)} विकेट से`
+                  : `by ${str(m.winByWickets)} wickets`
+                : '';
+          const winner = str(m.winner) || (hi ? 'कोई नतीजा नहीं' : 'no result');
+          lines.push(`• ${str(m.date) || '—'}: ${winner}${margin ? ` (${margin})` : ''}`);
+        }
+
+        const edge =
+          winsA === winsB
+            ? hi
+              ? `• इनमें बराबरी: दोनों ${winsA} जीत`
+              : `• Among these: even — both ${winsA} wins`
+            : winsA > winsB
+              ? hi
+                ? `• इनमें आगे: ${a} (${winsA}–${winsB})`
+                : `• Among these: ${a} lead ${winsA}–${winsB}`
+              : hi
+                ? `• इनमें आगे: ${b} (${winsB}–${winsA})`
+                : `• Among these: ${b} lead ${winsB}–${winsA}`;
+        lines.push(edge);
+      }
     }
   } else if (name === 'get_venue_history') {
     for (const r of ((data.formats as Array<Record<string, unknown>> | undefined) ?? []).slice(0, 2)) {
