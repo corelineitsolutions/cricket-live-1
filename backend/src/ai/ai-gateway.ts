@@ -1,7 +1,14 @@
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { resolveAskPlan } from './intent/resolve-ask-plan';
 import { AiLanguage, LlmMessage, LlmProvider, LlmProviderError, LlmToolCall, LlmUsage } from './llm/llm.types';
-import { composeAskAnswer, directClarifyAnswer, normalizeAskQuestion, planAskTools, wantsLanguageSwitch } from './llm/mock-llm.provider';
+import {
+  composeAskAnswer,
+  directClarifyAnswer,
+  directKnowledgeAnswer,
+  normalizeAskQuestion,
+  planAskTools,
+  wantsLanguageSwitch,
+} from './llm/mock-llm.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
 
 /** Model calls per question, tool rounds included; the last call cannot request tools. */
@@ -146,6 +153,19 @@ export class AiGateway {
       }
     }
 
+    // Rules / fantasy / tournament-meta — curated facts (never Cricsheet Final winners or fake player names).
+    const knowledge = directKnowledgeAnswer(effective.question, language);
+    if (knowledge) {
+      return {
+        answer: knowledge,
+        sources: [],
+        usage: { promptTokens: 0, completionTokens: 0 },
+        modelCalls: 0,
+        toolCalls: 0,
+        toolsUsed: [],
+      };
+    }
+
     const available = new Set(this.tools.definitions().map((t) => t.name));
     const plan = await resolveAskPlan({
       question: effective.question,
@@ -162,6 +182,17 @@ export class AiGateway {
       if (clarify) {
         return {
           answer: clarify,
+          sources: [],
+          usage: { promptTokens: 0, completionTokens: 0 },
+          modelCalls: 0,
+          toolCalls: 0,
+          toolsUsed: [],
+        };
+      }
+      const knowledgeRetry = directKnowledgeAnswer(effective.question, language);
+      if (knowledgeRetry) {
+        return {
+          answer: knowledgeRetry,
           sources: [],
           usage: { promptTokens: 0, completionTokens: 0 },
           modelCalls: 0,

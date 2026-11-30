@@ -3,7 +3,9 @@ import type { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { LlmChatRequest, LlmProvider, LlmProviderError } from './llm/llm.types';
 import {
   directClarifyAnswer,
+  directKnowledgeAnswer,
   guessPlayerName,
+  isLiveMatchQuestion,
   MOCK_NOTE,
   MockLlmProvider,
   normalizeAskQuestion,
@@ -461,6 +463,40 @@ describe('planAskTools', () => {
       year: 2023,
       format: 'ODI',
     });
+  });
+
+  it('routes live overs-left / last overs / win asks to match tools (not archive)', () => {
+    const tools = new Set([
+      'get_match',
+      'get_win_probability',
+      'get_recent_commentary',
+      'get_player_history',
+      'get_event_titles',
+    ]);
+    expect(planAskTools('How many overs are left in the innings?', '15142', tools, { strict: true })[0]?.name).toBe(
+      'get_match',
+    );
+    expect(planAskTools('How many runs were scored in the last 5 overs?', '15142', tools, { strict: true }).map((c) => c.name)).toEqual(
+      expect.arrayContaining(['get_match', 'get_recent_commentary']),
+    );
+    const win = planAskTools("Who is likely to win today's match?", '15142', tools, { strict: true }).map((c) => c.name);
+    expect(win).toEqual(expect.arrayContaining(['get_match', 'get_win_probability']));
+    expect(isLiveMatchQuestion('Is this team in a strong position right now?')).toBe(true);
+    expect(planAskTools('How many overseas players can play in an IPL match?', '15142', tools, { strict: true })).toEqual([]);
+    expect(planAskTools('How many matches are there in a World Cup?', null, tools, { strict: true })).toEqual([]);
+    expect(planAskTools('How many wicketkeepers should I pick in fantasy cricket?', null, tools, { strict: true })).toEqual([]);
+  });
+});
+
+describe('directKnowledgeAnswer', () => {
+  it('answers rules, fantasy, and ICC meta with concrete numbers', () => {
+    expect(directKnowledgeAnswer('How many bouncers are allowed per over?', 'en')).toMatch(/2 bouncers/i);
+    expect(directKnowledgeAnswer('How many overseas players can play in an IPL match?', 'en')).toMatch(/4 overseas/i);
+    expect(directKnowledgeAnswer('How many matches are there in a World Cup?', 'en')).toMatch(/48 matches/i);
+    expect(directKnowledgeAnswer('How many times has India won the Asia Cup?', 'en')).toMatch(/8 times/i);
+    expect(directKnowledgeAnswer('How many wicketkeepers should I pick in fantasy cricket?', 'en')).toMatch(/1–4 wicketkeepers|1-4 wicketkeepers/i);
+    expect(directKnowledgeAnswer('How many points does a wicket earn in fantasy cricket?', 'en')).toMatch(/25 points/i);
+    expect(directKnowledgeAnswer('How many players from one team can I select?', 'en')).toMatch(/7 players/i);
   });
 });
 

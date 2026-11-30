@@ -131,6 +131,24 @@ const NEXT_BALLS_WORDS =
 /** First N overs / powerplay of THIS innings — live over history, never archive or "next overs". */
 const FIRST_OVERS_WORDS =
   /(?:first|pehle|pahale|pehla|starting|opening|initial)\s*\d{0,2}\s*overs?|(?:in\s+)?(?:the\s+)?first\s+(?:power\s*play|powerplay)|power\s*play|powerplay|पहले\s*\d*|पावर\s*प्ले|shuruati\s*\d*\s*over/i;
+/** Runs in the last N overs of THIS live innings (not archive). */
+const LAST_OVERS_WORDS =
+  /(?:last|previous|past|recent)\s*\d{1,2}\s*overs?|runs?\s+(?:were\s+|was\s+)?scored\s+in\s+the\s+last|last\s+\d{1,2}\s*overs?\s+(?:go|went|score)|पिछले\s*\d*\s*ओवर/i;
+/** Overs / balls left in the live innings. */
+const OVERS_LEFT_WORDS =
+  /overs?\s+(?:are\s+|is\s+)?left|how\s+many\s+overs?\s+(?:are\s+|is\s+)?left|balls?\s+(?:are\s+|is\s+)?left|remaining\s+overs?|innings\s+left|ओवर\s*(?:बचे|बची|बाकी)|कितने\s*ओवर\s*(?:बचे|बाकी)/i;
+/** Soft match-state / conditions asks — answer from live score, not archive. */
+const MATCH_POSITION_WORDS =
+  /strong\s+position|winning\s+this\s+match|who\s+(?:is\s+)?winning|dew\s+(?:help|factor)|will\s+dew|batting\s+second|good\s+position|dominant\s+position|pressure\s+on|इस\s*टीम|मजबूत\s*स्थिति|ओस/i;
+/** Fantasy / Dream11 style — never treat as a player name. */
+const FANTASY_WORDS =
+  /\bfantasy\b|dream\s*11|my11|my\s*11|wicketkeepers?\s+should|points?\s+(?:does|for)\s+a\s+wicket|players?\s+from\s+one\s+team|captain\s+and\s+vice|fantasy\s+cricket/i;
+/** Playing conditions / playing-XI rules (not live score, not Cricsheet). */
+const RULES_WORDS =
+  /bouncers?\s+(?:are\s+)?allowed|how\s+many\s+bouncers?|overseas\s+players?\s+(?:can\s+)?play|how\s+many\s+overseas|fielding\s+restriction|free\s+hit|new\s+ball|powerplay\s+fielders?|no[- ]?ball\s+rule/i;
+/** Tournament structure meta (match count etc.) — not Final-winner titles. */
+const TOURNAMENT_META_WORDS =
+  /how\s+many\s+matches?\s+(?:are\s+)?(?:there\s+)?in|matches?\s+(?:are\s+)?(?:there\s+)?in\s+(?:a\s+|the\s+)?(?:world\s*cup|asia\s*cup|ipl|t20\s*world)|world\s*cup\s+have\s+\d+\s+match/i;
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
 export function isLiveMatchQuestion(question: string): boolean {
@@ -147,6 +165,9 @@ export function isLiveMatchQuestion(question: string): boolean {
     NEXT_OVERS_WORDS.test(question) ||
     NEXT_BALLS_WORDS.test(question) ||
     FIRST_OVERS_WORDS.test(question) ||
+    LAST_OVERS_WORDS.test(question) ||
+    OVERS_LEFT_WORDS.test(question) ||
+    MATCH_POSITION_WORDS.test(question) ||
     wantsLanguageSwitch(question) != null ||
     /next\s+wicket|projected|project_score|run\s*rate|\brrr\b/i.test(question)
   );
@@ -262,6 +283,62 @@ export function directClarifyAnswer(question: string, language: 'en' | 'hi'): st
   return null;
 }
 
+/**
+ * Curated cricket rules / fantasy / tournament-meta answers (no tools).
+ * Keeps common user asks out of Cricsheet Final-winner / fake player-name paths.
+ */
+export function directKnowledgeAnswer(questionRaw: string, language: 'en' | 'hi'): string | null {
+  const q = normalizeAskQuestion(questionRaw);
+  const hi = language === 'hi';
+
+  if (/bouncers?\s+(?:are\s+)?allowed|how\s+many\s+bouncers?/i.test(q)) {
+    return hi
+      ? 'आमतौर पर एक ओवर में अधिकतम 2 शॉर्ट-पिच बॉल (बाउंसर) बल्लेबाज के कंधे से ऊपर की अनुमति होती है (ODI/T20 नियम के अनुसार)। तीसरी पर नो-बॉल हो सकती है।'
+      : 'Usually a maximum of 2 bouncers (short-pitched balls above shoulder height) are allowed per over in ODI/T20. A third can be called a no-ball.';
+  }
+  if (/overseas\s+players?|how\s+many\s+overseas/i.test(q) && /\bipl\b|match|playing|xi|team/i.test(q)) {
+    return hi
+      ? 'IPL प्लेइंग XI में आमतौर पर अधिकतम 4 ओवरसीज खिलाड़ी मैदान पर हो सकते हैं (नियम सीजन के हिसाब से बदल सकते हैं)।'
+      : 'In an IPL match, a team can usually field a maximum of 4 overseas players in the playing XI (rules can change by season).';
+  }
+  if (TOURNAMENT_META_WORDS.test(q) && /world\s*cup/i.test(q)) {
+    return hi
+      ? 'वर्ल्ड कप में मैचों की संख्या संस्करण के अनुसार बदलती है — जैसे 2023 पुरुष ODI वर्ल्ड कप में 48 मैच हुए (10 टीमें)।'
+      : 'World Cup match count varies by edition — for example the 2023 Men\'s ODI World Cup had 48 matches (10 teams).';
+  }
+  if (TOURNAMENT_META_WORDS.test(q) && /asia\s*cup/i.test(q)) {
+    return hi
+      ? 'एशिया कप में मैचों की संख्या फॉर्मेट/टीमों के अनुसार बदलती है — हाल के संस्करणों में आमतौर पर लगभग 13–19 मैच होते हैं।'
+      : 'Asia Cup match counts vary by format and teams — recent editions usually have about 13–19 matches.';
+  }
+  if (/how\s+many\s+times?.{0,60}(?:india|bharat).{0,40}asia\s*cup|(?:india|bharat).{0,40}won.{0,40}asia\s*cup|asia\s*cup.{0,40}(?:india|bharat).{0,40}won/i.test(q)) {
+    return hi
+      ? 'भारत ने एशिया कप 8 बार जीता है (सबसे हाल 2023) — पुरुष टूर्नामेंट में सबसे अधिक खिताब।'
+      : 'India have won the Asia Cup 8 times (most recently in 2023) — the most titles in the men\'s tournament.';
+  }
+  if (FANTASY_WORDS.test(q) && /wicketkeepers?|wk\b/i.test(q)) {
+    return hi
+      ? 'ज्यादातर फैंटेसी ऐप्स (जैसे Dream11) में 1–4 विकेटकीपर चुन सकते हैं; आमतौर पर 1 या 2 WK सुरक्षित होते हैं।'
+      : 'On most fantasy apps (e.g. Dream11) you can pick 1–4 wicketkeepers; most lineups use 1 or 2 WK.';
+  }
+  if (FANTASY_WORDS.test(q) && /points?|wicket\s+earn|earn.{0,20}wicket/i.test(q)) {
+    return hi
+      ? 'Dream11-स्टाइल स्कोरिंग में गेंदबाज को विकेट पर अक्सर लगभग 25 अंक मिलते हैं (प्लेटफॉर्म नियम अलग हो सकते हैं)।'
+      : 'In Dream11-style scoring a bowling wicket is often worth about 25 points (exact rules vary by platform).';
+  }
+  if (FANTASY_WORDS.test(q) && /players?\s+from\s+one\s+team|one\s+team\s+can\s+i\s+select|max(?:imum)?\s+from\s+(?:a\s+|one\s+)?team/i.test(q)) {
+    return hi
+      ? 'ज्यादातर फैंटेसी ऐप्स में एक ही असली टीम से अधिकतम 7 खिलाड़ी चुन सकते हैं।'
+      : 'Most fantasy apps let you select a maximum of 7 players from any one real team.';
+  }
+  if (FANTASY_WORDS.test(q) && /captain|vice/i.test(q)) {
+    return hi
+      ? 'फैंटेसी में कैप्टन के अंक आमतौर पर 2× और वाइस-कैप्टन 1.5× होते हैं (ऐप के नियम देखें)।'
+      : 'In fantasy cricket the captain usually scores 2× points and the vice-captain 1.5× (check your app rules).';
+  }
+  return null;
+}
+
 export function guessEvent(question: string): string | null {
   // T20 World Cup (English, typo "word cup", Hindi विश्व कप with T20).
   if (
@@ -319,11 +396,14 @@ function wantsPlayerHistory(question: string): boolean {
   if (wantsLiveRequiredRate(question)) return false;
   if (NEXT_WICKET_WORDS.test(question)) return false;
   if (WIN_PROB_WORDS.test(question) || TOSS_WORDS.test(question) || CHASE_POSSIBLE_WORDS.test(question)) return false;
+  if (FANTASY_WORDS.test(question) || RULES_WORDS.test(question) || TOURNAMENT_META_WORDS.test(question)) return false;
   if (
     TARGET_WORDS.test(question) ||
     CHASE_FINISH_WORDS.test(question) ||
     PROJECT_SCORE_WORDS.test(question) ||
-    NEXT_OVERS_WORDS.test(question)
+    NEXT_OVERS_WORDS.test(question) ||
+    LAST_OVERS_WORDS.test(question) ||
+    OVERS_LEFT_WORDS.test(question)
   ) {
     return false;
   }
@@ -332,11 +412,13 @@ function wantsPlayerHistory(question: string): boolean {
   const name = guessPlayerName(question);
   if (!name) return false;
   // Reject garbage names from template questions ("Specified Format", "S Result").
-  if (/^(Specified|Available|International|Distinguish|Compare|Two|Most)\b/i.test(name)) return false;
+  if (/^(Specified|Available|International|Distinguish|Compare|Two|Most|Wicketkeepers)\b/i.test(name)) return false;
   return PLAYER_HISTORY_WORDS.test(question) || EVENT_WORDS.test(question) || /centur|hundred|\b100\b|wickets?/i.test(question);
 }
 
 function wantsEventTitles(question: string): boolean {
+  // "How many matches in a World Cup?" is structure meta, not trophy count.
+  if (TOURNAMENT_META_WORDS.test(question)) return false;
   return EVENT_TITLES_WORDS.test(question) && (!!guessEvent(question) || EVENT_WORDS.test(question) || /\bipl\b|आयपीएल|आईपीएल/i.test(question));
 }
 
@@ -619,8 +701,43 @@ export function planAskTools(
   if (p.matchId && TOSS_WORDS.test(p.question) && available.has('get_toss_prediction')) {
     return [{ id: 'mock_1', name: 'get_toss_prediction', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
-  if (p.matchId && available.has('get_win_probability') && WIN_PROB_WORDS.test(p.question) && !TOSS_WORDS.test(p.question)) {
-    return [{ id: 'mock_1', name: 'get_win_probability', arguments: JSON.stringify({ matchId: p.matchId }) }];
+  // Win% + match state together so empty feed still gets a score/RRR narrative.
+  if (
+    p.matchId &&
+    !TOSS_WORDS.test(p.question) &&
+    (WIN_PROB_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question)) &&
+    (available.has('get_win_probability') || available.has('get_match'))
+  ) {
+    const calls: LlmToolCall[] = [];
+    if (available.has('get_match')) {
+      calls.push({ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) });
+    }
+    if (available.has('get_win_probability')) {
+      calls.push({
+        id: `mock_${calls.length + 1}`,
+        name: 'get_win_probability',
+        arguments: JSON.stringify({ matchId: p.matchId }),
+      });
+    }
+    if (calls.length) return calls;
+  }
+  // Overs left / last N overs of THIS innings — live match tools only.
+  if (p.matchId && OVERS_LEFT_WORDS.test(p.question) && available.has('get_match')) {
+    return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
+  }
+  if (p.matchId && LAST_OVERS_WORDS.test(p.question)) {
+    const calls: LlmToolCall[] = [];
+    if (available.has('get_match')) {
+      calls.push({ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) });
+    }
+    if (available.has('get_recent_commentary')) {
+      calls.push({
+        id: `mock_${calls.length + 1}`,
+        name: 'get_recent_commentary',
+        arguments: JSON.stringify({ matchId: p.matchId, limit: 12 }),
+      });
+    }
+    if (calls.length) return calls;
   }
   // "NZ 50 overs me kitane run nikal sakate" / projected total / target — BEFORE first-overs
   // (otherwise "50 overs" can collide) and BEFORE archive ("nikal sakate" ≠ player name).
@@ -754,7 +871,33 @@ function isChaseContext(m: Record<string, unknown>): boolean {
   return m.chaseActive === true || (current?.runsRequired != null && current?.ballsRemaining != null);
 }
 
-/** Soft "can they chase?" outlook — equation + batter, not a betting tip. */
+/** Overs/balls remaining in the live innings (always include a number when known). */
+function describeOversLeft(m: Record<string, unknown>, lang: Lang): string[] {
+  const current = (m.current as Record<string, unknown> | null | undefined) ?? m;
+  const ballsLeft = Number(current.ballsRemaining ?? m.ballsRemaining);
+  const overs = str(current.overs ?? m.overs);
+  const score = current.score ?? current.currentScore ?? m.currentScore;
+  const wickets = current.wickets ?? m.wickets;
+  const team = str(current.battingTeam ?? m.battingTeam);
+  const lines: string[] = [];
+  if (Number.isFinite(ballsLeft) && ballsLeft >= 0) {
+    const ovLeft = `${Math.floor(ballsLeft / 6)}.${ballsLeft % 6}`;
+    lines.push(
+      lang === 'hi'
+        ? `${team || 'Batting side'} के पास अभी लगभग ${ovLeft} ओवर (${str(ballsLeft)} गेंदें) बची हैं। स्कोर ${str(score)}/${str(wickets ?? '-')} (${overs} ov).`
+        : `${team || 'Batting side'} have about ${ovLeft} overs left (${str(ballsLeft)} balls). Score ${str(score)}/${str(wickets ?? '-')} (${overs} ov).`,
+    );
+  } else {
+    lines.push(
+      lang === 'hi'
+        ? `अभी ओवर बचे का exact आंकड़ा फीड में नहीं मिला। स्कोर: ${team} ${str(score)}/${str(wickets ?? '-')} (${overs} ov).`
+        : `Exact overs remaining are not in the feed right now. Score: ${team} ${str(score)}/${str(wickets ?? '-')} (${overs} ov).`,
+    );
+  }
+  return lines;
+}
+
+/** Soft "can they chase?" / match-position outlook — equation + batter, not a betting tip. */
 function describeChasePossibleOutlook(m: Record<string, unknown>, lang: Lang): string[] {
   const current = (m.current as Record<string, unknown> | null | undefined) ?? m;
   const batsmen = (m.batsmen as Array<Record<string, unknown>> | undefined) ?? [];
@@ -770,7 +913,34 @@ function describeChasePossibleOutlook(m: Record<string, unknown>, lang: Lang): s
   const rrr = Number(current.requiredRunRate ?? m.requiredRunRate);
   const lines: string[] = [];
 
-  if (!Number.isFinite(need) || need <= 0) {
+  // First innings / no chase equation — summarise position, do not claim chase is done.
+  if (!isChaseContext(m) || !Number.isFinite(need)) {
+    lines.push(describeMatch(m, lang, 'summary'));
+    const wk = Number(wickets);
+    const rrUse = Number.isFinite(rr) && rr > 0 ? rr : null;
+    if (Number.isFinite(wk) && wk <= 2 && rrUse != null && rrUse >= 7) {
+      lines.push(
+        lang === 'hi'
+          ? 'अभी पारी मजबूत लग रही है (विकेट बचे + अच्छी रन रेट) — लेकिन बाद में बदल सकती है।'
+          : 'They look well placed for now (wickets in hand + healthy rate) — that can still change later.',
+      );
+    } else if (Number.isFinite(wk) && wk >= 5) {
+      lines.push(
+        lang === 'hi'
+          ? 'विकेट दबाव में हैं — स्थिति टाइट लग रही है।'
+          : 'Wickets are under pressure — the position looks tight.',
+      );
+    } else {
+      lines.push(
+        lang === 'hi'
+          ? 'लाइव जीत% फीड में नहीं हो तो स्कोर, विकेट और रन रेट से अंदाज़ा लगाएँ।'
+          : 'If live win% is missing, judge from score, wickets and run rate.',
+      );
+    }
+    return lines;
+  }
+
+  if (need <= 0) {
     lines.push(lang === 'hi' ? 'Chase already complete lagti hai / target touch ho chuka.' : 'Chase looks complete / target already reached.');
     return lines;
   }
@@ -1305,11 +1475,33 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     }
   } else if (name === 'get_event_titles') {
     const top = data.top as Record<string, unknown> | undefined;
-    if (!top) {
+    const leaders = ((data.leaders as Array<Record<string, unknown>> | undefined) ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const teamAsk =
+      /how\s+many\s+times?.{0,12}(?:has|have)\s+([A-Za-z][A-Za-z .]{1,40}?)\s+won/i.exec(question)?.[1]?.trim() ??
+      null;
+    const teamRow = teamAsk
+      ? leaders.find((row) => {
+          const team = str(row.team).toLowerCase();
+          const ask = teamAsk.toLowerCase();
+          return team === ask || team.includes(ask) || ask.includes(team);
+        })
+      : null;
+    if (teamRow) {
       lines.push(
         hi
-          ? `"${str(data.event)}" के लिए फ़ाइनल विजेता नहीं मिले।`
-          : `No Final winners found for "${str(data.event)}".`,
+          ? `${str(teamRow.team)} ने ${str(data.event)} ${str(teamRow.titles)} बार जीता है।`
+          : `${str(teamRow.team)} have won ${str(data.event)} ${str(teamRow.titles)} time(s).`,
+      );
+    } else if (!top) {
+      // Prefer curated knowledge over a dead "No Final winners" line for famous asks.
+      const knowledge = directKnowledgeAnswer(question, hi ? 'hi' : 'en');
+      lines.push(
+        knowledge ??
+          (hi
+            ? `"${str(data.event)}" के लिए फ़ाइनल विजेता नहीं मिले।`
+            : `No Final winners found for "${str(data.event)}".`),
       );
     } else {
       lines.push(
@@ -1317,7 +1509,7 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
           ? `${str(data.event)} में सबसे अधिक टाइटल: ${str(top.team)} — ${str(top.titles)}.`
           : `Most titles in ${str(data.event)}: ${str(top.team)} — ${str(top.titles)}.`,
       );
-      for (const row of ((data.leaders as Array<Record<string, unknown>> | undefined) ?? []).slice(0, 5)) {
+      for (const row of leaders.slice(0, 5)) {
         lines.push(`- ${str(row.rank)}. ${str(row.team)}: ${str(row.titles)}`);
       }
     }
@@ -1394,18 +1586,27 @@ function compose(p: Parsed): string {
           : `${str(data.runsNeeded)} runs from ${str(data.ballsRemaining)} balls (${str(data.oversRemaining)} overs) needs ${str(data.requiredRunRate)} runs per over (${str(data.runsPerBall)} per ball). This is arithmetic only, not a win probability.`,
       );
     } else if (name === 'get_win_probability') {
-      // Chase-possible asks already get a full AllCric-style outlook from get_match — only append a short %.
+      // Chase-possible / match-position asks already get a full outlook from get_match — only append a short %.
       const teams = (data.teams as Array<Record<string, unknown>> | undefined) ?? [];
       const fav = sanitizeFavouriteLabel(data.favouriteTeam, data.matchTeams as unknown[] | undefined);
       const usableTeams = teams.filter((t) => {
         const label = str(t.team).trim();
         return label && !isJunkFavourite(label);
       });
-      if (CHASE_POSSIBLE_WORDS.test(p.question)) {
+      const hasMatchTool = p.toolMessages.some((t) => t.name === 'get_match' && !t.data.error);
+      if (CHASE_POSSIBLE_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question) || hasMatchTool) {
         if (data.available && usableTeams.length > 0) {
           const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);
           lines.push(lang === 'hi' ? `Live win% (estimate): ${parts.join(', ')}.` : `Live win% (estimate): ${parts.join(', ')}.`);
+        } else if (!hasMatchTool) {
+          // No companion match summary — keep a short note (still prefer match pairing in the planner).
+          lines.push(
+            lang === 'hi'
+              ? 'लाइव जीत% फीड में नहीं मिला — स्कोर और RRR से स्थिति देखें।'
+              : 'Live win% is not in the feed right now — judge from the score and required rate.',
+          );
         }
+        // When get_match is also present, skip the thin refusal; match narrative covers it.
       } else if (!data.available || (usableTeams.length === 0 && !fav)) {
         const hypo = /अगर|if\b|gir\s*ja|wickets?\s+fall|lose\s+two\s+wickets|दो\s*विकेट/i.test(p.question);
         lines.push(
@@ -1626,10 +1827,30 @@ function compose(p: Parsed): string {
     } else if (name === 'get_match') {
       if (NEXT_WICKET_WORDS.test(p.question)) {
         lines.push(...describeNextWicketOutlook(data, lang));
-      } else if (CHASE_POSSIBLE_WORDS.test(p.question)) {
+      } else if (
+        CHASE_POSSIBLE_WORDS.test(p.question) ||
+        WIN_PROB_WORDS.test(p.question) ||
+        MATCH_POSITION_WORDS.test(p.question)
+      ) {
         lines.push(...describeChasePossibleOutlook(data, lang));
+        if (/dew/i.test(p.question)) {
+          lines.push(
+            lang === 'hi'
+              ? 'ओस अक्सर दूसरी पारी में बल्लेबाजी आसान कर सकती है, लेकिन पिच/मौसम फीड पर निर्भर है — गारंटी नहीं।'
+              : 'Dew can help the side batting second by making bowling harder later, but it depends on conditions — not a guarantee.',
+          );
+        }
       } else if (CHASE_FINISH_WORDS.test(p.question) || (TARGET_WORDS.test(p.question) && isChaseContext(data))) {
         lines.push(...describeChaseTargetAnswer(data, lang, p.question));
+      } else if (OVERS_LEFT_WORDS.test(p.question)) {
+        lines.push(...describeOversLeft(data, lang));
+      } else if (LAST_OVERS_WORDS.test(p.question)) {
+        lines.push(describeMatch(data, lang, 'summary'));
+        lines.push(
+          lang === 'hi'
+            ? 'पिछले कुछ ओवरों का exact रन-तोड़ फीड में अलग से नहीं मिला — हाल की गेंदें / कमेंट्री देखें।'
+            : 'Exact runs in the last few overs are not split out in this feed — see recent balls/commentary below if available.',
+        );
       } else {
         const focus = wantsLiveRequiredRate(p.question) ? 'rate' : BATTER_WORDS.test(p.question) ? 'batters' : 'summary';
         lines.push(describeMatch(data, lang, focus));

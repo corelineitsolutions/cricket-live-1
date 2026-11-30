@@ -1,0 +1,500 @@
+What is the live score of today's cricket match?
+Can you explain the live score of today's cricket match?
+Who is batting right now?
+Can you tell me who batting right now?
+How many runs does India need to win?
+Tell me how many runs does India need to win?
+How many overs are left in the match?
+Tell me how many overs are left in the match?
+Who is currently bowling?
+Can you tell me who currently bowling?
+How many wickets has the team lost?
+Tell me how many wickets has the team lost?
+What is the current run rate?
+Can you explain the current run rate?
+What is the required run rate?
+Can you explain the required run rate?
+Who is winning this match right now?
+Can you tell me who winning this match right now?
+How many runs are needed in the last over?
+Tell me how many runs are needed in the last over?
+Who is on strike?
+Can you tell me who on strike?
+How many runs did the last over go for?
+Tell me how many runs did the last over go for?
+Is the match still going on?
+Can you tell me if the match still going on?
+What is the score at the end of the powerplay?
+Can you explain the score at the end of the powerplay?
+How many runs were scored in the last 5 overs?
+Tell me how many runs were scored in the last 5 overs?
+How many overs are left in the innings?
+Tell me how many overs are left in the innings?
+What's the current partnership?
+Explain this in simple terms: what's the current partnership?
+How many runs has the current batter scored?
+Tell me how many runs has the current batter scored?
+How many balls has the batter faced?
+Tell me how many balls has the batter faced?
+Who took the last wicket?
+Explain this in simple terms: who took the last wicket?
+How many wickets are left for the batting team?
+Tell me how many wickets are left for the batting team?
+What is the score after 10 overs?
+Can you explain the score after 10 overs?
+How many runs are required in the final 10 overs?
+Tell me how many runs are required in the final 10 overs?
+Is the match in a rain delay?
+Can you tell me if the match in a rain delay?
+What's the latest match update?
+Explain this in simple terms: what's the latest match update?
+Explain the LBW rule in simple words.
+Explain this in simple terms: explain the LBW rule in simple words.
+Can a batter be out hit wicket?
+Is it possible for a batter be out hit wicket?
+What happens if the ball hits the batter twice?
+Explain what happens if the ball hits the batter twice?
+Is a wide ball counted in the over?
+Explain this in simple terms: is a wide ball counted in the over?
+Can a bowler bowl two consecutive overs?
+Is it possible for a bowler bowl two consecutive overs?
+What is a no-ball in cricket?
+Can you explain a no-ball in cricket?
+Can a batter run on a no-ball?
+Is it possible for a batter run on a no-ball?
+Is a free hit given after every no-ball?
+Explain this in simple terms: is a free hit given after every no-ball?
+What happens if the ball hits the helmet of a fielder?
+Explain what happens if the ball hits the helmet of a fielder?
+Can the batter be run out while taking a run?
+Explain this in simple terms: can the batter be run out while taking a run?
+Is obstructing the field a way to get out?
+Explain this in simple terms: is obstructing the field a way to get out?
+What is the difference between stumping and run out?
+Can you explain the difference between stumping and run out?
+Can a batter be out caught off a no-ball?
+Is it possible for a batter be out caught off a no-ball?
+How many fielders can be outside the circle in powerplay?
+Tell me how many fielders can be outside the circle in powerplay?
+What is the maximum number of overs a bowler can bowl in ODI?
+Can you explain the maximum number of overs a bowler can bowl in ODI?
+Can a wicketkeeper stand in front of the stumps?
+Is it possible for a wicketkeeper stand in front of the stumps?
+What happens when the ball hits the umpire?
+Explain what happens when the ball hits the umpire?
+Can a batter retire hurt and come back later?
+Is it possible for a batter retire hurt and come back later?
+Is a double bounce before reaching the batter a no-ball?
+Explain this in simple terms: is a double bounce before reaching the batter a no-ball?
+What is dead ball in cricket?
+Can you explain dead ball in cricket?
+Can the bowler change sides during an over?
+Explain this in simple terms: can the bowler change sides during an over?
+How many bouncers are allowed per over?
+Tell me how many bouncers are allowed per over?
+What is the rule for a short run?
+Can you explain the rule for a short run?
+Can a batter be out if the ball hits their hand?
+Is it possible for a batter be out if the ball hits their hand?
+What happens if the ball hits the stumps but the bails don't fall?
+Explain what happens if the ball hits the stumps but the bails don't fall?
+How can I improve my batting timing?
+What can I do to improve my batting timing?
+How do I play fast bowling?
+Tell me how to play fast bowling?
+How can I hit sixes consistently?
+What can I do to hit sixes consistently?
+How do I improve my footwork in batting?
+Tell me how to improve my footwork in batting?
+How should I play a yorker?
+Explain this in simple terms: how should I play a yorker?
+How do I handle short-pitched bowling?
+Tell me how to handle short-pitched bowling?
+How can I stop getting bowled?
+What can I do to stop getting bowled?
+How do I improve my cover drive?
+Tell me how to improve my cover drive?
+How can I play spin bowling better?
+What can I do to play spin bowling better?
+How do I build a big innings?
+Tell me how to build a big innings?
+How can I improve my batting against swing?
+What can I do to improve my batting against swing?
+How do I avoid playing false shots?
+Tell me how to avoid playing false shots?
+How should I bat in the death overs?
+Explain this in simple terms: how should I bat in the death overs?
+How do I rotate strike in cricket?
+Tell me how to rotate strike in cricket?
+How can I improve my pull shot?
+What can I do to improve my pull shot?
+How do I play a slower ball?
+Tell me how to play a slower ball?
+How can I keep my head still while batting?
+What can I do to keep my head still while batting?
+How do I improve my defensive technique?
+Tell me how to improve my defensive technique?
+How should I bat on a slow pitch?
+Explain this in simple terms: how should I bat on a slow pitch?
+How do I practice batting alone?
+Tell me how to practice batting alone?
+How can I increase my batting power?
+What can I do to increase my batting power?
+How do I play straight without losing my balance?
+Tell me how to play straight without losing my balance?
+How can I improve my batting confidence?
+What can I do to improve my batting confidence?
+What batting drills can I do at home?
+Explain this in simple terms: what batting drills can I do at home?
+How do I become a better opener?
+Tell me how to become a better opener?
+How can I increase my bowling speed?
+What can I do to increase my bowling speed?
+How do I bowl accurate yorkers?
+Tell me how to bowl accurate yorkers?
+How can I improve my line and length?
+What can I do to improve my line and length?
+How do I swing the ball both ways?
+Tell me how to swing the ball both ways?
+How can I bowl a good slower ball?
+What can I do to bowl a good slower ball?
+How do I bowl a leg cutter?
+Tell me how to bowl a leg cutter?
+How can I improve my off-spin?
+What can I do to improve my off-spin?
+How do I bowl a googly?
+Tell me how to bowl a googly?
+How can I improve my wrist spin?
+What can I do to improve my wrist spin?
+How do I bowl a doosra?
+Tell me how to bowl a doosra?
+How can I avoid bowling no-balls?
+What can I do to avoid bowling no-balls?
+How do I get more wickets as a fast bowler?
+Tell me how to get more wickets as a fast bowler?
+What is the best line to bowl to a right-handed batter?
+Can you explain the best line to bowl to a right-handed batter?
+How do I bowl on a flat pitch?
+Tell me how to bowl on a flat pitch?
+How can I improve my run-up?
+What can I do to improve my run-up?
+How do I maintain bowling stamina?
+Tell me how to maintain bowling stamina?
+How do I bowl a bouncer safely and legally?
+Tell me how to bowl a bouncer safely and legally?
+How can I control my bowling variations?
+What can I do to control my bowling variations?
+How do I bowl in the death overs?
+Tell me how to bowl in the death overs?
+How should I bowl in the powerplay?
+Explain this in simple terms: how should I bowl in the powerplay?
+How can I get more swing with a new ball?
+What can I do to get more swing with a new ball?
+How do I bowl when the ball is old?
+Tell me how to bowl when the ball is old?
+How can I improve my bowling action?
+What can I do to improve my bowling action?
+What drills help improve spin bowling?
+Explain this in simple terms: what drills help improve spin bowling?
+How do I set up a batter before taking a wicket?
+Tell me how to set up a batter before taking a wicket?
+Who won the last IPL season?
+Tell me who won the last IPL season?
+Which team has won the most IPL titles?
+Can you tell me which team has won the most IPL titles?
+Who is the highest-paid player in IPL?
+Can you tell me who the highest-paid player in IPL?
+Who is the captain of Chennai Super Kings?
+Can you tell me who the captain of Chennai Super Kings?
+Who is the captain of Mumbai Indians?
+Can you tell me who the captain of Mumbai Indians?
+Which team has the strongest IPL squad this year?
+Can you tell me which team has the strongest IPL squad this year?
+Who scored the most runs in IPL history?
+Explain this in simple terms: who scored the most runs in IPL history?
+Who has taken the most wickets in IPL?
+Which player has taken the most wickets in IPL?
+Which IPL team has the biggest fan base?
+Explain this in simple terms: which IPL team has the biggest fan base?
+What is the IPL orange cap?
+Can you explain the IPL orange cap?
+What is the IPL purple cap?
+Can you explain the IPL purple cap?
+How does the IPL auction work?
+Explain this in simple terms: how does the IPL auction work?
+What is the IPL retention rule?
+Can you explain the IPL retention rule?
+How many overseas players can play in an IPL match?
+Tell me how many overseas players can play in an IPL match?
+Who was the most expensive player in the IPL auction?
+Explain this in simple terms: who was the most expensive player in the IPL auction?
+Which IPL team has never won the trophy?
+Explain this in simple terms: which IPL team has never won the trophy?
+Who has scored the fastest century in IPL?
+Which player has scored the fastest century in IPL?
+Who has hit the most sixes in IPL?
+Which player has hit the most sixes in IPL?
+Which IPL team has the best bowling attack?
+Explain this in simple terms: which IPL team has the best bowling attack?
+How many teams play in the IPL?
+Tell me how many teams play in the IPL?
+What is the impact player rule in IPL?
+Can you explain the impact player rule in IPL?
+How does the IPL playoff format work?
+Explain this in simple terms: how does the IPL playoff format work?
+Who has the highest team total in IPL?
+Which player has the highest team total in IPL?
+What is the lowest score defended in IPL?
+Can you explain the lowest score defended in IPL?
+Which IPL team should I support?
+Explain this in simple terms: which IPL team should I support?
+When is India's next cricket match?
+Tell me when India's next cricket match?
+When is the next India vs Pakistan match?
+Tell me when the next India vs Pakistan match?
+Who won the last Cricket World Cup?
+Tell me who won the last Cricket World Cup?
+How often is the ODI World Cup played?
+Explain this in simple terms: how often is the ODI World Cup played?
+Which country has won the most ODI World Cups?
+Explain this in simple terms: which country has won the most ODI World Cups?
+Who won the last T20 World Cup?
+Tell me who won the last T20 World Cup?
+Which team has won the most T20 World Cups?
+Can you tell me which team has won the most T20 World Cups?
+How does the Champions Trophy format work?
+Explain this in simple terms: how does the Champions Trophy format work?
+What is the World Test Championship?
+Can you explain the World Test Championship?
+How do teams qualify for the World Test Championship final?
+Explain this in simple terms: how do teams qualify for the World Test Championship final?
+Who is India's Test captain?
+Can you tell me who India's Test captain?
+Who is India's ODI captain?
+Can you tell me who India's ODI captain?
+Who is India's T20 captain?
+Can you tell me who India's T20 captain?
+Which countries play Test cricket?
+Explain this in simple terms: which countries play Test cricket?
+What is the difference between bilateral series and tournament?
+Can you explain the difference between bilateral series and tournament?
+How many matches are there in a World Cup?
+Tell me how many matches are there in a World Cup?
+Which team is ranked number one in ODI cricket?
+Can you tell me which team is ranked number one in ODI cricket?
+Which team is ranked number one in Test cricket?
+Can you tell me which team is ranked number one in Test cricket?
+Which team is ranked number one in T20 cricket?
+Can you tell me which team is ranked number one in T20 cricket?
+Who won the latest Asia Cup?
+Tell me who won the latest Asia Cup?
+How many times has India won the Asia Cup?
+Tell me how many times has India won the Asia Cup?
+What is the Super 8 stage in a T20 tournament?
+Can you explain the Super 8 stage in a T20 tournament?
+How does a knockout match work?
+Explain this in simple terms: how does a knockout match work?
+What happens if a World Cup match is tied?
+Explain what happens if a World Cup match is tied?
+Which country is hosting the next cricket World Cup?
+Explain this in simple terms: which country is hosting the next cricket World Cup?
+Who has scored the most runs in international cricket?
+Which player has scored the most runs in international cricket?
+Who has the most centuries in international cricket?
+Which player has the most centuries in international cricket?
+Who has scored the most ODI centuries?
+Which player has scored the most ODI centuries?
+Who has scored the most Test centuries?
+Which player has scored the most Test centuries?
+Who has scored the most T20 international centuries?
+Which player has scored the most T20 international centuries?
+Who has taken the most wickets in international cricket?
+Which player has taken the most wickets in international cricket?
+Who has the most five-wicket hauls in Test cricket?
+Which player has the most five-wicket hauls in Test cricket?
+Who holds the record for the fastest ODI century?
+Explain this in simple terms: who holds the record for the fastest ODI century?
+Who scored the fastest T20 international century?
+Explain this in simple terms: who scored the fastest T20 international century?
+Who has the highest individual score in Test cricket?
+Which player has the highest individual score in Test cricket?
+Who has the highest individual score in ODI cricket?
+Which player has the highest individual score in ODI cricket?
+Who has the highest individual score in T20 cricket?
+Which player has the highest individual score in T20 cricket?
+Who has hit the most sixes in international cricket?
+Which player has hit the most sixes in international cricket?
+Who has the best bowling figures in ODI cricket?
+Which player has the best bowling figures in ODI cricket?
+Who has the best bowling figures in Test cricket?
+Which player has the best bowling figures in Test cricket?
+Who has the best bowling figures in T20 internationals?
+Which player has the best bowling figures in T20 internationals?
+Who has played the most international matches?
+Which player has played the most international matches?
+Who has the most catches in international cricket?
+Which player has the most catches in international cricket?
+Who has the most stumpings in international cricket?
+Which player has the most stumpings in international cricket?
+Who is the youngest player to score an international century?
+Can you tell me who the youngest player to score an international century?
+Who has the highest batting average in Test cricket?
+Which player has the highest batting average in Test cricket?
+Who has the best strike rate in T20 internationals?
+Which player has the best strike rate in T20 internationals?
+Who has scored the most runs in a single World Cup?
+Which player has scored the most runs in a single World Cup?
+Who took the most wickets in a single World Cup?
+Explain this in simple terms: who took the most wickets in a single World Cup?
+Which player has the most player-of-the-match awards?
+Explain this in simple terms: which player has the most player-of-the-match awards?
+How should I select my fantasy cricket team?
+Explain this in simple terms: how should I select my fantasy cricket team?
+Who should I choose as captain in fantasy cricket?
+Explain this in simple terms: who should I choose as captain in fantasy cricket?
+Who is a good vice-captain choice for today's match?
+Can you tell me who a good vice-captain choice for today's match?
+Should I pick more batters or bowlers on this pitch?
+Do you think I should pick more batters or bowlers on this pitch?
+How important are all-rounders in fantasy cricket?
+Explain this in simple terms: how important are all-rounders in fantasy cricket?
+Which players are safe picks for fantasy?
+Explain this in simple terms: which players are safe picks for fantasy?
+How do I make a high-risk fantasy team?
+Tell me how to make a high-risk fantasy team?
+How many wicketkeepers should I pick in fantasy cricket?
+Tell me how many wicketkeepers should I pick in fantasy cricket?
+Should I select a player who is batting at number eight?
+Do you think I should select a player who is batting at number eight?
+How do fantasy cricket points work?
+Explain this in simple terms: how do fantasy cricket points work?
+Do players get points for catches in fantasy cricket?
+Explain this in simple terms: do players get points for catches in fantasy cricket?
+How many points does a wicket earn in fantasy cricket?
+Tell me how many points does a wicket earn in fantasy cricket?
+Should I choose a bowler who bowls in the death overs?
+Do you think I should choose a bowler who bowls in the death overs?
+How do I make a fantasy team for a small league?
+Tell me how to make a fantasy team for a small league?
+How should I make a team for a grand league?
+Explain this in simple terms: how should I make a team for a grand league?
+Can I pick players from both teams in fantasy cricket?
+Explain this in simple terms: can I pick players from both teams in fantasy cricket?
+How do I choose fantasy players based on pitch conditions?
+Tell me how to choose fantasy players based on pitch conditions?
+Should I pick a spinner on a dry pitch?
+Do you think I should pick a spinner on a dry pitch?
+How do I make a fantasy team if the toss is delayed?
+Tell me how to make a fantasy team if the toss is delayed?
+Which player is likely to get the most fantasy points?
+Explain this in simple terms: which player is likely to get the most fantasy points?
+How should I change my fantasy team after the toss?
+Explain this in simple terms: how should I change my fantasy team after the toss?
+Is choosing the captain more important than vice-captain?
+Explain this in simple terms: is choosing the captain more important than vice-captain?
+How do I avoid picking injured players in fantasy?
+Tell me how to avoid picking injured players in fantasy?
+How many players from one team can I select?
+Tell me how many players from one team can I select?
+Can you suggest fantasy picks based on recent form?
+Explain this in simple terms: can you suggest fantasy picks based on recent form?
+Who is likely to win today's match?
+Can you tell me who likely to win today's match?
+Give me a prediction for this cricket match.
+Explain this in simple terms: give me a prediction for this cricket match.
+Which team has a better chance of winning?
+Can you tell me which team has a better chance of winning?
+How important is the toss in today's match?
+Explain this in simple terms: how important is the toss in today's match?
+Which team has the better batting lineup?
+Can you tell me which team has the better batting lineup?
+Which team has the stronger bowling attack?
+Can you tell me which team has the stronger bowling attack?
+How does this pitch affect the match?
+Explain this in simple terms: how does this pitch affect the match?
+Is this pitch good for batting or bowling?
+Explain this in simple terms: is this pitch good for batting or bowling?
+Will dew help the team batting second?
+Explain this in simple terms: will dew help the team batting second?
+How does the weather affect today's match?
+Explain this in simple terms: how does the weather affect today's match?
+What is a good first innings score on this pitch?
+Can you explain a good first innings score on this pitch?
+Can this target be chased successfully?
+Explain this in simple terms: can this target be chased successfully?
+Is this team in a strong position right now?
+Explain this in simple terms: is this team in a strong position right now?
+What are the key turning points in this match?
+Can you explain what are the key turning points in this match?
+Which batter should the bowling team target?
+Explain this in simple terms: which batter should the bowling team target?
+Which bowler could change the match?
+Explain this in simple terms: which bowler could change the match?
+How does the required run rate affect the chase?
+Explain this in simple terms: how does the required run rate affect the chase?
+Why is the team losing wickets quickly?
+Explain this in simple terms: why is the team losing wickets quickly?
+What strategy should the batting team use now?
+Explain this in simple terms: what strategy should the batting team use now?
+What strategy should the bowling team use now?
+Explain this in simple terms: what strategy should the bowling team use now?
+How should a team approach the final five overs?
+Explain this in simple terms: how should a team approach the final five overs?
+Can the team recover from this score?
+Explain this in simple terms: can the team recover from this score?
+Who has momentum in this match?
+Which player has momentum in this match?
+Compare both teams' recent form.
+Explain this in simple terms: compare both teams' recent form.
+What are the biggest strengths and weaknesses of both teams?
+Can you explain what are the biggest strengths and weaknesses of both teams?
+What is the difference between Test, ODI and T20 cricket?
+Can you explain the difference between Test, ODI and T20 cricket?
+Why do Test matches last five days?
+Explain this in simple terms: why do Test matches last five days?
+What is a maiden over?
+Can you explain a maiden over?
+What is a century in cricket?
+Can you explain a century in cricket?
+What is a half-century?
+Can you explain a half-century?
+What does strike rate mean in cricket?
+Explain this in simple terms: what does strike rate mean in cricket?
+What does batting average mean?
+Explain this in simple terms: what does batting average mean?
+What is economy rate in bowling?
+Can you explain economy rate in bowling?
+What is the powerplay in cricket?
+Can you explain the powerplay in cricket?
+What is a follow-on in Test cricket?
+Can you explain a follow-on in Test cricket?
+What is a declaration in Test cricket?
+Can you explain a declaration in Test cricket?
+What is a super over?
+Can you explain a super over?
+What is the DLS method in cricket?
+Can you explain the DLS method in cricket?
+What is a hat-trick in cricket?
+Can you explain a hat-trick in cricket?
+What is a golden duck?
+Can you explain a golden duck?
+What is a six and how is it scored?
+Can you explain a six and how is it scored?
+What is the difference between leg spin and off spin?
+Can you explain the difference between leg spin and off spin?
+What is swing bowling?
+Can you explain swing bowling?
+What is reverse swing?
+Can you explain reverse swing?
+What is seam bowling?
+Can you explain seam bowling?
+What is the difference between red ball and white ball cricket?
+Can you explain the difference between red ball and white ball cricket?
+What does a cricket pitch look like?
+Explain this in simple terms: what does a cricket pitch look like?
+Why do cricket players wear pads?
+Explain this in simple terms: why do cricket players wear pads?
+What are the different fielding positions?
+Can you explain what are the different fielding positions?
+Who invented cricket?
+Explain this in simple terms: who invented cricket?
