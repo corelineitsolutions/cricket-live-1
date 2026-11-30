@@ -916,100 +916,139 @@ function describeChasePossibleOutlook(m: Record<string, unknown>, lang: Lang): s
   const need = Number(current.runsRequired ?? m.runsRequired);
   const ballsLeft = Number(current.ballsRemaining ?? m.ballsRemaining);
   const rrr = Number(current.requiredRunRate ?? m.requiredRunRate);
-  const lines: string[] = [];
+  const hi = lang === 'hi';
 
   // First innings / no chase equation — summarise position, do not claim chase is done.
   if (!isChaseContext(m) || !Number.isFinite(need)) {
-    lines.push(describeMatch(m, lang, 'summary'));
     const wk = Number(wickets);
     const rrUse = Number.isFinite(rr) && rr > 0 ? rr : null;
+    let position: string;
     if (Number.isFinite(wk) && wk <= 2 && rrUse != null && rrUse >= 7) {
-      lines.push(
-        lang === 'hi'
-          ? 'अभी पारी मजबूत लग रही है (विकेट बचे + अच्छी रन रेट) — लेकिन बाद में बदल सकती है।'
-          : 'They look well placed for now (wickets in hand + healthy rate) — that can still change later.',
-      );
+      position = hi
+        ? 'Pari filhaal strong lag rahi hai (wickets in hand + healthy RR) — baad me change ho sakti hai.'
+        : 'They look well placed for now (wickets in hand + healthy rate) — that can still change later.';
     } else if (Number.isFinite(wk) && wk >= 5) {
-      lines.push(
-        lang === 'hi'
-          ? 'विकेट दबाव में हैं — स्थिति टाइट लग रही है।'
-          : 'Wickets are under pressure — the position looks tight.',
-      );
+      position = hi
+        ? 'Wickets pressure me hain — situation tight lag rahi hai.'
+        : 'Wickets are under pressure — the position looks tight.';
     } else {
-      lines.push(
-        lang === 'hi'
-          ? 'लाइव जीत% फीड में नहीं हो तो स्कोर, विकेट और रन रेट से अंदाज़ा लगाएँ।'
-          : 'If live win% is missing, judge from score, wickets and run rate.',
-      );
+      position = hi
+        ? 'Live win% na ho to score, wickets aur run rate se andaaza lagayein.'
+        : 'If live win% is missing, judge from score, wickets and run rate.';
     }
-    return lines;
+    const crease = batsmen
+      .slice(0, 2)
+      .map((b) => (b?.name ? `${str(b.name)} ${str(b.runs)}(${str(b.balls)})` : ''))
+      .filter(Boolean)
+      .join(hi ? ' aur ' : ' and ');
+    return [
+      bulletAnswer([
+        { label: 'Current Status', text: position },
+        {
+          label: 'Score & Crease',
+          text:
+            `${team} ${str(score)}/${str(wickets ?? '-')} (${str(overs)} ov)` +
+            (crease ? (hi ? `, crease par ${crease}` : `, at the crease ${crease}`) : '') +
+            `.`,
+        },
+        ...(bowler?.name
+          ? [
+              {
+                label: 'Bowling Pressure',
+                text: hi
+                  ? `${str(bowler.name)} pressure banaye rakh sakte hain.`
+                  : `${str(bowler.name)} can keep the pressure on.`,
+              },
+            ]
+          : []),
+      ]),
+    ];
   }
 
   if (need <= 0) {
-    lines.push(lang === 'hi' ? 'Chase already complete lagti hai / target touch ho chuka.' : 'Chase looks complete / target already reached.');
-    return lines;
+    return [
+      bulletAnswer([
+        {
+          label: 'Current Status',
+          text: hi ? 'Chase already complete lagti hai / target touch ho chuka.' : 'Chase looks complete / target already reached.',
+        },
+      ]),
+    ];
   }
   if (!Number.isFinite(ballsLeft) || ballsLeft <= 0) {
-    lines.push(
-      lang === 'hi'
-        ? `Target ${str(target)} — balls khatam, ${str(need)} runs baki the. Chase mushkil/complete nahi hui.`
-        : `Target ${str(target)} — no balls left with ${str(need)} still needed.`,
-    );
-    return lines;
+    return [
+      bulletAnswer([
+        {
+          label: 'Current Status',
+          text: hi
+            ? `Target ${str(target)} — balls khatam, ${str(need)} runs baki the.`
+            : `Target ${str(target)} — no balls left with ${str(need)} still needed.`,
+        },
+      ]),
+    ];
   }
 
   const reqPerBall = Math.round((need / ballsLeft) * 100) / 100;
   const rrrUse = Number.isFinite(rrr) && rrr > 0 ? rrr : Math.round((need / (ballsLeft / 6)) * 100) / 100;
   const rrUse = Number.isFinite(rr) && rr > 0 ? rr : null;
 
-  // Soft verdict from required vs current rate (never a guarantee).
-  let verdictHi: string;
-  let verdictEn: string;
+  let verdict: string;
   if (rrUse != null && rrrUse <= rrUse * 1.08) {
-    verdictHi = 'Haan, is pace se chase ho sakti hai — lekin last overs me pressure rahega.';
-    verdictEn = 'Yes, they are on track at this pace — but death overs will still be tense.';
+    verdict = hi
+      ? 'Haan, is pace se chase ho sakti hai — lekin last overs me pressure rahega.'
+      : 'Yes, they are on track at this pace — but death overs will still be tense.';
   } else if (rrrUse <= 12) {
-    verdictHi = 'Haan, target chase ho sakta hai, lekin yeh ek mushkil challenge hai!';
-    verdictEn = 'Yes, the target can be chased, but it is a tough challenge!';
+    verdict = hi
+      ? 'Haan, target chase ho sakta hai, lekin yeh ek mushkil challenge hai.'
+      : 'Yes, the target can be chased, but it is a tough challenge.';
   } else if (rrrUse <= 15) {
-    verdictHi = 'Chase possible hai, lekin bahut tight — har ball matter karegi.';
-    verdictEn = 'Chase is possible but very tight — every ball matters.';
+    verdict = hi
+      ? 'Chase possible hai, lekin bahut tight — har ball matter karegi.'
+      : 'Chase is possible but very tight — every ball matters.';
   } else {
-    verdictHi = 'Bahut tough lag raha hai — RRR high hai, miracle finish chahiye.';
-    verdictEn = 'Looks very tough — required rate is high; need something special.';
+    verdict = hi
+      ? 'Bahut tough lag raha hai — RRR high hai, miracle finish chahiye.'
+      : 'Looks very tough — required rate is high; need something special.';
   }
 
-  lines.push(lang === 'hi' ? verdictHi : verdictEn);
-  lines.push(
-    lang === 'hi'
-      ? `${team || 'Batting side'} ko jeetne ke liye ${str(need)} runs ${str(ballsLeft)} balls me chahiye (RRR ~${str(rrrUse)}, ~${str(reqPerBall)} per ball). Score abhi ${str(score)}/${str(wickets ?? '-')} (${str(overs)} ov)` +
-        (rrUse != null ? `, RR ${str(rrUse)}` : '') +
-        `. Target ${str(target)}.`
-      : `${team || 'Batting side'} need ${str(need)} runs from ${str(ballsLeft)} balls (RRR ~${str(rrrUse)}, ~${str(reqPerBall)} per ball). Now ${str(score)}/${str(wickets ?? '-')} (${str(overs)} ov)` +
-        (rrUse != null ? `, RR ${str(rrUse)}` : '') +
-        `. Target ${str(target)}.`,
-  );
+  const crease = batsmen
+    .slice(0, 2)
+    .map((b) => (b?.name ? `${str(b.name)} ${str(b.runs)}(${str(b.balls)})` : ''))
+    .filter(Boolean)
+    .join(hi ? ' aur ' : ' and ');
 
-  const striker = batsmen[0];
-  if (striker?.name) {
-    lines.push(
-      lang === 'hi'
-        ? `Crease par ${str(striker.name)} ${str(striker.runs)} (${str(striker.balls)} balls)` +
-          (batsmen[1]?.name ? ` aur ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-          ` hain.`
-        : `${str(striker.name)} is on ${str(striker.runs)} off ${str(striker.balls)}` +
-          (batsmen[1]?.name ? ` with ${str(batsmen[1].name)} on ${str(batsmen[1].runs)} off ${str(batsmen[1].balls)}` : '') +
+  return [
+    bulletAnswer([
+      { label: 'Current Status', text: verdict },
+      {
+        label: 'Score & Crease',
+        text:
+          `Score ${str(score)}/${str(wickets ?? '-')} (${str(overs)} ov), target ${str(target)}` +
+          (crease ? (hi ? `, crease par ${crease}` : `, crease ${crease}`) : '') +
           `.`,
-    );
-  }
-  if (bowler?.name) {
-    lines.push(
-      lang === 'hi'
-        ? `${str(bowler.name)} pressure banaye rakha hai — death overs me yeh contest decide karega. Ye betting advice nahi, sirf live situation.`
-        : `${str(bowler.name)} is keeping the pressure on — the death will decide it. Not betting advice, just the live situation.`,
-    );
-  }
-  return lines;
+      },
+      {
+        label: 'Required Rate',
+        text: hi
+          ? `${team || 'Batting side'} ko ${str(need)} runs ${str(ballsLeft)} balls me chahiye (RRR ~${str(rrrUse)}, ~${str(reqPerBall)} per ball` +
+            (rrUse != null ? `, RR ${str(rrUse)}` : '') +
+            `).`
+          : `${team || 'Batting side'} need ${str(need)} from ${str(ballsLeft)} balls (RRR ~${str(rrrUse)}, ~${str(reqPerBall)} per ball` +
+            (rrUse != null ? `, RR ${str(rrUse)}` : '') +
+            `).`,
+      },
+      {
+        label: 'Bowling Pressure',
+        text: bowler?.name
+          ? hi
+            ? `${str(bowler.name)} pressure banaye rakha hai — death overs me contest decide hoga. Ye betting advice nahi.`
+            : `${str(bowler.name)} is keeping the pressure on — the death will decide it. Not betting advice.`
+          : hi
+            ? 'Bowlers pressure bana sakte hain — guarantee nahi.'
+            : 'Bowlers can still create pressure — no guarantee.',
+      },
+    ]),
+  ];
 }
 
 /** Chase: official target + balls left + optional overs-to-finish at current RR. */
@@ -1084,6 +1123,15 @@ function describeChaseTargetAnswer(m: Record<string, unknown>, lang: Lang, quest
   return lines;
 }
 
+/** Bullet rows for live Ask replies (point-by-point, not one flattened paragraph). */
+function bulletAnswer(points: Array<{ label: string; text: string }>): string {
+  return points
+    .map((p) => ({ label: p.label.trim(), text: p.text.replace(/\s+/g, ' ').trim() }))
+    .filter((p) => p.label && p.text)
+    .map((p) => `• ${p.label}: ${p.text}`)
+    .join('\n');
+}
+
 /** Soft AllCric-style outlook — never invents an exact over for the next wicket. */
 function describeNextWicketOutlook(m: Record<string, unknown>, lang: Lang): string[] {
   const current = m.current as Record<string, unknown> | null;
@@ -1093,146 +1141,185 @@ function describeNextWicketOutlook(m: Record<string, unknown>, lang: Lang): stri
   const scoreLine = `${str(current?.score)}/${str(current?.wickets)} (${str(current?.overs)})`;
   const names = batsmen
     .slice(0, 2)
-    .map((b) => str(b.name))
+    .map((b) => {
+      const nm = str(b.name);
+      return nm ? `${nm} ${str(b.runs)}(${str(b.balls)})` : '';
+    })
     .filter(Boolean);
   const crease = names.length ? names.join(lang === 'hi' ? ' aur ' : ' and ') : null;
-  const lines: string[] = [];
-  if (lang === 'hi') {
-    lines.push(
-      crease
-        ? `Abhi ${team} ki batting theek chal rahi hai — crease par ${crease} hain, score ${scoreLine}.`
-        : `Abhi score ${team} ${scoreLine}. Agli wicket ka exact time predict nahi kar sakte.`,
-    );
-    if (bowler?.name) {
-      lines.push(
-        `Halanki bowler ${str(bowler.name)} pressure bana sakta hai — aggressive shot pe wicket ka chance badh jata hai, lekin ye guarantee nahi.`,
-      );
-    } else {
-      lines.push('Exact over predict nahi kar sakte; sirf live situation dekh ke soft outlook hai.');
-    }
-  } else {
-    lines.push(
-      crease
-        ? `${team} are batting well with ${crease} at the crease (${scoreLine}).`
-        : `Score: ${team} ${scoreLine}. Exact timing of the next wicket cannot be predicted.`,
-    );
-    if (bowler?.name) {
-      lines.push(
-        `${str(bowler.name)} could create pressure — a wicket is more likely on an aggressive shot, but that is not a guarantee.`,
-      );
-    } else {
-      lines.push('Cannot name an exact over; this is a soft outlook from the live situation only.');
-    }
-  }
-  return lines;
+  const hi = lang === 'hi';
+  const status = crease
+    ? hi
+      ? `${team || 'Batting side'} ki batting filhaal achhi aur steady chal rahi hai.`
+      : `${team || 'Batting side'} are batting steadily right now.`
+    : hi
+      ? `${team || 'Team'} ka live situation soft hai — exact next wicket time predict nahi kar sakte.`
+      : `${team || 'Team'} situation is soft — exact next-wicket timing cannot be predicted.`;
+  const scoreCrease = crease
+    ? hi
+      ? `${str(current?.overs)} overs ke baad score ${scoreLine} hai, aur crease par ${crease} maujood hain.`
+      : `After ${str(current?.overs)} overs the score is ${scoreLine}, with ${crease} at the crease.`
+    : hi
+      ? `Abhi score ${team} ${scoreLine}.`
+      : `Current score ${team} ${scoreLine}.`;
+  const bowling = bowler?.name
+    ? hi
+      ? `${str(bowler.name)} abhi pressure bana sakte hain aur match mein wapsi laa sakte hain.`
+      : `${str(bowler.name)} can still create pressure and pull the match back.`
+    : hi
+      ? 'Bowlers abhi bhi pressure banakar match mein wapsi kar sakte hain.'
+      : 'Bowlers can still create pressure and fight back.';
+  const chance = hi
+    ? 'Aggressive shots khelne par wicket girne ka risk badh jata hai, halanki cricket mein iski koi guarantee nahi hoti.'
+    : 'An aggressive shot raises the wicket risk, though there is never a guarantee in cricket.';
+  return [
+    bulletAnswer([
+      { label: 'Current Status', text: status },
+      { label: 'Score & Crease', text: scoreCrease },
+      { label: 'Bowling Pressure', text: bowling },
+      { label: 'Wicket Chance', text: chance },
+    ]),
+  ];
 }
 
 function describeMatch(m: Record<string, unknown>, lang: Lang, focus: 'summary' | 'rate' | 'batters' = 'summary'): string {
   const teams = (m.teams as unknown[] | undefined)?.map(str).filter(Boolean) ?? [];
-  const vs = teams.join(lang === 'hi' ? ' बनाम ' : ' vs ');
+  const vs = teams.join(lang === 'hi' ? ' vs ' : ' vs ');
   const innings = (m.innings as Array<Record<string, unknown>> | undefined) ?? [];
   const scores = innings.map((i) => `${str(i.team)} ${str(i.score)} (${str(i.overs)})`).join(', ');
   const current = m.current as Record<string, unknown> | null;
   const batsmen = (m.batsmen as Array<Record<string, unknown>> | undefined) ?? [];
-  const parts: string[] = [];
   const chaseActive = m.chaseActive === true || (current?.runsRequired != null && current?.requiredRunRate != null);
+  const hi = lang === 'hi';
+  const creaseBits = batsmen.slice(0, 2).map((b) => {
+    if (!b?.name) return '';
+    return hi
+      ? `${str(b.name)} ${str(b.runs)} (${str(b.balls)} balls, ${str(b.fours)} fours, ${str(b.sixes)} sixes)`
+      : `${str(b.name)} ${str(b.runs)} (${str(b.balls)} balls, ${str(b.fours)} fours, ${str(b.sixes)} sixes)`;
+  }).filter(Boolean);
+
   if (focus === 'rate') {
     if (chaseActive && current?.runsRequired != null && current?.requiredRunRate != null) {
       const rr = current.runRate != null ? str(current.runRate) : null;
-      parts.push(
-        lang === 'hi'
-          ? `${str(current.battingTeam)} को ${str(current.ballsRemaining)} गेंदों में ${str(current.runsRequired)} रन चाहिए — आवश्यक रन रेट ${str(current.requiredRunRate)} प्रति ओवर` +
-            (rr ? ` (अभी RR ${rr})` : '') +
-            `. स्कोर ${str(current.score)}/${str(current.wickets)} (${str(current.overs)} ov).`
-          : `${str(current.battingTeam)} need ${str(current.runsRequired)} runs from ${str(current.ballsRemaining)} balls — required rate ${str(current.requiredRunRate)} per over` +
-            (rr ? ` (current RR ${rr})` : '') +
-            `. Score ${str(current.score)}/${str(current.wickets)} (${str(current.overs)} ov).`,
-      );
-      if (batsmen[0]?.name) {
-        parts.push(
-          lang === 'hi'
-            ? `अभी क्रिज़ पर ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
-              (batsmen[1]?.name ? ` और ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-              ` हैं.`
-            : `${str(batsmen[0].name)} is on ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
-              (batsmen[1]?.name ? ` with ${str(batsmen[1].name)} on ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-              `.`,
-        );
-      }
-      return parts.join(' ');
+      return bulletAnswer([
+        {
+          label: 'Chase Status',
+          text: hi
+            ? `${str(current.battingTeam)} ko ${str(current.ballsRemaining)} balls me ${str(current.runsRequired)} runs chahiye.`
+            : `${str(current.battingTeam)} need ${str(current.runsRequired)} runs from ${str(current.ballsRemaining)} balls.`,
+        },
+        {
+          label: 'Required Rate',
+          text: hi
+            ? `RRR ${str(current.requiredRunRate)} per over` + (rr ? `, abhi RR ${rr}` : '') + `.`
+            : `Required rate ${str(current.requiredRunRate)} per over` + (rr ? `, current RR ${rr}` : '') + `.`,
+        },
+        {
+          label: 'Score & Crease',
+          text:
+            `${str(current.score)}/${str(current.wickets)} (${str(current.overs)} ov)` +
+            (creaseBits.length ? (hi ? `, crease par ${creaseBits.join(' aur ')}` : `, at the crease ${creaseBits.join(' and ')}`) : '') +
+            `.`,
+        },
+      ]);
     }
     const rr = current?.runRate != null ? str(current.runRate) : null;
-    parts.push(
-      lang === 'hi'
-        ? `अभी पहली पारी है — chase target / RRR नहीं है। स्कोर ${str(current?.battingTeam)} ${str(current?.score)}/${str(current?.wickets)} (${str(current?.overs)} ov)` +
-          (rr ? `, RR ${rr}` : '') +
-          `.`
-        : `Still first innings — no chase target/RRR yet. ${str(current?.battingTeam)} ${str(current?.score)}/${str(current?.wickets)} (${str(current?.overs)} ov)` +
+    return bulletAnswer([
+      {
+        label: 'Current Status',
+        text: hi
+          ? 'Abhi pehli innings chal rahi hai — chase target / RRR abhi nahi hai.'
+          : 'Still first innings — no chase target or RRR yet.',
+      },
+      {
+        label: 'Score & Rate',
+        text:
+          `${str(current?.battingTeam)} ${str(current?.score)}/${str(current?.wickets)} (${str(current?.overs)} ov)` +
           (rr ? `, RR ${rr}` : '') +
           `.`,
-    );
-    return parts.join(' ');
+      },
+    ]);
   }
+
   if (focus === 'batters') {
-    if (batsmen.length === 0) {
-      parts.push(
-        lang === 'hi'
-          ? 'अभी क्रिज़ पर बल्लेबाजों का विवरण उपलब्ध नहीं है' + (scores ? ` — स्कोर ${scores}` : '') + '.'
-          : 'No current batters are listed right now' + (scores ? ` — score ${scores}` : '') + '.',
-      );
-      return parts.join(' ');
+    if (creaseBits.length === 0) {
+      return bulletAnswer([
+        {
+          label: 'Current Status',
+          text: hi
+            ? 'Abhi crease par batters ka detail available nahi hai.'
+            : 'Current batter details are not available right now.',
+        },
+        ...(scores
+          ? [{ label: 'Score', text: hi ? `Match score ${scores}.` : `Match score ${scores}.` }]
+          : []),
+      ]);
     }
-    const batterBits = batsmen.slice(0, 2).map((b) =>
-      lang === 'hi'
-        ? `${str(b.name)} ${str(b.runs)} (${str(b.balls)} गेंद, ${str(b.fours)} चौके, ${str(b.sixes)} छक्के)`
-        : `${str(b.name)} ${str(b.runs)} (${str(b.balls)} balls, ${str(b.fours)} fours, ${str(b.sixes)} sixes)`,
-    );
-    parts.push(
-      lang === 'hi'
-        ? `अभी क्रिज़ पर ${batterBits.join(' और ')} खेल रहे हैं` + (scores ? `, मैच स्कोर ${scores}` : '') + '.'
-        : `At the crease right now: ${batterBits.join(' and ')}` + (scores ? `, match score ${scores}` : '') + '.',
-    );
-    return parts.join(' ');
+    return bulletAnswer([
+      {
+        label: 'Current Status',
+        text: hi
+          ? 'Crease par batters steady / active phase me hain.'
+          : 'The batters at the crease are in an active phase.',
+      },
+      {
+        label: 'Score & Crease',
+        text:
+          (scores ? `${scores}. ` : '') +
+          (hi ? `Crease par ${creaseBits.join(' aur ')}.` : `At the crease: ${creaseBits.join(' and ')}.`),
+      },
+      ...(batsmen[0]
+        ? [
+            {
+              label: 'Strike Focus',
+              text: hi
+                ? `${str(batsmen[0].name)} abhi ${str(batsmen[0].runs)}(${str(batsmen[0].balls)}) pe hain — timing aur shot selection matter karegi.`
+                : `${str(batsmen[0].name)} is on ${str(batsmen[0].runs)}(${str(batsmen[0].balls)}) — timing and shot selection matter from here.`,
+            },
+          ]
+        : []),
+    ]);
   }
-  // Natural one-paragraph summary (same voice as next-wicket outlook).
-  if (lang === 'hi') {
-    let para = `${vs}${m.statusDetail ? ` — ${str(m.statusDetail)}` : ''}`;
-    if (scores) para += `. स्कोर ${scores}`;
-    if (current?.runRate != null && !chaseActive) para += `, RR ${str(current.runRate)}`;
-    if (chaseActive && current?.runsRequired != null && current.ballsRemaining) {
-      para += `. ${str(current.battingTeam)} को ${str(current.ballsRemaining)} गेंदों में ${str(current.runsRequired)} रन चाहिए (RRR ${str(current.requiredRunRate)}`;
-      if (current.runRate != null) para += `, अभी RR ${str(current.runRate)}`;
-      para += ')';
-    } else if (m.note) {
-      para += `. ${str(m.note)}`;
-    }
-    if (batsmen[0]?.name) {
-      para += `. क्रिज़ पर ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})`;
-      if (batsmen[1]?.name) para += ` और ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})`;
-    }
-    if (m.stale) para += '. डेटा में देरी हो सकती है';
-    para += '.';
-    return para.replace(/\.\./g, '.').replace(/\s+/g, ' ').trim();
+
+  const points: Array<{ label: string; text: string }> = [
+    {
+      label: 'Match',
+      text: `${vs}${m.statusDetail ? ` — ${str(m.statusDetail)}` : ''}.`,
+    },
+  ];
+  if (scores) {
+    points.push({
+      label: 'Score',
+      text: scores + (current?.runRate != null && !chaseActive ? `, RR ${str(current.runRate)}` : '') + '.',
+    });
   }
-  {
-    let para = `${vs}${m.statusDetail ? ` — ${str(m.statusDetail)}` : ''}`;
-    if (scores) para += `. Score ${scores}`;
-    if (current?.runRate != null && !chaseActive) para += `, RR ${str(current.runRate)}`;
-    if (chaseActive && current?.runsRequired != null && current.ballsRemaining) {
-      para += `. ${str(current.battingTeam)} need ${str(current.runsRequired)} from ${str(current.ballsRemaining)} balls (RRR ${str(current.requiredRunRate)}`;
-      if (current.runRate != null) para += `, current RR ${str(current.runRate)}`;
-      para += ')';
-    } else if (m.note) {
-      para += `. ${str(m.note)}`;
-    }
-    if (batsmen[0]?.name) {
-      para += `. At the crease: ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})`;
-      if (batsmen[1]?.name) para += ` and ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})`;
-    }
-    if (m.stale) para += '. Data may be delayed';
-    para += '.';
-    return para.replace(/\.\./g, '.').replace(/\s+/g, ' ').trim();
+  if (chaseActive && current?.runsRequired != null && current.ballsRemaining) {
+    points.push({
+      label: 'Chase',
+      text: hi
+        ? `${str(current.battingTeam)} ko ${str(current.ballsRemaining)} balls me ${str(current.runsRequired)} chahiye (RRR ${str(current.requiredRunRate)}` +
+          (current.runRate != null ? `, RR ${str(current.runRate)}` : '') +
+          `).`
+        : `${str(current.battingTeam)} need ${str(current.runsRequired)} from ${str(current.ballsRemaining)} balls (RRR ${str(current.requiredRunRate)}` +
+          (current.runRate != null ? `, RR ${str(current.runRate)}` : '') +
+          `).`,
+    });
+  } else if (m.note) {
+    points.push({ label: 'Note', text: `${str(m.note)}.` });
   }
+  if (creaseBits.length) {
+    points.push({
+      label: 'Score & Crease',
+      text: hi ? `Crease par ${creaseBits.join(' aur ')}.` : `At the crease: ${creaseBits.join(' and ')}.`,
+    });
+  }
+  if (m.stale) {
+    points.push({
+      label: 'Data',
+      text: hi ? 'Data me delay ho sakta hai.' : 'Data may be delayed.',
+    });
+  }
+  return bulletAnswer(points);
 }
 
 const HISTORY_TOOLS = new Set([
@@ -1616,21 +1703,29 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
   return lines;
 }
 
-/** Force a single plain-text paragraph for the chat bubble (no lists / label rows). */
+/**
+ * Normalize Ask text for the chat bubble.
+ * Keeps point-by-point `• Label: …` rows (one bullet per line); flattens other raggy newlines.
+ */
 export function formatPlainParagraph(text: string): string {
-  return text
+  const cleaned = text
     .replace(/\r\n/g, '\n')
+    .replace(/\n?\(Demo answer built from app data without an AI model\.\)\s*$/i, '')
+    .replace(/\n?\(डेमो उत्तर: बिना AI मॉडल के ऐप डेटा से बनाया गया।\)\s*$/i, '')
+    .trim();
+  const lines = cleaned
     .split('\n')
-    .map((line) => line.replace(/^\s*[-•*]\s+/, '').trim())
-    .filter(Boolean)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const bulletLines = lines.filter((line) => /^[•\-\*]\s+/.test(line));
+  if (bulletLines.length >= 2) {
+    return bulletLines
+      .map((line) => line.replace(/^[-\*]\s+/, '• ').replace(/^•\s+/, '• '))
+      .join('\n');
+  }
+  // Non-bullet answers: one tidy paragraph.
+  return lines
     .join(' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\b\d+\.\s+(?=[A-Za-z\u0900-\u097F])/g, '') // "1. Player" list ranks
-    .replace(
-      /\b(Score|At the crease|Recent balls|Favourite|Live win%\s*\(estimate\)|Estimated win chance|Current [^:]{1,40} batters?)\s*:\s*/gi,
-      '',
-    )
-    .replace(/(^|[.!?]\s*)(स्कोर|क्रिज़(?:\s*पर)?|हाल की गेंदें|फेवरेट|अनुमानित जीत संभावना|मौजूदा बल्लेबाज)\s*:\s*/g, '$1')
     .replace(/\s+([,.!?])/g, '$1')
     .replace(/\.\s*\./g, '.')
     .replace(/\s{2,}/g, ' ')
@@ -1641,13 +1736,7 @@ export function formatPlainParagraph(text: string): string {
 export function composeAskAnswer(messages: LlmMessage[], language: 'en' | 'hi' = 'en'): string {
   const parsed = parse(messages);
   parsed.lang = language;
-  const content = compose(parsed);
-  // Strip the demo note when used as a real-provider safety net.
-  return formatPlainParagraph(
-    content
-      .replace(/\n?\(Demo answer built from app data without an AI model\.\)\s*$/i, '')
-      .replace(/\n?\(डेमो उत्तर: बिना AI मॉडल के ऐप डेटा से बनाया गया।\)\s*$/i, ''),
-  );
+  return formatPlainParagraph(compose(parsed));
 }
 
 function compose(p: Parsed): string {
@@ -2011,7 +2100,9 @@ function compose(p: Parsed): string {
       lines.push(lang === 'hi' ? 'मुझे इसका उत्तर देने के लिए डेटा नहीं मिला।' : 'I could not find data to answer that.');
     }
   }
-  return formatPlainParagraph(lines.join(' '));
+  // Prefer newline join so `• Label:` blocks stay point-by-point for the app.
+  const hasBullets = lines.some((line) => line.includes('\n') || /^[•\-\*]\s+/.test(line.trim()));
+  return formatPlainParagraph(hasBullets ? lines.join('\n') : lines.join(' '));
 }
 
 /** Deterministic provider for development and a ₹0 budget: picks tools by keywords, answers from templates. */

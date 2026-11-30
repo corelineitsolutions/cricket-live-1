@@ -493,13 +493,24 @@ describe('planAskTools', () => {
 });
 
 describe('formatPlainParagraph', () => {
-  it('collapses lists and label rows into one plain paragraph', () => {
-    const raw = 'क्रीज़ पर:\n- Shaik Rasheed: 29 (18 गेंद).\nस्कोर: Mumbai 188/8 (20).';
+  it('keeps point-by-point bullet answers on separate lines', () => {
+    const raw = [
+      '• Current Status: Andhra ki batting filhaal achhi aur steady chal rahi hai.',
+      '• Score & Crease: 7 overs ke baad score 68/1 hai.',
+      '• Bowling Pressure: Bowlers abhi bhi pressure bana sakte hain.',
+      '• Wicket Chance: Aggressive shots pe risk badh jata hai.',
+    ].join('\n');
     const out = formatPlainParagraph(raw);
-    expect(out).not.toMatch(/^-|:\n/m);
+    expect(out.split('\n')).toHaveLength(4);
+    expect(out).toMatch(/^• Current Status:/m);
+    expect(out).toMatch(/^• Score & Crease:/m);
+    expect(out).toMatch(/^• Wicket Chance:/m);
+  });
+
+  it('flattens non-bullet text into one paragraph', () => {
+    const out = formatPlainParagraph('Line one.\nLine two.');
     expect(out).not.toContain('\n');
-    expect(out).toMatch(/Shaik Rasheed/);
-    expect(out).toMatch(/Mumbai 188\/8/);
+    expect(out).toMatch(/Line one\.\s*Line two\./);
   });
 });
 
