@@ -4,6 +4,7 @@ import { LlmChatRequest, LlmProvider, LlmProviderError } from './llm/llm.types';
 import {
   directClarifyAnswer,
   directKnowledgeAnswer,
+  formatPlainParagraph,
   guessPlayerName,
   isLiveMatchQuestion,
   MOCK_NOTE,
@@ -488,6 +489,17 @@ describe('planAskTools', () => {
     expect(planAskTools('How many matches are there in a World Cup?', null, tools, { strict: true })).toEqual([]);
     expect(planAskTools('How many wicketkeepers should I pick in fantasy cricket?', null, tools, { strict: true })).toEqual([]);
     expect(planAskTools('Tell me how many teams play in the IPL?', '15142', tools, { strict: true })).toEqual([]);
+  });
+});
+
+describe('formatPlainParagraph', () => {
+  it('collapses lists and label rows into one plain paragraph', () => {
+    const raw = 'क्रीज़ पर:\n- Shaik Rasheed: 29 (18 गेंद).\nस्कोर: Mumbai 188/8 (20).';
+    const out = formatPlainParagraph(raw);
+    expect(out).not.toMatch(/^-|:\n/m);
+    expect(out).not.toContain('\n');
+    expect(out).toMatch(/Shaik Rasheed/);
+    expect(out).toMatch(/Mumbai 188\/8/);
   });
 });
 

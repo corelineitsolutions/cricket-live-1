@@ -996,9 +996,9 @@ function describeChasePossibleOutlook(m: Record<string, unknown>, lang: Lang): s
       lang === 'hi'
         ? `Crease par ${str(striker.name)} ${str(striker.runs)} (${str(striker.balls)} balls)` +
           (batsmen[1]?.name ? ` aur ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-          `.`
-        : `At the crease: ${str(striker.name)} ${str(striker.runs)} (${str(striker.balls)} balls)` +
-          (batsmen[1]?.name ? ` and ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
+          ` hain.`
+        : `${str(striker.name)} is on ${str(striker.runs)} off ${str(striker.balls)}` +
+          (batsmen[1]?.name ? ` with ${str(batsmen[1].name)} on ${str(batsmen[1].runs)} off ${str(batsmen[1].balls)}` : '') +
           `.`,
     );
   }
@@ -1151,11 +1151,11 @@ function describeMatch(m: Record<string, unknown>, lang: Lang, focus: 'summary' 
       if (batsmen[0]?.name) {
         parts.push(
           lang === 'hi'
-            ? `क्रिज़: ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
-              (batsmen[1]?.name ? `, ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-              `.`
-            : `At the crease: ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
-              (batsmen[1]?.name ? `, ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
+            ? `अभी क्रिज़ पर ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
+              (batsmen[1]?.name ? ` और ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
+              ` हैं.`
+            : `${str(batsmen[0].name)} is on ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
+              (batsmen[1]?.name ? ` with ${str(batsmen[1].name)} on ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
               `.`,
         );
       }
@@ -1616,16 +1616,38 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
   return lines;
 }
 
+/** Force a single plain-text paragraph for the chat bubble (no lists / label rows). */
+export function formatPlainParagraph(text: string): string {
+  return text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/^\s*[-•*]\s+/, '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\b\d+\.\s+(?=[A-Za-z\u0900-\u097F])/g, '') // "1. Player" list ranks
+    .replace(
+      /\b(Score|At the crease|Recent balls|Favourite|Live win%\s*\(estimate\)|Estimated win chance|Current [^:]{1,40} batters?)\s*:\s*/gi,
+      '',
+    )
+    .replace(/(^|[.!?]\s*)(स्कोर|क्रिज़(?:\s*पर)?|हाल की गेंदें|फेवरेट|अनुमानित जीत संभावना|मौजूदा बल्लेबाज)\s*:\s*/g, '$1')
+    .replace(/\s+([,.!?])/g, '$1')
+    .replace(/\.\s*\./g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /** Build a plain answer from tool results (mock templates). Used when a real LLM returns empty. */
 export function composeAskAnswer(messages: LlmMessage[], language: 'en' | 'hi' = 'en'): string {
   const parsed = parse(messages);
   parsed.lang = language;
   const content = compose(parsed);
   // Strip the demo note when used as a real-provider safety net.
-  return content
-    .replace(/\n?\(Demo answer built from app data without an AI model\.\)\s*$/i, '')
-    .replace(/\n?\(डेमो उत्तर: बिना AI मॉडल के ऐप डेटा से बनाया गया।\)\s*$/i, '')
-    .trim();
+  return formatPlainParagraph(
+    content
+      .replace(/\n?\(Demo answer built from app data without an AI model\.\)\s*$/i, '')
+      .replace(/\n?\(डेमो उत्तर: बिना AI मॉडल के ऐप डेटा से बनाया गया।\)\s*$/i, ''),
+  );
 }
 
 function compose(p: Parsed): string {
@@ -1654,16 +1676,18 @@ function compose(p: Parsed): string {
       if (CHASE_POSSIBLE_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question) || hasMatchTool) {
         if (data.available && usableTeams.length > 0) {
           const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);
-          lines.push(lang === 'hi' ? `Live win% (estimate): ${parts.join(', ')}.` : `Live win% (estimate): ${parts.join(', ')}.`);
+          lines.push(
+            lang === 'hi'
+              ? `लाइव जीत संभावना लगभग ${parts.join(', ')} है.`
+              : `Live win chance is about ${parts.join(', ')}.`,
+          );
         } else if (!hasMatchTool) {
-          // No companion match summary — keep a short note (still prefer match pairing in the planner).
           lines.push(
             lang === 'hi'
               ? 'लाइव जीत% फीड में नहीं मिला — स्कोर और RRR से स्थिति देखें।'
               : 'Live win% is not in the feed right now — judge from the score and required rate.',
           );
         }
-        // When get_match is also present, skip the thin refusal; match narrative covers it.
       } else if (!data.available || (usableTeams.length === 0 && !fav)) {
         const hypo = /अगर|if\b|gir\s*ja|wickets?\s+fall|lose\s+two\s+wickets|दो\s*विकेट/i.test(p.question);
         lines.push(
@@ -1678,10 +1702,12 @@ function compose(p: Parsed): string {
       } else if (usableTeams.length > 0) {
         const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);
         lines.push(
-          lang === 'hi' ? `अनुमानित जीत संभावना: ${parts.join(', ')}.` : `Estimated win chance: ${parts.join(', ')}.`,
+          lang === 'hi'
+            ? `अनुमानित जीत संभावना लगभग ${parts.join(', ')} है.`
+            : `Estimated win chance is about ${parts.join(', ')}.`,
         );
       } else if (fav) {
-        lines.push(lang === 'hi' ? `फेवरेट: ${fav}.` : `Favourite: ${fav}.`);
+        lines.push(lang === 'hi' ? `अभी फेवरेट ${fav} लग रहा है.` : `${fav} look favoured right now.`);
       }
     } else if (name === 'get_toss_prediction') {
       if (data.tossComplete && data.tossWinner) {
@@ -1913,32 +1939,44 @@ function compose(p: Parsed): string {
         lines.push(describeMatch(data, lang, focus));
       }
     } else if (name === 'get_scorecard') {
-      if (BATTER_WORDS.test(p.question)) {
-        // Prefer not-out batters from the latest innings for "current batter" questions.
+      // Skip scorecard dump when get_match already covered current batters (avoids label/list double answer).
+      const matchAlreadyCoveredBatters =
+        BATTER_WORDS.test(p.question) && p.toolMessages.some((t) => t.name === 'get_match' && !t.data.error);
+      if (matchAlreadyCoveredBatters) {
+        // no-op
+      } else if (BATTER_WORDS.test(p.question)) {
         const innings = (data.innings as Array<Record<string, unknown>> | undefined) ?? [];
         const last = innings[innings.length - 1];
         const batting = ((last?.batting as Array<Record<string, unknown>>) ?? []).filter((b) => !b.out);
         if (batting.length > 0) {
-          lines.push(lang === 'hi' ? `${str(last.team)} के मौजूदा बल्लेबाज:` : `Current ${str(last.team)} batters:`);
-          for (const b of batting.slice(0, 2)) {
-            lines.push(
+          const bits = batting.slice(0, 2).map((b) =>
+            lang === 'hi'
+              ? `${str(b.name)} ${str(b.runs)} (${str(b.balls)} गेंद)`
+              : `${str(b.name)} ${str(b.runs)} (${str(b.balls)} balls)`,
+          );
+          lines.push(
+            lang === 'hi'
+              ? `${str(last.team)} के मौजूदा बल्लेबाज ${bits.join(' और ')} हैं.`
+              : `${str(last.team)} currently have ${bits.join(' and ')} at the crease.`,
+          );
+        }
+      } else {
+        const tops: string[] = [];
+        for (const inn of (data.innings as Array<Record<string, unknown>> | undefined) ?? []) {
+          const batting = ((inn.batting as Array<Record<string, unknown>>) ?? [])
+            .slice()
+            .sort((a, b) => Number(b.runs) - Number(a.runs));
+          const top = batting[0];
+          if (top) {
+            tops.push(
               lang === 'hi'
-                ? `- ${str(b.name)}: ${str(b.runs)} (${str(b.balls)} गेंद).`
-                : `- ${str(b.name)}: ${str(b.runs)} (${str(b.balls)} balls).`,
+                ? `${str(inn.team)} (${str(inn.score)}) में सबसे ज्यादा रन ${str(top.name)} के ${str(top.runs)} (${str(top.balls)} गेंद)`
+                : `${str(top.name)} leads ${str(inn.team)} (${str(inn.score)}) with ${str(top.runs)} (${str(top.balls)} balls)`,
             );
           }
         }
-      } else {
-        for (const inn of (data.innings as Array<Record<string, unknown>> | undefined) ?? []) {
-          const batting = ((inn.batting as Array<Record<string, unknown>>) ?? []).slice().sort((a, b) => Number(b.runs) - Number(a.runs));
-          const top = batting[0];
-          if (top) {
-            lines.push(
-              lang === 'hi'
-                ? `${str(inn.team)} (${str(inn.score)}): सर्वाधिक रन ${str(top.name)} ${str(top.runs)} (${str(top.balls)} गेंद).`
-                : `${str(inn.team)} (${str(inn.score)}): top scorer ${str(top.name)} ${str(top.runs)} (${str(top.balls)} balls).`,
-            );
-          }
+        if (tops.length) {
+          lines.push(lang === 'hi' ? `${tops.join('; ')}.` : `${tops.join('; ')}.`);
         }
       }
     } else if (name === 'get_recent_commentary') {
@@ -1947,8 +1985,15 @@ function compose(p: Parsed): string {
       if (!NEXT_WICKET_WORDS.test(p.question)) {
         const items = (data.items as Array<Record<string, unknown>> | undefined) ?? [];
         if (items.length > 0) {
-          lines.push(lang === 'hi' ? 'हाल की गेंदें:' : 'Recent balls:');
-          for (const item of items.slice(0, 6)) lines.push(`- ${str(item.over)}: ${str(item.text)}`);
+          const bits = items
+            .slice(0, 4)
+            .map((item) => `${str(item.over)} ${str(item.text)}`.trim())
+            .filter(Boolean);
+          lines.push(
+            lang === 'hi'
+              ? `हाल की गेंदें — ${bits.join('; ')}.`
+              : `Recent balls — ${bits.join('; ')}.`,
+          );
         }
       }
     } else if (HISTORY_TOOLS.has(name)) {
@@ -1966,14 +2011,7 @@ function compose(p: Parsed): string {
       lines.push(lang === 'hi' ? 'मुझे इसका उत्तर देने के लिए डेटा नहीं मिला।' : 'I could not find data to answer that.');
     }
   }
-  // One clean paragraph for the app chat bubble (no ragged multi-line blocks).
-  return lines
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-    .join(' ')
-    .replace(/\s+([,.!?])/g, '$1')
-    .replace(/\.\s*\./g, '.')
-    .trim();
+  return formatPlainParagraph(lines.join(' '));
 }
 
 /** Deterministic provider for development and a ₹0 budget: picks tools by keywords, answers from templates. */
