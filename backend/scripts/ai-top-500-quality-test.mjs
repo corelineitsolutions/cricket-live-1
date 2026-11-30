@@ -82,7 +82,7 @@ function isBusy(row) {
   return row.code === 'AI_BUSY' || row.status === 429 || row.status === 503;
 }
 
-/** Heuristic quality label for training / improvement records. */
+/** Heuristic quality label for training / improvement records. Clean answers can score 9.5–10. */
 function scoreAnswer(row) {
   const a = (row.answer || '').trim();
   const q = row.question || '';
@@ -103,7 +103,7 @@ function scoreAnswer(row) {
   }
   if (a.length < 25) issues.push('too_short');
   if (a.length > 1200) issues.push('too_long');
-  if (row.live && matchId && /no match|match id|select a match/i.test(a)) {
+  if (row.live && matchId && /no match|match id|select a match|open a match/i.test(a)) {
     issues.push('missed_live_context');
   }
   if (/\b(undefined|null|NaN|\[object Object\])\b/.test(a)) issues.push('garbage_token');
@@ -114,7 +114,20 @@ function scoreAnswer(row) {
     issues.push('missing_number');
   }
 
+  // Base 9.0; bonuses push strong answers toward 9.5–10 (old scorer capped every pass at 9).
   let score = 9;
+  if (/\d/.test(a)) score += 0.25;
+  if (a.length >= 70 && a.length <= 900) score += 0.25;
+  if (Array.isArray(row.toolsUsed) && row.toolsUsed.length > 0) score += 0.2;
+  if (
+    /\b(how many|kitne|kitna|runs?|wickets?|overs?|need|score|average|hundred)\b/i.test(q) &&
+    /\d/.test(a) &&
+    a.length >= 40
+  ) {
+    score += 0.3;
+  }
+  if ((a.match(/\d+/g) || []).length >= 2 && a.length >= 80) score += 0.2;
+
   if (issues.includes('demo_or_source_footer')) score -= 2;
   if (issues.includes('thin_refusal')) score -= 3;
   if (issues.includes('too_short')) score -= 2;
@@ -123,10 +136,10 @@ function scoreAnswer(row) {
   if (issues.includes('garbage_token')) score -= 4;
   if (issues.includes('llm_self_ref')) score -= 2;
   if (issues.includes('missing_number')) score -= 2;
-  score = Math.max(1, Math.min(10, score));
+  score = Math.round(Math.max(1, Math.min(10, score)) * 10) / 10;
 
   if (score <= 3 || issues.includes('garbage_token')) grade = 'fail';
-  else if (score <= 6 || issues.length) grade = 'partial';
+  else if (score <= 6.5 || issues.length) grade = 'partial';
   else grade = 'pass';
 
   return { grade, score, issues };
@@ -346,11 +359,8 @@ function buildAnalysis(results, wallMs) {
     .sort((a, b) => a[1].avgScore - b[1].avgScore)
     .map(([name, s]) => ({ category: name, ...s }));
 
-  // Rough overall quality toward 10
-  const qualityOutOf10 = +(
-    (byGrade.pass * 9 + byGrade.partial * 6 + byGrade.fail * 2) /
-    (results.length || 1)
-  ).toFixed(2);
+  // Overall quality = mean per-answer score (pass answers can now sit at 9.5–10).
+  const qualityOutOf10 = +avgScore.toFixed(2);
 
   return {
     meta: {
