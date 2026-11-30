@@ -88,7 +88,7 @@ function fallbackSuggestions(match: Match): SuggestionChip[] {
       { id: 'f-h2h', question: `What is the head-to-head between ${a} and ${b}?` },
       { id: 'f-top', question: 'Who is the top scorer on the scorecard?' },
       { id: 'f-batter', question: 'How is the current batter performing?' },
-    ];
+    ].slice(0, 6);
   }
   return [
     { id: 'f-target', question: `What target might ${batName} set?` },
@@ -97,7 +97,6 @@ function fallbackSuggestions(match: Match): SuggestionChip[] {
     { id: 'f-h2h', question: `What is the head-to-head between ${a} and ${b}?` },
     { id: 'f-next-wkt', question: 'Next wicket kab hoga?' },
     { id: 'f-dew', question: 'Will dew help the side batting second?' },
-    { id: 'f-top', question: 'Who is the top scorer on the scorecard?' },
   ];
 }
 

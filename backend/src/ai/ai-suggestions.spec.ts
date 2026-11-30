@@ -57,13 +57,15 @@ describe('ai-suggestions', () => {
     expect(res.questions.some((q) => /IPL 2025|IPL 2026/i.test(q.question))).toBe(true);
   });
 
-  it('1st innings chips drop projected/20-over duplicates and add situational asks', () => {
+  it('1st innings chips drop projected/20-over duplicates and stay at 6', () => {
     const res = matchSuggestions(baseMatch({ overs: 12.3 }), 'en');
     expect(res.phase).toBe('first_innings');
     expect(res.format).toBe('ODI');
+    expect(res.questions).toHaveLength(6);
     const text = res.questions.map((q) => q.question).join(' | ');
     expect(text).not.toMatch(/projected score/i);
     expect(text).not.toMatch(/reach in 50 overs|reach in 20 overs/i);
+    expect(text).not.toMatch(/top scorer/i);
     expect(text).toMatch(/target might/i);
     expect(text).toMatch(/current batter/i);
     expect(text).toMatch(/head-to-head/i);
@@ -123,6 +125,7 @@ describe('ai-suggestions', () => {
       'en',
     );
     expect(res.phase).toBe('chase');
+    expect(res.questions).toHaveLength(6);
     const text = res.questions.map((q) => q.question).join(' | ');
     expect(text).not.toMatch(/runs per over|still need|What is the target/i);
     expect(text).toMatch(/win chance/i);

@@ -1175,51 +1175,64 @@ function describeMatch(m: Record<string, unknown>, lang: Lang, focus: 'summary' 
   }
   if (focus === 'batters') {
     if (batsmen.length === 0) {
-      parts.push(lang === 'hi' ? 'अभी क्रिज़ पर बल्लेबाजों का विवरण उपलब्ध नहीं है।' : 'No current batters are listed for this match right now.');
-    } else {
-      parts.push(lang === 'hi' ? 'क्रिज़ पर:' : 'At the crease:');
-      for (const b of batsmen.slice(0, 2)) {
-        parts.push(
-          lang === 'hi'
-            ? `${str(b.name)} ${str(b.runs)} (${str(b.balls)} गेंद, ${str(b.fours)} चौके, ${str(b.sixes)} छक्के).`
-            : `${str(b.name)} ${str(b.runs)} (${str(b.balls)} balls, ${str(b.fours)} fours, ${str(b.sixes)} sixes).`,
-        );
-      }
+      parts.push(
+        lang === 'hi'
+          ? 'अभी क्रिज़ पर बल्लेबाजों का विवरण उपलब्ध नहीं है' + (scores ? ` — स्कोर ${scores}` : '') + '.'
+          : 'No current batters are listed right now' + (scores ? ` — score ${scores}` : '') + '.',
+      );
+      return parts.join(' ');
     }
-    if (scores) parts.push(lang === 'hi' ? `स्कोर: ${scores}.` : `Score: ${scores}.`);
+    const batterBits = batsmen.slice(0, 2).map((b) =>
+      lang === 'hi'
+        ? `${str(b.name)} ${str(b.runs)} (${str(b.balls)} गेंद, ${str(b.fours)} चौके, ${str(b.sixes)} छक्के)`
+        : `${str(b.name)} ${str(b.runs)} (${str(b.balls)} balls, ${str(b.fours)} fours, ${str(b.sixes)} sixes)`,
+    );
+    parts.push(
+      lang === 'hi'
+        ? `अभी क्रिज़ पर ${batterBits.join(' और ')} खेल रहे हैं` + (scores ? `, मैच स्कोर ${scores}` : '') + '.'
+        : `At the crease right now: ${batterBits.join(' and ')}` + (scores ? `, match score ${scores}` : '') + '.',
+    );
     return parts.join(' ');
   }
-  parts.push(`${vs}${m.statusDetail ? ` - ${str(m.statusDetail)}` : ''}.`);
-  if (scores) parts.push(lang === 'hi' ? `स्कोर: ${scores}.` : `Score: ${scores}.`);
-  if (current?.runRate != null && !chaseActive) {
-    parts.push(lang === 'hi' ? `RR ${str(current.runRate)}.` : `RR ${str(current.runRate)}.`);
+  // Natural one-paragraph summary (same voice as next-wicket outlook).
+  if (lang === 'hi') {
+    let para = `${vs}${m.statusDetail ? ` — ${str(m.statusDetail)}` : ''}`;
+    if (scores) para += `. स्कोर ${scores}`;
+    if (current?.runRate != null && !chaseActive) para += `, RR ${str(current.runRate)}`;
+    if (chaseActive && current?.runsRequired != null && current.ballsRemaining) {
+      para += `. ${str(current.battingTeam)} को ${str(current.ballsRemaining)} गेंदों में ${str(current.runsRequired)} रन चाहिए (RRR ${str(current.requiredRunRate)}`;
+      if (current.runRate != null) para += `, अभी RR ${str(current.runRate)}`;
+      para += ')';
+    } else if (m.note) {
+      para += `. ${str(m.note)}`;
+    }
+    if (batsmen[0]?.name) {
+      para += `. क्रिज़ पर ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})`;
+      if (batsmen[1]?.name) para += ` और ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})`;
+    }
+    if (m.stale) para += '. डेटा में देरी हो सकती है';
+    para += '.';
+    return para.replace(/\.\./g, '.').replace(/\s+/g, ' ').trim();
   }
-  if (chaseActive && current?.runsRequired != null && current.ballsRemaining) {
-    parts.push(
-      lang === 'hi'
-        ? `${str(current.battingTeam)} को ${str(current.ballsRemaining)} गेंदों में ${str(current.runsRequired)} रन चाहिए (आवश्यक रन रेट ${str(current.requiredRunRate)}` +
-          (current.runRate != null ? `, अभी RR ${str(current.runRate)}` : '') +
-          `).`
-        : `${str(current.battingTeam)} need ${str(current.runsRequired)} runs from ${str(current.ballsRemaining)} balls (required rate ${str(current.requiredRunRate)}` +
-          (current.runRate != null ? `, current RR ${str(current.runRate)}` : '') +
-          `).`,
-    );
-  } else if (m.note) {
-    parts.push(`${str(m.note)}.`);
+  {
+    let para = `${vs}${m.statusDetail ? ` — ${str(m.statusDetail)}` : ''}`;
+    if (scores) para += `. Score ${scores}`;
+    if (current?.runRate != null && !chaseActive) para += `, RR ${str(current.runRate)}`;
+    if (chaseActive && current?.runsRequired != null && current.ballsRemaining) {
+      para += `. ${str(current.battingTeam)} need ${str(current.runsRequired)} from ${str(current.ballsRemaining)} balls (RRR ${str(current.requiredRunRate)}`;
+      if (current.runRate != null) para += `, current RR ${str(current.runRate)}`;
+      para += ')';
+    } else if (m.note) {
+      para += `. ${str(m.note)}`;
+    }
+    if (batsmen[0]?.name) {
+      para += `. At the crease: ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})`;
+      if (batsmen[1]?.name) para += ` and ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})`;
+    }
+    if (m.stale) para += '. Data may be delayed';
+    para += '.';
+    return para.replace(/\.\./g, '.').replace(/\s+/g, ' ').trim();
   }
-  if (batsmen[0]?.name) {
-    parts.push(
-      lang === 'hi'
-        ? `क्रिज़: ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
-          (batsmen[1]?.name ? `, ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-          `.`
-        : `At the crease: ${str(batsmen[0].name)} ${str(batsmen[0].runs)} (${str(batsmen[0].balls)})` +
-          (batsmen[1]?.name ? `, ${str(batsmen[1].name)} ${str(batsmen[1].runs)} (${str(batsmen[1].balls)})` : '') +
-          `.`,
-    );
-  }
-  if (m.stale) parts.push(lang === 'hi' ? 'डेटा में देरी हो सकती है।' : 'Data may be delayed.');
-  return parts.join(' ').replace(/\.\./g, '.');
 }
 
 const HISTORY_TOOLS = new Set([

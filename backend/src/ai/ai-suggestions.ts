@@ -114,8 +114,9 @@ export function generalSuggestions(language: SuggestionLanguage): SuggestionsRes
  * Live match Ask chips — situational questions (not live-screen duplicates like
  * projected score / RRR / runs needed / target).
  *
- * 1st innings: target might set → batter → win% → H2H → next wicket → dew → first-N → top scorer
- * Chase: win% → first-N → next wicket → strong position → H2H → top scorer → batter
+ * Max 6 chips on live match screens.
+ * 1st innings: target → batter → (first-N or win%) → H2H → next wicket → dew
+ * Chase: win% → first-N → next wicket → strong position → H2H → top scorer
  */
 export function matchSuggestions(match: MatchDto, language: SuggestionLanguage): SuggestionsResult {
   const format = classifyFormat(match.matchType);
@@ -136,11 +137,12 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
       q('m-venue', "Show this ground's record from the Cricsheet archive", 'इस मैदान का Cricsheet रिकॉर्ड दिखाओ', language),
     );
   } else if (chase) {
-    // Image 2: drop RRR / runs-needed / target (already on live screen).
+    // Drop RRR / runs-needed / target (already on live screen). Exactly 6 chips.
     questions.push(
       q('m-win', `What is the win chance for ${a} vs ${b}?`, `${a} बनाम ${b} की जीत संभावना क्या है?`, language),
     );
     if (firstN != null) questions.push(firstOversChip(firstN, language));
+    else questions.push(q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language));
     questions.push(
       q('m-next-wkt', 'Next wicket kab hoga?', 'अगला विकेट कब होगा?', language),
       q(
@@ -151,14 +153,20 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
       ),
       q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड?`, language),
       q('m-scorecard', 'Who is the top scorer on the scorecard?', 'स्कोरकार्ड पर टॉप स्कोरर कौन है?', language),
-      q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language),
     );
   } else if (phase === 'first_innings') {
-    // Image 1: drop projected score + bare "first 20 / score in 20" duplicates.
+    // Drop projected score / score-in-20. Exactly 6 chips (no 7th top-scorer chip).
     questions.push(
       q('m-est-target', `What target might ${bat} set?`, `${bat} कितना target दे सकता है?`, language),
       q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language),
-      q('m-win', `What is the win chance for ${a} vs ${b}?`, `${a} बनाम ${b} की जीत संभावना क्या है?`, language),
+    );
+    if (firstN != null) questions.push(firstOversChip(firstN, language));
+    else {
+      questions.push(
+        q('m-win', `What is the win chance for ${a} vs ${b}?`, `${a} बनाम ${b} की जीत संभावना क्या है?`, language),
+      );
+    }
+    questions.push(
       q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड?`, language),
       q('m-next-wkt', 'Next wicket kab hoga?', 'अगला विकेट कब होगा?', language),
       q(
@@ -167,10 +175,6 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
         'ओस दूसरी पारी में बल्लेबाजी करने वाली टीम की मदद करेगी?',
         language,
       ),
-    );
-    if (firstN != null) questions.push(firstOversChip(firstN, language));
-    questions.push(
-      q('m-scorecard', 'Who is the top scorer on the scorecard?', 'स्कोरकार्ड पर टॉप स्कोरर कौन है?', language),
     );
   } else {
     questions.push(
@@ -196,6 +200,6 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
     matchId: String(match.matchId),
     battingTeam: bat,
     teams: [a, b],
-    questions: unique.slice(0, 8),
+    questions: unique.slice(0, 6),
   };
 }
