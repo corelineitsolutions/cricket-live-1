@@ -155,7 +155,7 @@ const LIVE_MATCHES_WORDS =
   /(?:which|what|any|kitne|kaun\s*se|कौन\s*से)?\s*(?:matches?\s+)?(?:are\s+)?live(?:\s+right\s+now)?|live\s+matches?|अभी\s*(?:कौन\s*से\s*)?मैच\s*लाइव|लाइव\s*मैच/i;
 /** Upcoming fixtures — optional team (India). */
 const UPCOMING_MATCHES_WORDS =
-  /upcoming\s+(?:india\s+)?match|india(?:'?s)?\s+upcoming|next\s+(?:india\s+)?match|india\s+ki\s+next|next\s+match\s+kab|kab\s+(?:he|hai)\s*(?:next\s+)?match|भारत\s*के\s*upcoming|upcoming\s*मैच|आगामी\s*(?:भारत\s*)?मैच|india\s+schedule|भारत\s*(?:का|की)\s*(?:अगला|अगली)|अगला\s*मैच\s*कब/i;
+  /upcoming\s+(?:india(?:n)?\s+)?(?:odi\s+|t20\s+|test\s+)?match|india(?:n|'?s)?\s+upcoming|upcoming\s+(?:odi|t20|test)|next\s+(?:india(?:n)?\s+)?match|india\s+ki\s+next|next\s+match\s+kab|kab\s+(?:he|hai)\s*(?:next\s+)?match|भारत\s*के\s*upcoming|upcoming\s*मैच|आगामी\s*(?:भारत\s*)?मैच|india\s+schedule|भारत\s*(?:का|की)\s*(?:अगला|अगली)|अगला\s*मैच\s*कब/i;
 /** Yesterday / last-night finished fixture (not tournament Final winners). */
 const RECENT_MATCH_WORDS =
   /\bkal\b|yesterday|last\s+night|last\s+match|recent\s+match|jo\s+match\s+huva|match\s+huva|हुआ|हुवा|कल\s*(?:का|के)?\s*मैच|पिछल[ाे]\s*मैच|uska\s+details|match\s+details|result\s+of\s+(?:the\s+)?match|who\s+won\s+(?:the\s+)?(?:sl|pak|ind|aus|eng)|how\s+win\s+\w+\s+vs/i;
@@ -629,7 +629,7 @@ function wantsFormatLeaders(question: string): { format: 'T20' | 'ODI' | 'Test';
 }
 
 function guessUpcomingTeam(question: string): string | null {
-  if (/\bindia\b|ind\b|bharat|भारत|इंडिया/i.test(question)) return 'India';
+  if (/\bindia(?:n)?\b|\bind\b|bharat|भारत|इंडिया/i.test(question)) return 'India';
   if (/\baustralia\b|\baus\b|ऑस्ट्रेलिया/i.test(question)) return 'Australia';
   if (/\bengland\b|\beng\b|इंग्लैंड/i.test(question)) return 'England';
   if (/\bpakistan\b|\bpak\b|पाकिस्तान/i.test(question)) return 'Pakistan';
@@ -887,19 +887,25 @@ export function planAskTools(
   if (p.matchId && TARGET_WORDS.test(p.question) && available.has('get_match')) {
     return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
-  // Live / upcoming / recent lists — no open match required (home chips + "kal SL vs Pak").
-  if (LIVE_MATCHES_WORDS.test(p.question) && available.has('get_live_matches')) {
-    return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
-  }
+  // Upcoming before live — "Indian upcoming ODI" must never fall through to the live Test board.
   if (UPCOMING_MATCHES_WORDS.test(p.question) && available.has('get_upcoming_matches')) {
     const team = guessUpcomingTeam(p.question);
-    return [
-      {
-        id: 'mock_1',
-        name: 'get_upcoming_matches',
-        arguments: JSON.stringify(team ? { team } : {}),
-      },
-    ];
+    // Prefer explicit format in the ask ("upcoming ODI") over IPL/WC defaults from guessFormat.
+    const format = /\bodi\b|one[\s-]?day/i.test(p.question)
+      ? 'ODI'
+      : /\bt20\b|t20i/i.test(p.question)
+        ? 'T20'
+        : /\btests?\b/i.test(p.question)
+          ? 'Test'
+          : null;
+    const args: Record<string, unknown> = { seniorOnly: true };
+    if (team) args.team = team;
+    if (format) args.format = format;
+    return [{ id: 'mock_1', name: 'get_upcoming_matches', arguments: JSON.stringify(args) }];
+  }
+  // Live / recent lists — no open match required (home chips + "kal SL vs Pak").
+  if (LIVE_MATCHES_WORDS.test(p.question) && available.has('get_live_matches')) {
+    return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
   }
   // Finished fixture asks: "kal SL vs Pak", "how win SL vs pak match" — never event_titles / needs_match.
   if (available.has('get_recent_matches')) {
@@ -1317,21 +1323,35 @@ function describeRecentMatches(data: Record<string, unknown>, lang: Lang): strin
   return lines;
 }
 
-/** AllCric-style short paragraphs for "India ki next match kab hai". */
+/** AllCric-style short paragraphs — senior international only (no U19 / A-team). */
 function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): string[] {
   const hi = lang === 'hi';
-  const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
+  const matches = ((data.matches as Array<Record<string, unknown>> | undefined) ?? []).filter(
+    (m) => str(m.tier) === 'senior_men' || str(m.tier) === 'women',
+  );
   const team = str(data.team) || (hi ? 'टीम' : 'team');
+  const format = str(data.format);
   if (matches.length === 0) {
     return [
       hi
-        ? `${team} के कोई upcoming मैच अभी फीड में नहीं मिले।`
-        : str(data.note) || `No upcoming matches found for ${team}.`,
+        ? format
+          ? `${team} का कोई upcoming ${format} सीनियर इंटरनेशनल मैच फीड में नहीं मिला (U19/A टीम नहीं दिखाते)।`
+          : `${team} का कोई upcoming सीनियर इंटरनेशनल मैच फीड में नहीं मिला (U19/A टीम नहीं दिखाते)।`
+        : str(data.note) ||
+          (format
+            ? `No upcoming senior international ${format} matches found for ${team} (U19/A-team fixtures are hidden).`
+            : `No upcoming senior international matches found for ${team} (U19/A-team fixtures are hidden).`),
     ];
   }
 
-  const nextSenior = (data.nextSenior as Record<string, unknown> | null | undefined) ?? null;
-  const nextAny = (data.nextAny as Record<string, unknown> | null | undefined) ?? matches[0] ?? null;
+  const nextSenior =
+    (data.nextSenior as Record<string, unknown> | null | undefined) ??
+    matches.find((m) => str(m.tier) === 'senior_men') ??
+    null;
+  const nextWomen =
+    (data.nextWomen as Record<string, unknown> | null | undefined) ??
+    matches.find((m) => str(m.tier) === 'women') ??
+    null;
   const lines: string[] = [];
 
   const describeOne = (m: Record<string, unknown>, asPrimary: boolean): string => {
@@ -1359,35 +1379,13 @@ function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): str
     );
   };
 
-  // Prefer senior men's next fixture as the lead sentence (AllCric style).
   if (nextSenior) {
     lines.push(describeOne(nextSenior, true));
-    // Mention a nearer women / U19 fixture if it comes before the senior game.
-    const nearer = matches.find((m) => {
-      if (m === nextSenior) return false;
-      const tier = str(m.tier);
-      if (tier !== 'women' && tier !== 'u19') return false;
-      const a = Number(m.sortKey);
-      const b = Number(nextSenior.sortKey);
-      return Number.isFinite(a) && Number.isFinite(b) && a < b;
-    });
-    if (nearer) {
-      lines.push(
-        hi
-          ? `इससे पहले: ${describeOne(nearer, false)}`
-          : `Sooner than that: ${describeOne(nearer, false)}`,
-      );
-    } else {
-      // Still surface the closest other India side if useful.
-      const other = matches.find((m) => m !== nextSenior && (str(m.tier) === 'women' || str(m.tier) === 'u19'));
-      if (other) lines.push(describeOne(other, false));
-    }
-  } else if (nextAny) {
-    lines.push(describeOne(nextAny, true));
-    for (const m of matches.slice(1, 3)) {
-      if (m === nextAny) continue;
-      lines.push(describeOne(m, false));
-    }
+    if (nextWomen && nextWomen !== nextSenior) lines.push(describeOne(nextWomen, false));
+  } else if (nextWomen) {
+    lines.push(describeOne(nextWomen, true));
+  } else {
+    lines.push(describeOne(matches[0]!, true));
   }
 
   return lines;

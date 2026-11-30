@@ -13,21 +13,51 @@ const MAX_COMMENTARY = 30;
 
 type UpcomingTier = 'senior_men' | 'women' | 'u19' | 'other';
 
+function isYouthOrATeamBlob(text: string): boolean {
+  const n = text.toLowerCase();
+  if (/u-?19|under[\s-]?19|youth|academy|age[\s-]?group|युवा/.test(n)) return true;
+  if (/\ba\s+women\b|\bwomen\s+a\b/.test(n)) return true;
+  if (/\b(india|england|australia|pakistan|sri lanka|south africa|new zealand|west indies|bangladesh|afghanistan)\s+a\b/.test(n)) {
+    return true;
+  }
+  return false;
+}
+
 function classifyIndiaSide(name: string): UpcomingTier {
-  const n = name.toLowerCase();
-  if (/u-?19|under[\s-]?19|युवा/.test(n)) return 'u19';
-  if (/women|woman|महिला|\bwomen\b|ind-?\s*w\b|inda-?\s*w/.test(n)) return 'women';
-  if (/india\s*a\b|\ba\s*women\b|india\s*a\s*women/.test(n)) return 'other';
-  if (/^ind(?:ia)?$|india\b|bharat/.test(n) && !/women|u-?19|under/.test(n)) return 'senior_men';
+  const n = name.toLowerCase().trim();
+  if (isYouthOrATeamBlob(n)) return /u-?19|under|youth/.test(n) ? 'u19' : 'other';
+  if (/women|woman|महिला|\bwomen\b|ind-?w\b|inda-?w/.test(n)) return 'women';
+  if (/^(ind|india|bharat)$/.test(n) || (/^india\b/.test(n) && !/women|a\b|u-?19/.test(n))) return 'senior_men';
   return 'other';
 }
 
 function upcomingTier(teams: [string, string], series: string | null): UpcomingTier {
-  const sides = [...teams, series ?? ''];
-  if (sides.some((s) => classifyIndiaSide(s) === 'u19')) return 'u19';
-  if (sides.some((s) => classifyIndiaSide(s) === 'women')) return 'women';
-  if (sides.some((s) => classifyIndiaSide(s) === 'senior_men')) return 'senior_men';
+  const blob = [...teams, series ?? ''].join(' ');
+  if (isYouthOrATeamBlob(blob)) return /u-?19|under|youth/i.test(blob) ? 'u19' : 'other';
+  if (teams.some((s) => classifyIndiaSide(s) === 'women') || /india\s+women/i.test(blob)) return 'women';
+  if (teams.some((s) => classifyIndiaSide(s) === 'senior_men')) return 'senior_men';
   return 'other';
+}
+
+/** Main senior international only — drop U19 / A-team / youth tours. */
+export function isMainInternationalFixture(
+  teams: [string, string],
+  series: string | null,
+  _matchType: string | null,
+): boolean {
+  const blob = [...teams, series ?? ''].join(' ');
+  if (isYouthOrATeamBlob(blob)) return false;
+  const tier = upcomingTier(teams, series);
+  return tier === 'senior_men' || tier === 'women';
+}
+
+function matchesFormatFilter(matchType: string | null, format: 'T20' | 'ODI' | 'Test' | null): boolean {
+  if (!format) return true;
+  const t = (matchType ?? '').toUpperCase();
+  if (format === 'ODI') return /ODI|ODM|LIST\s*A|ONE[\s-]?DAY/.test(t);
+  if (format === 'T20') return /T20|IT20|T20I|HUNDRED|BLAST/.test(t);
+  if (format === 'Test') return /TEST|FC|FIRST.?CLASS|MDM/.test(t);
+  return true;
 }
 
 function opponentOf(teams: [string, string], focus = 'india'): string {
@@ -265,75 +295,111 @@ export function createLiveTools(
     label: () => 'Live matches',
   };
 
-  const getUpcomingMatches: AiTool<{ team: string | null }> = {
+  const getUpcomingMatches: AiTool<{
+    team: string | null;
+    format: 'T20' | 'ODI' | 'Test' | null;
+    seniorOnly: boolean;
+  }> = {
     definition: {
       name: 'get_upcoming_matches',
       description:
-        'Upcoming scheduled matches (not live). Optional team filter, e.g. team="India" for India\'s next fixtures.',
+        'Upcoming scheduled matches (not live). Optional team (e.g. India), format (ODI/T20/Test). ' +
+        'By default returns main senior internationals only (excludes U19 and A-team).',
       parameters: {
         type: 'object',
         properties: {
           team: { type: 'string', description: 'Optional team name or short code, e.g. "India".' },
+          format: { type: 'string', enum: ['T20', 'ODI', 'Test'], description: 'Optional format filter.' },
+          seniorOnly: {
+            type: 'boolean',
+            description: 'If true (default), exclude U19 / A-team / youth fixtures.',
+          },
         },
         additionalProperties: false,
       },
     },
     parse: (raw) => {
-      if (raw.team === undefined || raw.team === null || raw.team === '') return { team: null };
-      if (typeof raw.team !== 'string' || raw.team.trim().length < 2 || raw.team.trim().length > 40) {
-        return 'team must be 2-40 characters';
+      let team: string | null = null;
+      if (raw.team !== undefined && raw.team !== null && raw.team !== '') {
+        if (typeof raw.team !== 'string' || raw.team.trim().length < 2 || raw.team.trim().length > 40) {
+          return 'team must be 2-40 characters';
+        }
+        team = raw.team.trim();
       }
-      return { team: raw.team.trim() };
+      let format: 'T20' | 'ODI' | 'Test' | null = null;
+      if (raw.format !== undefined && raw.format !== null && raw.format !== '') {
+        if (raw.format !== 'T20' && raw.format !== 'ODI' && raw.format !== 'Test') return 'format must be T20, ODI or Test';
+        format = raw.format;
+      }
+      const seniorOnly = raw.seniorOnly === undefined || raw.seniorOnly === null ? true : Boolean(raw.seniorOnly);
+      return { team, format, seniorOnly };
     },
-    run: async ({ team }) => {
+    run: async ({ team, format, seniorOnly }) => {
       if (!feeds) {
-        return { count: 0, team, matches: [], note: 'Upcoming fixtures feed is not available on this server.' };
+        return {
+          count: 0,
+          team,
+          format,
+          seniorOnly,
+          matches: [],
+          note: 'Upcoming fixtures feed is not available on this server.',
+        };
       }
       const feed = await feeds.get('upcomingMatches', {});
       const parsed = parseMatchList(feed.data);
       const all = parsed?.matches ?? [];
-      const filtered = team ? all.filter((m) => matchesTeamFilter(m.raw, team)) : all;
-      const mapped = filtered.map((m) => {
-        const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
-        const series = typeof m.raw.series === 'string' ? m.raw.series : null;
-        const date = typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null;
-        const time = typeof m.raw.match_time === 'string' ? m.raw.match_time : null;
-        const matchType = typeof m.raw.match_type === 'string' ? m.raw.match_type : null;
-        const tier = team && /india|ind|bharat/i.test(team) ? upcomingTier(teams, series) : 'other';
-        return {
-          matchId: m.id,
-          teams,
-          opponent: team ? opponentOf(teams) : teams[1],
-          matchType,
-          series,
-          date,
-          time,
-          venue: typeof m.raw.venue === 'string' ? m.raw.venue : null,
-          statusDetail: typeof m.raw.match_status === 'string' ? m.raw.match_status : 'Upcoming',
-          tier,
-          sortKey: upcomingSortKey(date, time),
-        };
-      });
+      let filtered = team ? all.filter((m) => matchesTeamFilter(m.raw, team)) : all;
+      const mapped = filtered
+        .map((m) => {
+          const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
+          const series = typeof m.raw.series === 'string' ? m.raw.series : null;
+          const date = typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null;
+          const time = typeof m.raw.match_time === 'string' ? m.raw.match_time : null;
+          const matchType = typeof m.raw.match_type === 'string' ? m.raw.match_type : null;
+          const tier = upcomingTier(teams, series);
+          return {
+            matchId: m.id,
+            teams,
+            opponent: team ? opponentOf(teams) : teams[1],
+            matchType,
+            series,
+            date,
+            time,
+            venue: typeof m.raw.venue === 'string' ? m.raw.venue : null,
+            statusDetail: typeof m.raw.match_status === 'string' ? m.raw.match_status : 'Upcoming',
+            tier,
+            sortKey: upcomingSortKey(date, time),
+          };
+        })
+        .filter((m) => matchesFormatFilter(m.matchType, format))
+        .filter((m) => (seniorOnly ? isMainInternationalFixture(m.teams, m.series, m.matchType) : true));
       mapped.sort((a, b) => a.sortKey - b.sortKey);
       const matchesOut = mapped.slice(0, MAX_UPCOMING);
       const nextSenior = matchesOut.find((m) => m.tier === 'senior_men') ?? null;
+      const nextWomen = matchesOut.find((m) => m.tier === 'women') ?? null;
       const nextAny = matchesOut[0] ?? null;
+      const formatLabel = format ?? 'any';
       return {
         count: matchesOut.length,
         team,
+        format,
+        seniorOnly,
         stale: feed.stale,
         matches: matchesOut,
         nextSenior,
+        nextWomen,
         nextAny,
         note:
           matchesOut.length === 0
             ? team
-              ? `No upcoming matches found for ${team}.`
-              : 'No upcoming matches in the feed right now.'
+              ? `No upcoming${format ? ` ${format}` : ''} senior international matches found for ${team}.`
+              : `No upcoming${format ? ` ${format}` : ''} senior international matches in the feed.`
             : undefined,
+        formatLabel,
       };
     },
-    label: ({ team }) => (team ? `Upcoming matches: ${team}` : 'Upcoming matches'),
+    label: ({ team, format }) =>
+      `Upcoming${format ? ` ${format}` : ''}${team ? `: ${team}` : ''}`,
   };
 
   const getRecentMatches: AiTool<{ team1: string | null; team2: string | null; team: string | null }> = {
