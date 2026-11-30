@@ -482,9 +482,12 @@ describe('planAskTools', () => {
     const win = planAskTools("Who is likely to win today's match?", '15142', tools, { strict: true }).map((c) => c.name);
     expect(win).toEqual(expect.arrayContaining(['get_match', 'get_win_probability']));
     expect(isLiveMatchQuestion('Is this team in a strong position right now?')).toBe(true);
+    expect(isLiveMatchQuestion('How many runs does India need to win?')).toBe(true);
+    expect(planAskTools('How many runs does India need to win?', '15142', tools, { strict: true })[0]?.name).toBe('get_match');
     expect(planAskTools('How many overseas players can play in an IPL match?', '15142', tools, { strict: true })).toEqual([]);
     expect(planAskTools('How many matches are there in a World Cup?', null, tools, { strict: true })).toEqual([]);
     expect(planAskTools('How many wicketkeepers should I pick in fantasy cricket?', null, tools, { strict: true })).toEqual([]);
+    expect(planAskTools('Tell me how many teams play in the IPL?', '15142', tools, { strict: true })).toEqual([]);
   });
 });
 
@@ -497,6 +500,7 @@ describe('directKnowledgeAnswer', () => {
     expect(directKnowledgeAnswer('How many wicketkeepers should I pick in fantasy cricket?', 'en')).toMatch(/1–4 wicketkeepers|1-4 wicketkeepers/i);
     expect(directKnowledgeAnswer('How many points does a wicket earn in fantasy cricket?', 'en')).toMatch(/25 points/i);
     expect(directKnowledgeAnswer('How many players from one team can I select?', 'en')).toMatch(/7 players/i);
+    expect(directKnowledgeAnswer('Tell me how many teams play in the IPL?', 'en')).toMatch(/10 teams/i);
   });
 });
 

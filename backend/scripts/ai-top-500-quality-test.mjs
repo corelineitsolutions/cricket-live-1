@@ -32,7 +32,7 @@ const from = Math.max(1, Number(process.env.FROM || 1) || 1);
 const to = Math.max(from, Number(process.env.TO || 500) || 500);
 
 const LIVE_RE =
-  /\b(live|current|right now|batting|bowling|on strike|run rate|required|overs?\s+(are\s+)?left|last\s+\d*\s*overs?|last over|partnership|winning this|strong position|likely to win|dew|rain delay|powerplay|wickets? (has|are|left)|runs? (need|needed|required|were scored)|match (still|update)|today'?s?\s+(cricket\s+)?match)\b/i;
+  /\b(live|current|right now|batting|bowling|on strike|run rate|required|overs?\s+(are\s+)?left|last\s+\d*\s*overs?|last over|partnership|winning this|strong position|likely to win|dew|rain delay|powerplay|wickets? (has|are|left)|runs?.{0,40}need(?:s)?(?:\s+to\s+win)?|need(?:s)?\s+to\s+win|runs? (needed|required|were scored)|match (still|update)|today'?s?\s+(cricket\s+)?match)\b/i;
 
 function guessLanguage(text) {
   return /[\u0900-\u097F]/.test(text) ? 'hi' : 'en';

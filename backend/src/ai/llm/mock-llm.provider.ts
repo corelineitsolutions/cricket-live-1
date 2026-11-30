@@ -64,7 +64,7 @@ const COMMENTARY_WORDS = /last (?:over|ball)|recent|commentary|just happened|क
 const HEAD_TO_HEAD_WORDS = /head[\s-]?to[\s-]?head|h2h|record (?:against|vs)|आमने[\s-]?सामने/i;
 const VENUE_WORDS = /venue|ground|stadium|pitch|मैदान|पिच|स्टेडियम/i;
 const REQUIRED_RATE_LIVE =
-  /runs?\s*per\s*over|required\s*(?:run\s*)?rate|\brrr\b|need(?:s)?\s+(?:to\s+)?(?:score|get|make)|how\s+many\s+runs.+\bneed|कितने\s*रन\s*प्रति\s*ओवर/i;
+  /runs?\s*per\s*over|required\s*(?:run\s*)?rate|\brrr\b|need(?:s)?\s+(?:to\s+)?(?:score|get|make|win)|how\s+many\s+runs?.{0,40}\bneed(?:s)?(?:\s+to\s+win)?|runs?.{0,24}need(?:s)?\s+to\s+win|kitn[ae]\s+runs?.{0,24}(?:chahiye|jeet)|कितने\s*रन\s*प्रति\s*ओवर|जीतने\s*के\s*लिए\s*कितने|कितने\s*रन\s*(?:चाहिए|बाकी)/i;
 const PLAYER_HISTORY_WORDS =
   /career|record|stats|statistics|average|strike rate|centur(?:y|ies)|hundreds?|\b100s?\b|\b50s?\b|fifties|wickets?|bowling|economy|how many|करियर|रिकॉर्ड|आंकड़े|औसत|शतक|विकेट|गेंदबाज/i;
 /** Tournament fragments (Latin + Hindi + common typos like "word cup"). */
@@ -146,9 +146,9 @@ const FANTASY_WORDS =
 /** Playing conditions / playing-XI rules (not live score, not Cricsheet). */
 const RULES_WORDS =
   /bouncers?\s+(?:are\s+)?allowed|how\s+many\s+bouncers?|overseas\s+players?\s+(?:can\s+)?play|how\s+many\s+overseas|fielding\s+restriction|free\s+hit|new\s+ball|powerplay\s+fielders?|no[- ]?ball\s+rule/i;
-/** Tournament structure meta (match count etc.) — not Final-winner titles. */
+/** Tournament structure meta (match count / team count) — not Final-winner titles. */
 const TOURNAMENT_META_WORDS =
-  /how\s+many\s+matches?\s+(?:are\s+)?(?:there\s+)?in|matches?\s+(?:are\s+)?(?:there\s+)?in\s+(?:a\s+|the\s+)?(?:world\s*cup|asia\s*cup|ipl|t20\s*world)|world\s*cup\s+have\s+\d+\s+match/i;
+  /how\s+many\s+matches?\s+(?:are\s+)?(?:there\s+)?in|matches?\s+(?:are\s+)?(?:there\s+)?in\s+(?:a\s+|the\s+)?(?:world\s*cup|asia\s*cup|ipl|t20\s*world)|world\s*cup\s+have\s+\d+\s+match|how\s+many\s+teams?\s+(?:play|are\s+there|in)|teams?\s+play\s+in\s+(?:the\s+)?ipl|ipl\s+me\s+kitn[ae]\s+team/i;
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
 export function isLiveMatchQuestion(question: string): boolean {
@@ -310,6 +310,11 @@ export function directKnowledgeAnswer(questionRaw: string, language: 'en' | 'hi'
     return hi
       ? 'एशिया कप में मैचों की संख्या फॉर्मेट/टीमों के अनुसार बदलती है — हाल के संस्करणों में आमतौर पर लगभग 13–19 मैच होते हैं।'
       : 'Asia Cup match counts vary by format and teams — recent editions usually have about 13–19 matches.';
+  }
+  if (/how\s+many\s+teams?\s+(?:play|are\s+there|in)|teams?\s+play\s+in\s+(?:the\s+)?ipl|ipl.{0,20}kitn[ae]\s+team/i.test(q) && /\bipl\b|indian\s+premier\s+league|आयपीएल|आईपीएल/i.test(q)) {
+    return hi
+      ? 'IPL में अभी 10 टीमें खेलती हैं।'
+      : 'The IPL currently has 10 teams.';
   }
   if (/how\s+many\s+times?.{0,60}(?:india|bharat).{0,40}asia\s*cup|(?:india|bharat).{0,40}won.{0,40}asia\s*cup|asia\s*cup.{0,40}(?:india|bharat).{0,40}won/i.test(q)) {
     return hi
