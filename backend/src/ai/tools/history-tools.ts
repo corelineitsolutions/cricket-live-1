@@ -444,6 +444,46 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
     label: ({ event, year, kind }) => `Cricsheet archive: ${kind} leaders ${event}${year ? ` ${year}` : ''}`,
   };
 
+  const formatLeaders: AiTool<{
+    format: HistoryFormat;
+    kind: 'batting' | 'bowling';
+    gender: 'male' | 'female' | null;
+  }> = {
+    definition: {
+      name: 'get_format_leaders',
+      description:
+        'Career top players by format from the Cricsheet archive (international T20I / ODI / Test). ' +
+        'Use for "top players in T20" or "top ODI batters" — most runs (batting) or wickets (bowling). Not official ICC rankings.',
+      parameters: {
+        type: 'object',
+        properties: {
+          format: { type: 'string', enum: [...HISTORY_FORMATS], description: 'T20, ODI or Test.' },
+          kind: {
+            type: 'string',
+            enum: ['batting', 'bowling'],
+            description: 'batting=most runs; bowling=most wickets. Default batting.',
+          },
+          gender: { type: 'string', enum: ['male', 'female'] },
+        },
+        required: ['format'],
+        additionalProperties: false,
+      },
+    },
+    parse: (raw: ToolArgs) => {
+      const format = parseFormat(raw.format);
+      if (!format || format === 'invalid') return 'format must be T20, ODI or Test';
+      const kind = raw.kind === 'bowling' ? 'bowling' : 'batting';
+      const gender = parseGender(raw.gender);
+      if (gender === 'invalid') return 'gender must be male or female';
+      return { format, kind, gender };
+    },
+    run: async ({ format, kind, gender }) => {
+      const result = await history.formatLeaders(format, { kind, gender, limit: 5 });
+      return { ...result, coverage: HISTORY_COVERAGE_NOTE };
+    },
+    label: ({ format, kind }) => `Cricsheet archive: top ${format} ${kind}`,
+  };
+
   const eventStandings: AiTool<{
     event: string;
     year: number | null;
@@ -871,6 +911,7 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
     eventResults,
     eventTitles,
     eventLeaders,
+    formatLeaders,
     eventStandings,
     eventAwards,
     eventPhaseStats,

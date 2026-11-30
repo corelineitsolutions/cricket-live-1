@@ -19,10 +19,13 @@ export const AI_INTENTS = [
   'event_results',
   'event_titles',
   'event_leaders',
+  'format_leaders',
   'event_standings',
   'head_to_head',
   'venue_history',
   'live_matches',
+  'upcoming_matches',
+  'recent_matches',
   'out_of_domain',
   'needs_match',
 ] as const;

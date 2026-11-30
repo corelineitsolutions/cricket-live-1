@@ -1,12 +1,52 @@
+import type { FeedsService } from '../../feeds/feeds.service';
 import type { CommentaryDto } from '../../matches/dto/commentary.dto';
 import type { LiveMatchesDto, MatchDto } from '../../matches/dto/match.dto';
 import type { ScorecardDto } from '../../matches/dto/scorecard.dto';
 import type { MatchDetailService } from '../../matches/match-detail.service';
 import type { MatchesService } from '../../matches/matches.service';
+import { parseMatchList } from '../../latiyal/latiyal.validation';
 import { AiTool, parseIntInRange, parseMatchId } from './ai-tool.types';
 
 const MAX_LIVE_MATCHES = 10;
+const MAX_UPCOMING = 12;
 const MAX_COMMENTARY = 30;
+
+type UpcomingTier = 'senior_men' | 'women' | 'u19' | 'other';
+
+function classifyIndiaSide(name: string): UpcomingTier {
+  const n = name.toLowerCase();
+  if (/u-?19|under[\s-]?19|युवा/.test(n)) return 'u19';
+  if (/women|woman|महिला|\bwomen\b|ind-?\s*w\b|inda-?\s*w/.test(n)) return 'women';
+  if (/india\s*a\b|\ba\s*women\b|india\s*a\s*women/.test(n)) return 'other';
+  if (/^ind(?:ia)?$|india\b|bharat/.test(n) && !/women|u-?19|under/.test(n)) return 'senior_men';
+  return 'other';
+}
+
+function upcomingTier(teams: [string, string], series: string | null): UpcomingTier {
+  const sides = [...teams, series ?? ''];
+  if (sides.some((s) => classifyIndiaSide(s) === 'u19')) return 'u19';
+  if (sides.some((s) => classifyIndiaSide(s) === 'women')) return 'women';
+  if (sides.some((s) => classifyIndiaSide(s) === 'senior_men')) return 'senior_men';
+  return 'other';
+}
+
+function opponentOf(teams: [string, string], focus = 'india'): string {
+  const focusRe = /india|ind\b|bharat|भारतीय?|इंडिया/i;
+  const other = teams.find((t) => !focusRe.test(t));
+  return other ?? teams[1] ?? teams[0] ?? 'TBD';
+}
+
+/** Best-effort sort key from Latiyal `date_wise` / `match_time` strings. */
+function upcomingSortKey(date: string | null, time: string | null): number {
+  const raw = `${date ?? ''} ${time ?? ''}`.trim();
+  if (!raw) return Number.MAX_SAFE_INTEGER;
+  const parsed = Date.parse(raw);
+  if (Number.isFinite(parsed)) return parsed;
+  const m = /(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})/.exec(raw);
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const trial = Date.parse(`${m[2]} ${m[1]}, ${m[3]} ${time ?? ''}`.trim());
+  return Number.isFinite(trial) ? trial : Number.MAX_SAFE_INTEGER;
+}
 
 function teamName(match: MatchDto, sportmonksId: number | null): string | null {
   if (sportmonksId === null) return null;
@@ -141,7 +181,79 @@ const matchIdSchema = {
   additionalProperties: false,
 };
 
-export function createLiveTools(matches: MatchesService, details: MatchDetailService): AiTool[] {
+function teamText(raw: Record<string, unknown>, side: 'a' | 'b'): string {
+  const name = raw[`team_${side}`];
+  const short = raw[`team_${side}_short`];
+  if (typeof name === 'string' && name.trim()) return name.trim();
+  if (typeof short === 'string' && short.trim()) return short.trim();
+  return side === 'a' ? 'Team A' : 'Team B';
+}
+
+/** Expand common Ask short codes before matching Latiyal team fields. */
+export function expandTeamAlias(team: string): string[] {
+  const t = team.trim().toLowerCase().replace(/\./g, '');
+  const map: Record<string, string[]> = {
+    ind: ['india', 'ind'],
+    india: ['india', 'ind'],
+    bharat: ['india', 'ind', 'bharat'],
+    sl: ['sri lanka', 'sl'],
+    'sri lanka': ['sri lanka', 'sl'],
+    pak: ['pakistan', 'pak'],
+    pakistan: ['pakistan', 'pak'],
+    aus: ['australia', 'aus'],
+    australia: ['australia', 'aus'],
+    eng: ['england', 'eng'],
+    england: ['england', 'eng'],
+    nz: ['new zealand', 'nz'],
+    'new zealand': ['new zealand', 'nz'],
+    sa: ['south africa', 'sa'],
+    'south africa': ['south africa', 'sa'],
+    ban: ['bangladesh', 'ban'],
+    bangladesh: ['bangladesh', 'ban'],
+    afg: ['afghanistan', 'afg'],
+    afghanistan: ['afghanistan', 'afg'],
+    wi: ['west indies', 'wi'],
+    'west indies': ['west indies', 'wi'],
+  };
+  return map[t] ?? [t];
+}
+
+function sideMatchesAliases(raw: Record<string, unknown>, aliases: string[]): boolean {
+  const names = [raw.team_a, raw.team_b]
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => v.toLowerCase());
+  const shorts = [raw.team_a_short, raw.team_b_short]
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => v.toLowerCase());
+  return aliases.some((alias) => {
+    if (alias === 'ind' || alias === 'india') {
+      return (
+        names.some((h) => /\bindia\b|\bbharat\b/.test(h)) ||
+        shorts.some((h) => /^ind(?:ia)?(?:-?[aw]|a-?w)?$/i.test(h) || /^inda-?\s*w$/i.test(h))
+      );
+    }
+    return (
+      names.some((h) => h === alias || h.includes(alias)) ||
+      shorts.some((h) => h === alias || h.replace(/\./g, '') === alias)
+    );
+  });
+}
+
+function matchesTeamFilter(raw: Record<string, unknown>, team: string): boolean {
+  const needle = team.trim();
+  if (!needle) return true;
+  return sideMatchesAliases(raw, expandTeamAlias(needle));
+}
+
+function matchesPairFilter(raw: Record<string, unknown>, team1: string, team2: string): boolean {
+  return sideMatchesAliases(raw, expandTeamAlias(team1)) && sideMatchesAliases(raw, expandTeamAlias(team2));
+}
+
+export function createLiveTools(
+  matches: MatchesService,
+  details: MatchDetailService,
+  feeds?: FeedsService,
+): AiTool[] {
   const getLiveMatches: AiTool<Record<string, never>> = {
     definition: {
       name: 'get_live_matches',
@@ -151,6 +263,164 @@ export function createLiveTools(matches: MatchesService, details: MatchDetailSer
     parse: () => ({}),
     run: async () => summarizeLive(await matches.getLive()),
     label: () => 'Live matches',
+  };
+
+  const getUpcomingMatches: AiTool<{ team: string | null }> = {
+    definition: {
+      name: 'get_upcoming_matches',
+      description:
+        'Upcoming scheduled matches (not live). Optional team filter, e.g. team="India" for India\'s next fixtures.',
+      parameters: {
+        type: 'object',
+        properties: {
+          team: { type: 'string', description: 'Optional team name or short code, e.g. "India".' },
+        },
+        additionalProperties: false,
+      },
+    },
+    parse: (raw) => {
+      if (raw.team === undefined || raw.team === null || raw.team === '') return { team: null };
+      if (typeof raw.team !== 'string' || raw.team.trim().length < 2 || raw.team.trim().length > 40) {
+        return 'team must be 2-40 characters';
+      }
+      return { team: raw.team.trim() };
+    },
+    run: async ({ team }) => {
+      if (!feeds) {
+        return { count: 0, team, matches: [], note: 'Upcoming fixtures feed is not available on this server.' };
+      }
+      const feed = await feeds.get('upcomingMatches', {});
+      const parsed = parseMatchList(feed.data);
+      const all = parsed?.matches ?? [];
+      const filtered = team ? all.filter((m) => matchesTeamFilter(m.raw, team)) : all;
+      const mapped = filtered.map((m) => {
+        const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
+        const series = typeof m.raw.series === 'string' ? m.raw.series : null;
+        const date = typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null;
+        const time = typeof m.raw.match_time === 'string' ? m.raw.match_time : null;
+        const matchType = typeof m.raw.match_type === 'string' ? m.raw.match_type : null;
+        const tier = team && /india|ind|bharat/i.test(team) ? upcomingTier(teams, series) : 'other';
+        return {
+          matchId: m.id,
+          teams,
+          opponent: team ? opponentOf(teams) : teams[1],
+          matchType,
+          series,
+          date,
+          time,
+          venue: typeof m.raw.venue === 'string' ? m.raw.venue : null,
+          statusDetail: typeof m.raw.match_status === 'string' ? m.raw.match_status : 'Upcoming',
+          tier,
+          sortKey: upcomingSortKey(date, time),
+        };
+      });
+      mapped.sort((a, b) => a.sortKey - b.sortKey);
+      const matchesOut = mapped.slice(0, MAX_UPCOMING);
+      const nextSenior = matchesOut.find((m) => m.tier === 'senior_men') ?? null;
+      const nextAny = matchesOut[0] ?? null;
+      return {
+        count: matchesOut.length,
+        team,
+        stale: feed.stale,
+        matches: matchesOut,
+        nextSenior,
+        nextAny,
+        note:
+          matchesOut.length === 0
+            ? team
+              ? `No upcoming matches found for ${team}.`
+              : 'No upcoming matches in the feed right now.'
+            : undefined,
+      };
+    },
+    label: ({ team }) => (team ? `Upcoming matches: ${team}` : 'Upcoming matches'),
+  };
+
+  const getRecentMatches: AiTool<{ team1: string | null; team2: string | null; team: string | null }> = {
+    definition: {
+      name: 'get_recent_matches',
+      description:
+        'Recently finished matches from the live feed (yesterday / last night / result). ' +
+        'Pass team1+team2 for a specific fixture (e.g. Sri Lanka vs Pakistan), or team for one side.',
+      parameters: {
+        type: 'object',
+        properties: {
+          team1: { type: 'string', description: 'Optional first team, e.g. "Sri Lanka" or "SL".' },
+          team2: { type: 'string', description: 'Optional second team, e.g. "Pakistan" or "PAK".' },
+          team: { type: 'string', description: 'Optional single team filter when only one side is named.' },
+        },
+        additionalProperties: false,
+      },
+    },
+    parse: (raw) => {
+      const read = (key: string): string | null | 'invalid' => {
+        if (raw[key] === undefined || raw[key] === null || raw[key] === '') return null;
+        if (typeof raw[key] !== 'string' || raw[key].trim().length < 2 || raw[key].trim().length > 40) return 'invalid';
+        return raw[key].trim();
+      };
+      const team1 = read('team1');
+      const team2 = read('team2');
+      const team = read('team');
+      if (team1 === 'invalid' || team2 === 'invalid' || team === 'invalid') return 'team filters must be 2-40 characters';
+      return { team1, team2, team };
+    },
+    run: async ({ team1, team2, team }) => {
+      if (!feeds) {
+        return { count: 0, matches: [], note: 'Recent matches feed is not available on this server.' };
+      }
+      const feed = await feeds.get('recentMatches', {});
+      const parsed = parseMatchList(feed.data);
+      const all = parsed?.matches ?? [];
+      let filtered = all;
+      if (team1 && team2) {
+        filtered = all.filter((m) => matchesPairFilter(m.raw, team1, team2));
+      } else if (team) {
+        filtered = all.filter((m) => matchesTeamFilter(m.raw, team));
+      } else if (team1) {
+        filtered = all.filter((m) => matchesTeamFilter(m.raw, team1));
+      }
+      const mapped = filtered.map((m) => {
+        const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
+        const date = typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null;
+        const time = typeof m.raw.match_time === 'string' ? m.raw.match_time : null;
+        return {
+          matchId: m.id,
+          teams,
+          matchType: typeof m.raw.match_type === 'string' ? m.raw.match_type : null,
+          series: typeof m.raw.series === 'string' ? m.raw.series : null,
+          date,
+          time,
+          venue: typeof m.raw.venue === 'string' ? m.raw.venue : null,
+          result: typeof m.raw.result === 'string' && m.raw.result.trim() ? m.raw.result.trim() : null,
+          scoreA: typeof m.raw.team_a_scores === 'string' ? m.raw.team_a_scores : null,
+          scoreB: typeof m.raw.team_b_scores === 'string' ? m.raw.team_b_scores : null,
+          oversA: typeof m.raw.team_a_over === 'string' ? m.raw.team_a_over : null,
+          oversB: typeof m.raw.team_b_over === 'string' ? m.raw.team_b_over : null,
+          statusDetail: typeof m.raw.match_status === 'string' ? m.raw.match_status : 'Completed',
+          sortKey: upcomingSortKey(date, time),
+        };
+      });
+      // Newest first for "kal / last night".
+      mapped.sort((a, b) => b.sortKey - a.sortKey);
+      const matchesOut = mapped.slice(0, MAX_UPCOMING);
+      return {
+        count: matchesOut.length,
+        team1,
+        team2,
+        team,
+        stale: feed.stale,
+        matches: matchesOut,
+        top: matchesOut[0] ?? null,
+        note:
+          matchesOut.length === 0
+            ? team1 && team2
+              ? `No recent ${team1} vs ${team2} match found in the feed.`
+              : 'No recent matches found in the feed.'
+            : undefined,
+      };
+    },
+    label: ({ team1, team2, team }) =>
+      team1 && team2 ? `Recent: ${team1} vs ${team2}` : team ? `Recent: ${team}` : 'Recent matches',
   };
 
   const getMatch: AiTool<{ matchId: string }> = {
@@ -202,5 +472,5 @@ export function createLiveTools(matches: MatchesService, details: MatchDetailSer
     label: ({ matchId }) => `Commentary ${matchId}`,
   };
 
-  return [getLiveMatches, getMatch, getScorecard, getCommentary] as AiTool[];
+  return [getLiveMatches, getUpcomingMatches, getRecentMatches, getMatch, getScorecard, getCommentary] as AiTool[];
 }

@@ -259,6 +259,45 @@ describe('planAskTools', () => {
     }
   });
 
+  it('routes home chips: live, upcoming India, top T20/ODI players', () => {
+    const tools = new Set([
+      ...available,
+      'get_live_matches',
+      'get_upcoming_matches',
+      'get_format_leaders',
+      'get_player_history',
+    ]);
+    expect(planAskTools('Which matches are live right now?', null, tools, { strict: true })[0]?.name).toBe(
+      'get_live_matches',
+    );
+    expect(planAskTools('अभी कौन से मैच लाइव हैं?', null, tools, { strict: true })[0]?.name).toBe('get_live_matches');
+    const upcoming = planAskTools('upcoming india match', null, tools, { strict: true });
+    expect(upcoming[0]?.name).toBe('get_upcoming_matches');
+    expect(JSON.parse(upcoming[0]!.arguments)).toMatchObject({ team: 'India' });
+    const t20 = planAskTools('Who are the top players in T20?', null, tools, { strict: true });
+    expect(t20[0]?.name).toBe('get_format_leaders');
+    expect(JSON.parse(t20[0]!.arguments)).toMatchObject({ format: 'T20', kind: 'batting' });
+    const odi = planAskTools('top players of ODI', null, tools, { strict: true });
+    expect(odi[0]?.name).toBe('get_format_leaders');
+    expect(JSON.parse(odi[0]!.arguments)).toMatchObject({ format: 'ODI' });
+  });
+
+  it('routes yesterday SL vs Pak / how-win fixture asks to get_recent_matches', () => {
+    const tools = new Set([...available, 'get_recent_matches', 'get_event_titles', 'get_match']);
+    for (const q of [
+      'how win SL vs pak match',
+      'kal jo match huva SL vs Pak uska details batao',
+      'kal जो match huva SL व Pak uska details batao',
+    ]) {
+      const calls = planAskTools(q, null, tools, { strict: true });
+      expect(calls[0]?.name, q).toBe('get_recent_matches');
+      expect(JSON.parse(calls[0]!.arguments), q).toMatchObject({
+        team1: expect.stringMatching(/sri lanka/i),
+        team2: expect.stringMatching(/pakistan/i),
+      });
+    }
+  });
+
   it('strips Hinglish particles and maps single-token stars', () => {
     expect(guessPlayerName('Rohit sharma ne ipl me kitne centry mare')).toBe('Rohit Sharma');
     expect(guessPlayerName('bumrah ne ipl me kitne wkt liye')).toBe('Jasprit Bumrah');

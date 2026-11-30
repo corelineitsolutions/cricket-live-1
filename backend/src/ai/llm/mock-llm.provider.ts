@@ -150,6 +150,51 @@ const RULES_WORDS =
 /** Tournament structure meta (match count / team count) — not Final-winner titles. */
 const TOURNAMENT_META_WORDS =
   /how\s+many\s+matches?\s+(?:are\s+)?(?:there\s+)?in|matches?\s+(?:are\s+)?(?:there\s+)?in\s+(?:a\s+|the\s+)?(?:world\s*cup|asia\s*cup|ipl|t20\s*world)|world\s*cup\s+have\s+\d+\s+match|how\s+many\s+teams?\s+(?:play|are\s+there|in)|teams?\s+play\s+in\s+(?:the\s+)?ipl|ipl\s+me\s+kitn[ae]\s+team/i;
+/** Live board list — no matchId required. */
+const LIVE_MATCHES_WORDS =
+  /(?:which|what|any|kitne|kaun\s*se|कौन\s*से)?\s*(?:matches?\s+)?(?:are\s+)?live(?:\s+right\s+now)?|live\s+matches?|अभी\s*(?:कौन\s*से\s*)?मैच\s*लाइव|लाइव\s*मैच/i;
+/** Upcoming fixtures — optional team (India). */
+const UPCOMING_MATCHES_WORDS =
+  /upcoming\s+(?:india\s+)?match|india(?:'?s)?\s+upcoming|next\s+(?:india\s+)?match|india\s+ki\s+next|next\s+match\s+kab|kab\s+(?:he|hai)\s*(?:next\s+)?match|भारत\s*के\s*upcoming|upcoming\s*मैच|आगामी\s*(?:भारत\s*)?मैच|india\s+schedule|भारत\s*(?:का|की)\s*(?:अगला|अगली)|अगला\s*मैच\s*कब/i;
+/** Yesterday / last-night finished fixture (not tournament Final winners). */
+const RECENT_MATCH_WORDS =
+  /\bkal\b|yesterday|last\s+night|last\s+match|recent\s+match|jo\s+match\s+huva|match\s+huva|हुआ|हुवा|कल\s*(?:का|के)?\s*मैच|पिछल[ाे]\s*मैच|uska\s+details|match\s+details|result\s+of\s+(?:the\s+)?match|who\s+won\s+(?:the\s+)?(?:sl|pak|ind|aus|eng)|how\s+win\s+\w+\s+vs/i;
+/** Career top players by format (not a named player lookup). */
+const TOP_FORMAT_PLAYERS_WORDS =
+  /top\s+players?(?:\s+of|\s+in)?\s*(?:t20|odi|test)|(?:t20|odi|test)\s*(?:me|mein|में)?\s*top\s+players?|टॉप\s*प्लेयर|best\s+players?(?:\s+in|\s+of)?\s*(?:t20|odi)/i;
+
+/** Require separators with spaces so "huva" does not match as "hu"+"v"+"a". */
+const TEAM_PAIR_RE =
+  /([A-Za-z][\w.'-]{0,24})\s+(?:vs\.?|v|versus|बनाम|व|और|aur)\s+([A-Za-z][\w.'-]{0,24})/i;
+
+const TEAM_CODE_EXPAND: Record<string, string> = {
+  sl: 'Sri Lanka',
+  pak: 'Pakistan',
+  ind: 'India',
+  aus: 'Australia',
+  eng: 'England',
+  nz: 'New Zealand',
+  sa: 'South Africa',
+  ban: 'Bangladesh',
+  afg: 'Afghanistan',
+  wi: 'West Indies',
+};
+
+function expandAskTeam(raw: string): string {
+  const key = raw.trim().toLowerCase().replace(/\./g, '');
+  return TEAM_CODE_EXPAND[key] ?? raw.trim();
+}
+
+function guessTeamPair(question: string): [string, string] | null {
+  const m = TEAM_PAIR_RE.exec(question) ?? TEAMS_VS.exec(question);
+  if (!m) return null;
+  const a = expandAskTeam(m[1].replace(/[.\-]+$/g, ''));
+  const b = expandAskTeam(m[2].replace(/[.\-]+$/g, ''));
+  if (a.length < 2 || b.length < 2) return null;
+  if (/^(match|details|result|score|the|a|an|kal|yesterday)$/i.test(a)) return null;
+  if (/^(match|details|result|score|the|a|an|kal|yesterday)$/i.test(b)) return null;
+  return [a, b];
+}
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
 export function isLiveMatchQuestion(question: string): boolean {
@@ -177,6 +222,7 @@ const TEAMS_VS = /([A-Z][\w']*(?:\s+[A-Z][\w']*){0,3})\s+(?:vs\.?|v|versus|ब�
 const NAME_PARTICLES = new Set(['de', 'van', 'du', 'der', 'la', 'le', 'da']);
 const NOT_A_NAME = new Set([
   'what', 'how', 'tell', 'show', 'give', 'is', 'does', 'did', 'who', 'which', 'career', 'record', 'records', 'stats', 'statistics',
+  'top', 'players', 'player', 'best',
   'odi', 't20', 't20i', 'test', 'ipl', 'me', 'the', 'in', 'of', 'a', 'an', 'to', 'for', 'from', 'with', 'this', 'that',
   'there', 'many', 'much', 'his', 'her', 'their', 'has', 'have', 'had', 'was', 'were', 'are', 'been', 'icc',
   'men', 'mens', "men's", 'women', 'womens', "women's", 'world', 'cup', 'wc', 'asia', 'champions', 'trophy', 'ashes',
@@ -403,6 +449,8 @@ function wantsPlayerHistory(question: string): boolean {
   if (NEXT_WICKET_WORDS.test(question)) return false;
   if (WIN_PROB_WORDS.test(question) || TOSS_WORDS.test(question) || CHASE_POSSIBLE_WORDS.test(question)) return false;
   if (FANTASY_WORDS.test(question) || RULES_WORDS.test(question) || TOURNAMENT_META_WORDS.test(question)) return false;
+  if (LIVE_MATCHES_WORDS.test(question) || UPCOMING_MATCHES_WORDS.test(question)) return false;
+  if (wantsFormatLeaders(question)) return false;
   if (
     TARGET_WORDS.test(question) ||
     CHASE_FINISH_WORDS.test(question) ||
@@ -418,13 +466,15 @@ function wantsPlayerHistory(question: string): boolean {
   const name = guessPlayerName(question);
   if (!name) return false;
   // Reject garbage names from template questions ("Specified Format", "S Result").
-  if (/^(Specified|Available|International|Distinguish|Compare|Two|Most|Wicketkeepers)\b/i.test(name)) return false;
+  if (/^(Specified|Available|International|Distinguish|Compare|Two|Most|Wicketkeepers|Top)\b/i.test(name)) return false;
   return PLAYER_HISTORY_WORDS.test(question) || EVENT_WORDS.test(question) || /centur|hundred|\b100\b|wickets?/i.test(question);
 }
 
 function wantsEventTitles(question: string): boolean {
   // "How many matches in a World Cup?" is structure meta, not trophy count.
   if (TOURNAMENT_META_WORDS.test(question)) return false;
+  // "kal SL vs Pak details" is a finished fixture, not trophy titles.
+  if (RECENT_MATCH_WORDS.test(question) && guessTeamPair(question)) return false;
   return EVENT_TITLES_WORDS.test(question) && (!!guessEvent(question) || EVENT_WORDS.test(question) || /\bipl\b|आयपीएल|आईपीएल/i.test(question));
 }
 
@@ -568,9 +618,31 @@ function parse(messages: LlmMessage[]): Parsed {
   };
 }
 
+function wantsFormatLeaders(question: string): { format: 'T20' | 'ODI' | 'Test'; kind: 'batting' | 'bowling' } | null {
+  if (!TOP_FORMAT_PLAYERS_WORDS.test(question) && !/top\s+(?:batters?|batsmen|bowlers?)\s+(?:in|of)\s+(?:t20|odi|test)/i.test(question)) {
+    return null;
+  }
+  const format = guessFormat(question);
+  if (!format) return null;
+  const kind = /bowl|wicket|गेंदबाज|विकेट/i.test(question) ? 'bowling' : 'batting';
+  return { format, kind };
+}
+
+function guessUpcomingTeam(question: string): string | null {
+  if (/\bindia\b|ind\b|bharat|भारत|इंडिया/i.test(question)) return 'India';
+  if (/\baustralia\b|\baus\b|ऑस्ट्रेलिया/i.test(question)) return 'Australia';
+  if (/\bengland\b|\beng\b|इंग्लैंड/i.test(question)) return 'England';
+  if (/\bpakistan\b|\bpak\b|पाकिस्तान/i.test(question)) return 'Pakistan';
+  return null;
+}
+
 function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
   const call = (name: string, args: Record<string, unknown>): LlmToolCall[] =>
     available.has(name) ? [{ id: 'mock_1', name, arguments: JSON.stringify(args) }] : [];
+  const formatLeaders = wantsFormatLeaders(p.question);
+  if (formatLeaders) {
+    return call('get_format_leaders', formatLeaders);
+  }
   const leaderKind = wantsEventLeaders(p.question);
   if (leaderKind) {
     return call('get_event_leaders', { ...iplArgs(p.question), kind: leaderKind });
@@ -815,6 +887,49 @@ export function planAskTools(
   if (p.matchId && TARGET_WORDS.test(p.question) && available.has('get_match')) {
     return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
+  // Live / upcoming / recent lists — no open match required (home chips + "kal SL vs Pak").
+  if (LIVE_MATCHES_WORDS.test(p.question) && available.has('get_live_matches')) {
+    return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
+  }
+  if (UPCOMING_MATCHES_WORDS.test(p.question) && available.has('get_upcoming_matches')) {
+    const team = guessUpcomingTeam(p.question);
+    return [
+      {
+        id: 'mock_1',
+        name: 'get_upcoming_matches',
+        arguments: JSON.stringify(team ? { team } : {}),
+      },
+    ];
+  }
+  // Finished fixture asks: "kal SL vs Pak", "how win SL vs pak match" — never event_titles / needs_match.
+  if (available.has('get_recent_matches')) {
+    const pair = guessTeamPair(p.question);
+    const wantsRecent =
+      RECENT_MATCH_WORDS.test(p.question) ||
+      (pair != null &&
+        EVENT_WINNER_WORDS.test(p.question) &&
+        !guessEvent(p.question) &&
+        !/\bipl\b|world\s*cup|word\s*cup|विश्व/i.test(p.question));
+    if (wantsRecent && pair) {
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_recent_matches',
+          arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
+        },
+      ];
+    }
+    if (wantsRecent && !pair) {
+      const team = guessUpcomingTeam(p.question);
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_recent_matches',
+          arguments: JSON.stringify(team ? { team } : {}),
+        },
+      ];
+    }
+  }
   // Archive only when this is clearly historical (and not a live projection ask).
   if (!(p.matchId && isLiveMatchQuestion(p.question))) {
     const history = planHistory(p, available);
@@ -826,7 +941,8 @@ export function planAskTools(
     wantsEventResults(p.question) ||
     wantsEventTitles(p.question) ||
     wantsEventLeaders(p.question) ||
-    wantsEventStandings(p.question)
+    wantsEventStandings(p.question) ||
+    wantsFormatLeaders(p.question)
   ) {
     return [];
   }
@@ -1141,6 +1257,142 @@ function bulletAnswer(points: Array<{ label: string; text: string }>): string {
 }
 
 /** Soft AllCric-style outlook — never invents an exact over for the next wicket. */
+function tierLabel(tier: string, hi: boolean): string {
+  if (tier === 'senior_men') return hi ? 'भारत पुरुष टीम' : "India's men's team";
+  if (tier === 'women') return hi ? 'भारत महिला टीम' : "India's women's team";
+  if (tier === 'u19') return hi ? 'भारत U19' : 'India U19';
+  return hi ? 'भारत' : 'India';
+}
+
+function formatUpcomingWhen(date: unknown, time: unknown): string {
+  return [str(date), str(time)].filter(Boolean).join(', ');
+}
+
+/** Finished fixture summary — "kal SL vs Pak details" / who won. */
+function describeRecentMatches(data: Record<string, unknown>, lang: Lang): string[] {
+  const hi = lang === 'hi';
+  const top = (data.top as Record<string, unknown> | null | undefined) ?? null;
+  const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
+  if (!top && matches.length === 0) {
+    const a = str(data.team1);
+    const b = str(data.team2);
+    return [
+      hi
+        ? a && b
+          ? `${a} बनाम ${b} का हालिया मैच फीड में नहीं मिला।`
+          : 'हालिया मैच फीड में नहीं मिला।'
+        : str(data.note) ||
+          (a && b ? `No recent ${a} vs ${b} match found in the feed.` : 'No recent matches found in the feed.'),
+    ];
+  }
+  const m = top ?? matches[0]!;
+  const vs = Array.isArray(m.teams) ? (m.teams as string[]).join(' vs ') : str(m.teams);
+  const when = formatUpcomingWhen(m.date, m.time);
+  const scoreBits = [
+    m.scoreA ? `${Array.isArray(m.teams) ? str((m.teams as string[])[0]) : 'A'} ${str(m.scoreA)}${m.oversA ? ` (${str(m.oversA)})` : ''}` : null,
+    m.scoreB ? `${Array.isArray(m.teams) ? str((m.teams as string[])[1]) : 'B'} ${str(m.scoreB)}${m.oversB ? ` (${str(m.oversB)})` : ''}` : null,
+  ].filter(Boolean);
+  const lines: string[] = [];
+  if (hi) {
+    lines.push(
+      `${vs}${m.matchType ? ` (${str(m.matchType)})` : ''} — ${str(m.statusDetail) || 'Completed'}` +
+        (when ? `, ${when}` : '') +
+        (m.series ? `. ${str(m.series)}` : '') +
+        '.',
+    );
+    if (scoreBits.length) lines.push(`स्कोर: ${scoreBits.join(', ')}.`);
+    if (m.result) lines.push(`नतीजा: ${str(m.result)}.`);
+    else lines.push('नतीजा फीड में साफ नहीं मिला — स्कोर ऊपर देखें।');
+  } else {
+    lines.push(
+      `${vs}${m.matchType ? ` (${str(m.matchType)})` : ''} — ${str(m.statusDetail) || 'Completed'}` +
+        (when ? `, ${when}` : '') +
+        (m.series ? `. ${str(m.series)}` : '') +
+        '.',
+    );
+    if (scoreBits.length) lines.push(`Score: ${scoreBits.join(', ')}.`);
+    if (m.result) lines.push(`Result: ${str(m.result)}.`);
+    else lines.push('Result text missing in the feed — see scores above.');
+  }
+  return lines;
+}
+
+/** AllCric-style short paragraphs for "India ki next match kab hai". */
+function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): string[] {
+  const hi = lang === 'hi';
+  const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
+  const team = str(data.team) || (hi ? 'टीम' : 'team');
+  if (matches.length === 0) {
+    return [
+      hi
+        ? `${team} के कोई upcoming मैच अभी फीड में नहीं मिले।`
+        : str(data.note) || `No upcoming matches found for ${team}.`,
+    ];
+  }
+
+  const nextSenior = (data.nextSenior as Record<string, unknown> | null | undefined) ?? null;
+  const nextAny = (data.nextAny as Record<string, unknown> | null | undefined) ?? matches[0] ?? null;
+  const lines: string[] = [];
+
+  const describeOne = (m: Record<string, unknown>, asPrimary: boolean): string => {
+    const tier = str(m.tier) || 'other';
+    const who = tierLabel(tier, hi);
+    const opp = str(m.opponent) || (Array.isArray(m.teams) ? str((m.teams as string[])[1]) : 'TBD');
+    const when = formatUpcomingWhen(m.date, m.time);
+    const fmt = str(m.matchType);
+    const series = str(m.series);
+    if (hi) {
+      return (
+        (asPrimary ? `${who} का अगला मैच ` : `${who} का मैच `) +
+        `${opp} के खिलाफ है` +
+        (when ? ` — ${when}` : '') +
+        (fmt ? ` (${fmt})` : '') +
+        (series ? `. सीरीज़: ${series}` : '.')
+      );
+    }
+    return (
+      (asPrimary ? `${who}: next match vs ` : `${who}: next up vs `) +
+      `${opp}` +
+      (when ? ` — ${when}` : '') +
+      (fmt ? ` (${fmt})` : '') +
+      (series ? `. Series: ${series}.` : '.')
+    );
+  };
+
+  // Prefer senior men's next fixture as the lead sentence (AllCric style).
+  if (nextSenior) {
+    lines.push(describeOne(nextSenior, true));
+    // Mention a nearer women / U19 fixture if it comes before the senior game.
+    const nearer = matches.find((m) => {
+      if (m === nextSenior) return false;
+      const tier = str(m.tier);
+      if (tier !== 'women' && tier !== 'u19') return false;
+      const a = Number(m.sortKey);
+      const b = Number(nextSenior.sortKey);
+      return Number.isFinite(a) && Number.isFinite(b) && a < b;
+    });
+    if (nearer) {
+      lines.push(
+        hi
+          ? `इससे पहले: ${describeOne(nearer, false)}`
+          : `Sooner than that: ${describeOne(nearer, false)}`,
+      );
+    } else {
+      // Still surface the closest other India side if useful.
+      const other = matches.find((m) => m !== nextSenior && (str(m.tier) === 'women' || str(m.tier) === 'u19'));
+      if (other) lines.push(describeOne(other, false));
+    }
+  } else if (nextAny) {
+    lines.push(describeOne(nextAny, true));
+    for (const m of matches.slice(1, 3)) {
+      if (m === nextAny) continue;
+      lines.push(describeOne(m, false));
+    }
+  }
+
+  return lines;
+}
+
 function describeNextWicketOutlook(m: Record<string, unknown>, lang: Lang): string[] {
   const current = m.current as Record<string, unknown> | null;
   const batsmen = (m.batsmen as Array<Record<string, unknown>> | undefined) ?? [];
@@ -1335,6 +1587,7 @@ const HISTORY_TOOLS = new Set([
   'get_event_results',
   'get_event_titles',
   'get_event_leaders',
+  'get_format_leaders',
   'get_event_standings',
   'get_event_team_matches',
   'get_event_extremes',
@@ -1573,6 +1826,32 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
       else if (data.kind === 'sixes') lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.sixes)} sixes`);
       else if (data.kind === 'fours') lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.fours)} fours`);
       else if (data.kind === 'hundreds') lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.hundreds)} hundreds`);
+      else lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.runs)} runs`);
+    }
+  } else if (name === 'get_format_leaders') {
+    const top = data.top as Record<string, unknown> | undefined;
+    const fmt = str(data.format) || 'T20';
+    if (!top) {
+      lines.push(
+        hi
+          ? `${fmt} के टॉप प्लेयर संग्रह में नहीं मिले।`
+          : `No top ${fmt} players found in the archive.`,
+      );
+    } else if (data.kind === 'bowling') {
+      lines.push(
+        hi
+          ? `${fmt} (अंतरराष्ट्रीय) में सबसे अधिक विकेट: ${str(top.player)} — ${str(top.wickets)}.`
+          : `Most wickets in international ${fmt}: ${str(top.player)} — ${str(top.wickets)}.`,
+      );
+    } else {
+      lines.push(
+        hi
+          ? `${fmt} (अंतरराष्ट्रीय) में सबसे अधिक रन: ${str(top.player)} — ${str(top.runs)} रन.`
+          : `Most runs in international ${fmt}: ${str(top.player)} — ${str(top.runs)} runs.`,
+      );
+    }
+    for (const row of ((data.leaders as Array<Record<string, unknown>> | undefined) ?? []).slice(0, 5)) {
+      if (data.kind === 'bowling') lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.wickets)} wickets`);
       else lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.runs)} runs`);
     }
   } else if (name === 'get_event_team_matches') {
@@ -1905,39 +2184,19 @@ function compose(p: Parsed): string {
         }
       } else if (TARGET_WORDS.test(p.question)) {
         const estTarget = data.estimatedChaseTargetIfFinishNearProjection ?? data.projectedScore;
-        const method = str(data.projectionMethod);
-        const how =
-          method === 'blended_latiyal_and_crr'
-            ? lang === 'hi'
-              ? ` (Latiyal prediction ${str(data.latiyalProjectedScore)} + current RR ${str(data.crrProjectedScore)})`
-              : ` (Latiyal prediction ${str(data.latiyalProjectedScore)} + current RR ${str(data.crrProjectedScore)})`
-            : method === 'latiyal_projection'
-              ? lang === 'hi'
-                ? ' (Latiyal live projection)'
-                : ' (Latiyal live projection)'
-              : lang === 'hi'
-                ? ' (current RR × remaining overs)'
-                : ' (current RR × remaining overs)';
         lines.push(
           lang === 'hi'
-            ? `Abhi is pace se estimated target around ${str(estTarget)} ho sakta hai${how}. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}). Sirf estimate.`
-            : `Estimated target about ${str(estTarget)}${how}. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}). Estimate only.`,
+            ? `Abhi is pace se estimated target around ${str(estTarget)} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}). Sirf estimate.`
+            : `Estimated target about ${str(estTarget)}. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}). Estimate only.`,
         );
       } else {
-        const method = str(data.projectionMethod);
-        const how =
-          method === 'blended_latiyal_and_crr' || method === 'latiyal_projection'
-            ? lang === 'hi'
-              ? ' (Latiyal + RR)'
-              : ' (Latiyal + RR)'
-            : '';
         lines.push(
           lang === 'hi'
-            ? `Anumanit score lagbhag ${str(data.projectedScore)}${how} — abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}.`
-            : `Projected score about ${str(data.projectedScore)}${how} (now ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}).`,
+            ? `Anumanit score lagbhag ${str(data.projectedScore)} — abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}.`
+            : `Projected score about ${str(data.projectedScore)} (now ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}).`,
         );
       }
-      // Never show Latiyal session "next N balls" during a chase — it is not balls remaining in the innings.
+      // Optional next-balls tip during 1st innings — never brand the feed vendor in the reply.
       if (!data.chaseActive && data.nextBallsWindow && typeof data.nextBallsWindow === 'object') {
         const win = data.nextBallsWindow as { balls?: unknown; runs?: unknown };
         const tipBalls = Number(win.balls);
@@ -1945,8 +2204,8 @@ function compose(p: Parsed): string {
         if (Number.isFinite(tipBalls) && tipBalls > 0 && tipBalls <= 60) {
           lines.push(
             lang === 'hi'
-              ? `Latiyal session tip: agle ${str(win.balls)} balls me ~${str(win.runs)} runs (estimate).`
-              : `Latiyal session tip: ~${str(win.runs)} runs in the next ${str(win.balls)} balls (estimate).`,
+              ? `Agle ${str(win.balls)} balls me ~${str(win.runs)} runs ban sakte hain (estimate).`
+              : `About ${str(win.runs)} runs possible in the next ${str(win.balls)} balls (estimate).`,
           );
         }
       }
@@ -1987,8 +2246,8 @@ function compose(p: Parsed): string {
       } else if (!data.available) {
         lines.push(
           lang === 'hi'
-            ? `Pehle ${str(data.oversRequested)} overs ka estimate abhi nahi ban saka — live RR / Latiyal prediction missing. Abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov).`
-            : `Could not estimate first ${str(data.oversRequested)} overs yet — need live RR or Latiyal prediction fields. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov).`,
+            ? `Pehle ${str(data.oversRequested)} overs ka estimate abhi nahi ban saka — live RR / projection fields missing. Abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov).`
+            : `Could not estimate first ${str(data.oversRequested)} overs yet — need live RR or projection fields. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov).`,
         );
       } else if (data.mode === 'actual' || data.phaseDone) {
         lines.push(
@@ -2007,25 +2266,19 @@ function compose(p: Parsed): string {
             : lang === 'hi'
               ? ' overs'
               : ' overs';
-        const how =
-          method === 'latiyal_session'
-            ? ' (Latiyal session s_min–s_max)'
-            : method === 'latiyal_projected_score'
-              ? ' (Latiyal projected_score)'
-              : ' (live RR fallback)';
         // Incomplete milestone (e.g. ask first 40 while on 34.2) — never claim a finished total.
         lines.push(
           lang === 'hi'
-            ? `Pehle ${str(data.oversRequested)}${phaseWord} abhi complete nahi hue — ${str(data.team)} abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov). Pehle ${str(data.oversRequested)} overs me roughly ${str(data.rangeText)} runs nikal sakte hain (mid ${str(data.estimatedPhaseTotalMid)})${how}.`
-            : `First ${str(data.oversRequested)}${phaseWord} are not finished yet — ${str(data.team)} are ${str(data.currentScore)}/${str(data.wickets ?? '-')} after ${str(data.currentOvers)} overs. About ${str(data.rangeText)} runs possible through the first ${str(data.oversRequested)} overs (mid ${str(data.estimatedPhaseTotalMid)})${how}.`,
+            ? `Pehle ${str(data.oversRequested)}${phaseWord} abhi complete nahi hue — ${str(data.team)} abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov). Pehle ${str(data.oversRequested)} overs me roughly ${str(data.rangeText)} runs nikal sakte hain (mid ${str(data.estimatedPhaseTotalMid)}).`
+            : `First ${str(data.oversRequested)}${phaseWord} are not finished yet — ${str(data.team)} are ${str(data.currentScore)}/${str(data.wickets ?? '-')} after ${str(data.currentOvers)} overs. About ${str(data.rangeText)} runs possible through the first ${str(data.oversRequested)} overs (mid ${str(data.estimatedPhaseTotalMid)}).`,
         );
         // Only show session remaining tip when we actually used that same session market.
         if (method === 'latiyal_session' && data.nextBallsWindow && typeof data.nextBallsWindow === 'object') {
           const win = data.nextBallsWindow as { balls?: unknown; runs?: unknown };
           lines.push(
             lang === 'hi'
-              ? `Is ${str(data.oversRequested)}-over session me ~${str(win.balls)} balls bachi, ~${str(win.runs)} runs aur (Latiyal).`
-              : `~${str(win.runs)} more runs in the remaining ~${str(win.balls)} balls of this ${str(data.oversRequested)}-over session (Latiyal).`,
+              ? `Is ${str(data.oversRequested)}-over session me ~${str(win.balls)} balls bachi, ~${str(win.runs)} runs aur.`
+              : `~${str(win.runs)} more runs in the remaining ~${str(win.balls)} balls of this ${str(data.oversRequested)}-over session.`,
           );
         }
       }
@@ -2049,8 +2302,8 @@ function compose(p: Parsed): string {
       if (feedWin?.balls != null && feedWin?.runs != null) {
         lines.push(
           lang === 'hi'
-            ? `Latiyal session: next ${str(feedWin.balls)} balls ~${str(feedWin.runs)} runs.`
-            : `Latiyal session: next ${str(feedWin.balls)} balls ~${str(feedWin.runs)} runs.`,
+            ? `Agle ${str(feedWin.balls)} balls me ~${str(feedWin.runs)} runs ban sakte hain.`
+            : `About ${str(feedWin.runs)} runs possible in the next ${str(feedWin.balls)} balls.`,
         );
       }
     } else if (name === 'get_live_matches') {
@@ -2060,6 +2313,10 @@ function compose(p: Parsed): string {
         lines.push(lang === 'hi' ? `अभी ${matches.length} मैच लाइव हैं:` : `${matches.length} match(es) live now:`);
         for (const m of matches.slice(0, 5)) lines.push(`- ${describeMatch(m, lang)}`);
       }
+    } else if (name === 'get_upcoming_matches') {
+      lines.push(...describeUpcomingMatches(data, lang));
+    } else if (name === 'get_recent_matches') {
+      lines.push(...describeRecentMatches(data, lang));
     } else if (name === 'get_match') {
       if (NEXT_WICKET_WORDS.test(p.question)) {
         lines.push(...describeNextWicketOutlook(data, lang));

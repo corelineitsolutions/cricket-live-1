@@ -54,7 +54,14 @@ describe('ai-suggestions', () => {
   it('returns general chips without a match', () => {
     const res = generalSuggestions('en');
     expect(res.phase).toBe('general');
-    expect(res.questions.some((q) => /IPL 2025|IPL 2026/i.test(q.question))).toBe(true);
+    expect(res.questions).toHaveLength(6);
+    const text = res.questions.map((q) => q.question).join(' | ');
+    expect(text).toMatch(/IPL 2026/i);
+    expect(text).toMatch(/top players in T20/i);
+    expect(text).toMatch(/top players in ODI/i);
+    expect(text).toMatch(/T20 World Cup/i);
+    expect(text).toMatch(/ODI World Cup/i);
+    expect(text).toMatch(/Upcoming India/i);
   });
 
   it('1st innings chips drop projected/20-over duplicates and stay at 6', () => {

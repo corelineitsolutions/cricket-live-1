@@ -92,12 +92,12 @@ function firstOversChip(n: number, language: SuggestionLanguage): SuggestionItem
 /** Chip questions when the user is not on a match screen. */
 export function generalSuggestions(language: SuggestionLanguage): SuggestionsResult {
   const questions = [
-    q('g-ipl-2025', 'Who won IPL 2025?', 'IPL 2025 कौन जीता?', language),
-    q('g-orange-2026', 'Who is leading the Orange Cap in IPL 2026?', 'IPL 2026 में ऑरेंज कैप में कौन आगे है?', language),
-    q('g-purple-2026', 'Who has the most wickets in IPL 2026?', 'IPL 2026 में सबसे ज्यादा विकेट किसके पास हैं?', language),
-    q('g-t20-wc-2024', 'Who won the T20 World Cup 2024?', 'T20 विश्व कप 2024 कौन जीता?', language),
-    q('g-kohli-ipl', 'How many hundreds has Virat Kohli scored in the IPL?', 'विराट कोहली ने IPL में कितने शतक लगाए?', language),
-    q('g-live', 'Which matches are live right now?', 'अभी कौन से मैच लाइव हैं?', language),
+    q('g-ipl-2026', 'Who won IPL 2026?', 'IPL 2026 कौन जीता?', language),
+    q('g-top-t20', 'Who are the top players in T20?', 'T20 में टॉप प्लेयर कौन हैं?', language),
+    q('g-top-odi', 'Who are the top players in ODI?', 'ODI में टॉप प्लेयर कौन हैं?', language),
+    q('g-t20-wc', 'Who won the T20 World Cup?', 'T20 विश्व कप कौन जीता?', language),
+    q('g-odi-wc', 'Who won the ODI World Cup?', 'ODI विश्व कप कौन जीता?', language),
+    q('g-india-upcoming', 'Upcoming India matches?', 'भारत के upcoming मैच कौन से हैं?', language),
   ];
   return {
     language,

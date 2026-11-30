@@ -147,6 +147,12 @@ export function intentToToolCalls(
       args.kind = p.leaderKind ?? 'batting';
       return [call('intent_1', 'get_event_leaders', args)];
     }
+    case 'format_leaders': {
+      if (!has('get_format_leaders')) return [];
+      const format = p.format ?? guessFormat(question);
+      if (!format) return [];
+      return [call('intent_1', 'get_format_leaders', { format, kind: p.leaderKind === 'bowling' ? 'bowling' : 'batting' })];
+    }
     case 'event_standings': {
       if (!has('get_event_standings')) return [];
       const args = eventArgs(question, p);
@@ -163,6 +169,21 @@ export function intentToToolCalls(
       return matchId && has('get_venue_history') ? [call('intent_1', 'get_venue_history', { matchId })] : [];
     case 'live_matches':
       return has('get_live_matches') ? [call('intent_1', 'get_live_matches', {})] : [];
+    case 'upcoming_matches': {
+      if (!has('get_upcoming_matches')) return [];
+      const team =
+        /\bindia\b|ind\b|bharat|भारत|इंडिया/i.test(question)
+          ? 'India'
+          : /\baustralia\b|\baus\b/i.test(question)
+            ? 'Australia'
+            : null;
+      return [call('intent_1', 'get_upcoming_matches', team ? { team } : {})];
+    }
+    case 'recent_matches': {
+      if (!has('get_recent_matches')) return [];
+      if (p.team1 && p.team2) return [call('intent_1', 'get_recent_matches', { team1: p.team1, team2: p.team2 })];
+      return [call('intent_1', 'get_recent_matches', {})];
+    }
     default:
       return [];
   }

@@ -13,6 +13,9 @@ Allowed intent values: ${AI_INTENTS.join(', ')}.
 Rules:
 - domain=other and intent=out_of_domain for non-cricket topics (weather, politics, etc.).
 - needs_match=true for live match questions: RRR, chase chance, win chance, target, next overs, commentary, scorecard, batters, next wicket.
+- live_matches = which matches are live now. needs_match=false.
+- upcoming_matches = upcoming fixtures / India's next match. needs_match=false.
+- format_leaders = top players in T20/ODI/Test (career). needs_match=false.
 - required_run_rate = only "required run rate / RRR / kitne run per over chahiye" math from the live chase.
 - win_probability = who wins / can they chase / likely to win / jit sakta (NOT required_run_rate).
 - project_next_overs = runs in NEXT N overs or NEXT N balls; set parameters.overs or ballsRemaining; needs_match=true. NOT "first 6 overs".

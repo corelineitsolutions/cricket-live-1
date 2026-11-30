@@ -498,6 +498,77 @@ export class HistoryQueryService {
   }
 
   /**
+   * Career leaders by format from Cricsheet aggregates (international T20I / ODI / Test).
+   * Used for "top players in T20/ODI" chips — not official ICC rankings.
+   */
+  async formatLeaders(
+    format: HistoryFormat,
+    opts: { kind?: 'batting' | 'bowling'; gender?: 'male' | 'female' | null; limit?: number } = {},
+  ) {
+    const kind = opts.kind === 'bowling' ? 'bowling' : 'batting';
+    const gender = opts.gender ?? 'male';
+    const limit = Math.min(Math.max(opts.limit ?? 5, 1), 10);
+    const matchTypes = format === 'T20' ? ['IT20'] : format === 'ODI' ? ['ODI'] : FORMAT_MATCH_TYPES[format];
+    if (kind === 'bowling') {
+      const rows = await this.prisma.histAggPlayerBowling.findMany({
+        where: { matchType: { in: matchTypes }, gender, teamType: 'international' },
+        orderBy: [{ wickets: 'desc' }, { runsConceded: 'asc' }],
+        take: limit,
+      });
+      const people = await this.prisma.histPerson.findMany({
+        where: { id: { in: rows.map((r) => r.personId) } },
+        select: { id: true, name: true },
+      });
+      const byId = new Map(people.map((p) => [p.id, p.name]));
+      const leaders = rows.map((r, index) => ({
+        rank: index + 1,
+        personId: r.personId,
+        player: byId.get(r.personId) ?? r.personId,
+        wickets: r.wickets,
+        matches: r.innings,
+        economy: ratio(r.runsConceded, r.legalBalls, 6),
+      }));
+      return {
+        kind: 'bowling' as const,
+        format,
+        gender,
+        scope: 'international',
+        leaders,
+        top: leaders[0] ?? null,
+        note: leaders.length ? undefined : `No ${format} bowling leaders in the archive.`,
+      };
+    }
+    const rows = await this.prisma.histAggPlayerBatting.findMany({
+      where: { matchType: { in: matchTypes }, gender, teamType: 'international' },
+      orderBy: { runs: 'desc' },
+      take: limit,
+    });
+    const people = await this.prisma.histPerson.findMany({
+      where: { id: { in: rows.map((r) => r.personId) } },
+      select: { id: true, name: true },
+    });
+    const byId = new Map(people.map((p) => [p.id, p.name]));
+    const leaders = rows.map((r, index) => ({
+      rank: index + 1,
+      personId: r.personId,
+      player: byId.get(r.personId) ?? r.personId,
+      runs: r.runs,
+      matches: r.matches,
+      average: ratio(r.runs, r.innings - r.notOuts),
+      strikeRate: ratio(r.runs, r.ballsFaced, 100),
+    }));
+    return {
+      kind: 'batting' as const,
+      format,
+      gender,
+      scope: 'international',
+      leaders,
+      top: leaders[0] ?? null,
+      note: leaders.length ? undefined : `No ${format} batting leaders in the archive.`,
+    };
+  }
+
+  /**
    * Tournament batting / bowling leaders for an event (e.g. most runs or wickets in World Cup 2019).
    * Fixed SQL with bound parameters only — archive totals, not official ICC leaderboards.
    */

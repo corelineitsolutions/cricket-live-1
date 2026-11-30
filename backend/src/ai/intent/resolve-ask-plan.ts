@@ -30,6 +30,7 @@ const ARCHIVE_TOOL_NAMES = new Set([
   'get_event_results',
   'get_event_titles',
   'get_event_leaders',
+  'get_format_leaders',
   'get_event_standings',
   'get_event_team_matches',
   'get_event_extremes',
@@ -50,9 +51,9 @@ export function shouldPreferIntentClassifier(question: string): boolean {
   // Clear live projection / target / next-overs with a match open — skip classifier.
   if (isLiveMatchQuestion(q)) return false;
 
-  // Clear archive tournament winner / leaders — keep deterministic (Hindi + typos).
+  // Clear archive tournament winner / leaders / fixtures — keep deterministic (Hindi + typos).
   if (
-    /who\s+won|who\s+win|जीता|विजेता|kon\s+jit|kaun\s+jit|koun\s+jit|world\s*cup|word\s*cup|विश्व\s*कप|\bipl\b|आयपीएल|आईपीएल|orange\s*cap|purple\s*cap|most\s+wickets?|most\s+runs?/i.test(
+    /who\s+won|who\s+win|how\s+win|जीता|विजेता|kon\s+jit|kaun\s+jit|koun\s+jit|world\s*cup|word\s*cup|विश्व\s*कप|\bipl\b|आयपीएल|आईपीएल|orange\s*cap|purple\s*cap|most\s+wickets?|most\s+runs?|top\s+players?|upcoming|live\s+matches?|लाइव\s*मैच|\bkal\b|yesterday|last\s+night|match\s+huva|uska\s+details|next\s+match/i.test(
       q,
     )
   ) {
@@ -115,6 +116,16 @@ export async function resolveAskPlan(input: {
   const deterministic = planAskTools(question, matchId, available, { strict: true });
   if (isExactArithmeticPlan(deterministic)) {
     return { calls: deterministic, source: 'arithmetic' };
+  }
+
+  // Fixture boards (live / upcoming / recent) never need an open match — skip classifier.
+  if (
+    deterministic.length > 0 &&
+    deterministic.every((c) =>
+      c.name === 'get_live_matches' || c.name === 'get_upcoming_matches' || c.name === 'get_recent_matches',
+    )
+  ) {
+    return { calls: deterministic, source: 'deterministic' };
   }
 
   // With a match open, live projection/target/RRR/win/toss win over the classifier

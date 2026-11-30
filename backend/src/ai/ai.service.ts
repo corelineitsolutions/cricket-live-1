@@ -69,7 +69,7 @@ export class AiService {
   ) {
     this.matches = matches;
     const tools = new AiToolRegistry([
-      ...createLiveTools(matches, details),
+      ...createLiveTools(matches, details, feeds),
       requiredRateTool,
       ...createPredictionTools(matches, feeds, config.aiHistoryEnabled ? { history, identity } : {}),
       ...(config.aiHistoryEnabled ? createHistoryTools(history, identity, matches) : []),
