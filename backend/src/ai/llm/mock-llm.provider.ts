@@ -1953,7 +1953,14 @@ function compose(p: Parsed): string {
       lines.push(lang === 'hi' ? 'मुझे इसका उत्तर देने के लिए डेटा नहीं मिला।' : 'I could not find data to answer that.');
     }
   }
-  return lines.join('\n');
+  // One clean paragraph for the app chat bubble (no ragged multi-line blocks).
+  return lines
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+([,.!?])/g, '$1')
+    .replace(/\.\s*\./g, '.')
+    .trim();
 }
 
 /** Deterministic provider for development and a ₹0 budget: picks tools by keywords, answers from templates. */

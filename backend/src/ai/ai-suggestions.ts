@@ -47,13 +47,29 @@ export function completedWholeOvers(overs: number | null | undefined): number {
 }
 
 /**
- * Next "first N overs" chip for this format.
- * T20: 6 → 10 → 15 → 20 (never above 20). ODI: 10 → 20 → 30 → 40 → 50.
- * Returns null when that innings length is already done.
+ * Over-milestone chips (first N overs) by format + innings.
+ * T20 1st: 1 → 10 → 15 → 20. T20 chase: 6 → 10 → 15.
+ * ODI 1st: 10 → 15 → … → 50. ODI chase: 10 → 15 → … → 30.
+ * Test: 5 → 10 → 15 → … (every 5).
  */
-export function nextFirstOversTarget(format: SuggestionFormat, oversCompleted: number): number | null {
-  const steps =
-    format === 'T20' ? [6, 10, 15, 20] : format === 'ODI' ? [10, 20, 30, 40, 50] : format === 'Test' ? [6, 10, 15] : [6, 10];
+export function nextFirstOversTarget(
+  format: SuggestionFormat,
+  oversCompleted: number,
+  chase = false,
+): number | null {
+  let steps: number[];
+  if (format === 'T20') {
+    steps = chase ? [6, 10, 15] : [1, 10, 15, 20];
+  } else if (format === 'ODI') {
+    steps = [];
+    const max = chase ? 30 : 50;
+    for (let n = 10; n <= max; n += 5) steps.push(n);
+  } else if (format === 'Test') {
+    steps = [];
+    for (let n = 5; n <= 90; n += 5) steps.push(n);
+  } else {
+    steps = chase ? [6, 10, 15] : [6, 10, 15, 20];
+  }
   for (const n of steps) {
     if (oversCompleted < n) return n;
   }
@@ -94,16 +110,22 @@ export function generalSuggestions(language: SuggestionLanguage): SuggestionsRes
   };
 }
 
-/** Chip questions for a match screen — format + innings phase + overs-aware. */
+/**
+ * Live match Ask chips — situational questions (not live-screen duplicates like
+ * projected score / RRR / runs needed / target).
+ *
+ * 1st innings: target might set → batter → win% → H2H → next wicket → dew → first-N → top scorer
+ * Chase: win% → first-N → next wicket → strong position → H2H → top scorer → batter
+ */
 export function matchSuggestions(match: MatchDto, language: SuggestionLanguage): SuggestionsResult {
   const format = classifyFormat(match.matchType);
   const phase = matchPhase(match);
   const a = teamLabel(match.localTeam);
   const b = teamLabel(match.visitorTeam);
   const bat = battingLabel(match) ?? a;
-  const chase = isChasePhase(match);
+  const chase = isChasePhase(match) || phase === 'chase';
   const oversDone = completedWholeOvers(match.overs);
-  const firstN = nextFirstOversTarget(format, oversDone);
+  const firstN = nextFirstOversTarget(format, oversDone, chase);
   const questions: SuggestionItem[] = [];
 
   if (phase === 'finished') {
@@ -113,42 +135,43 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
       q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड क्या है?`, language),
       q('m-venue', "Show this ground's record from the Cricsheet archive", 'इस मैदान का Cricsheet रिकॉर्ड दिखाओ', language),
     );
-  } else if (chase || phase === 'chase') {
-    if (chase) {
-      questions.push(
-        q('m-rrr', `How many runs per over does ${bat} need?`, `${bat} को प्रति ओवर कितने रन चाहिए?`, language),
-        q('m-need', `How many runs does ${bat} still need?`, `${bat} को अभी कितने रन और चाहिए?`, language),
-      );
-      if (format !== 'Test') {
-        questions.push(q('m-target', `What is the target for ${bat}?`, `${bat} का target क्या है?`, language));
-      }
-    }
+  } else if (chase) {
+    // Image 2: drop RRR / runs-needed / target (already on live screen).
     questions.push(
       q('m-win', `What is the win chance for ${a} vs ${b}?`, `${a} बनाम ${b} की जीत संभावना क्या है?`, language),
     );
     if (firstN != null) questions.push(firstOversChip(firstN, language));
-    questions.push(q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language));
-  } else if (phase === 'first_innings') {
     questions.push(
-      q('m-proj', `What is the projected score for ${bat}?`, `${bat} का अनुमानित स्कोर क्या है?`, language),
-      q('m-est-target', `What target might ${bat} set?`, `${bat} कितना target दे सकता है?`, language),
+      q('m-next-wkt', 'Next wicket kab hoga?', 'अगला विकेट कब होगा?', language),
+      q(
+        'm-strong',
+        'Which team is in a strong position right now?',
+        'अभी कौन सी टीम मजबूत स्थिति में है?',
+        language,
+      ),
+      q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड?`, language),
+      q('m-scorecard', 'Who is the top scorer on the scorecard?', 'स्कोरकार्ड पर टॉप स्कोरर कौन है?', language),
+      q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language),
     );
-    if (firstN != null) questions.push(firstOversChip(firstN, language));
+  } else if (phase === 'first_innings') {
+    // Image 1: drop projected score + bare "first 20 / score in 20" duplicates.
     questions.push(
+      q('m-est-target', `What target might ${bat} set?`, `${bat} कितना target दे सकता है?`, language),
       q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language),
       q('m-win', `What is the win chance for ${a} vs ${b}?`, `${a} बनाम ${b} की जीत संभावना क्या है?`, language),
+      q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड?`, language),
+      q('m-next-wkt', 'Next wicket kab hoga?', 'अगला विकेट कब होगा?', language),
+      q(
+        'm-dew',
+        'Will dew help the side batting second?',
+        'ओस दूसरी पारी में बल्लेबाजी करने वाली टीम की मदद करेगी?',
+        language,
+      ),
     );
-    // Full-innings projection chip — never above format length (T20 ≤ 20, ODI ≤ 50).
-    if (format === 'ODI' && oversDone < 50) {
-      questions.push(
-        q('m-50', `What score might ${bat} reach in 50 overs?`, `${bat} 50 ओवर में कितना स्कोर कर सकता है?`, language),
-      );
-    }
-    if (format === 'T20' && oversDone < 20) {
-      questions.push(
-        q('m-20', `What score might ${bat} reach in 20 overs?`, `${bat} 20 ओवर में कितना स्कोर कर सकता है?`, language),
-      );
-    }
+    if (firstN != null) questions.push(firstOversChip(firstN, language));
+    questions.push(
+      q('m-scorecard', 'Who is the top scorer on the scorecard?', 'स्कोरकार्ड पर टॉप स्कोरर कौन है?', language),
+    );
   } else {
     questions.push(
       q('m-toss', `Who might win the toss, ${a} or ${b}?`, `टॉस कौन जीत सकता है, ${a} या ${b}?`, language),
@@ -157,11 +180,6 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
       q('m-venue', "Show this ground's record from the Cricsheet archive", 'इस मैदान का Cricsheet रिकॉर्ड दिखाओ', language),
     );
   }
-
-  questions.push(
-    q('m-h2h-extra', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड?`, language),
-    q('m-scorecard', 'Who is the top scorer on the scorecard?', 'स्कोरकार्ड पर टॉप स्कोरर कौन है?', language),
-  );
 
   const seen = new Set<string>();
   const unique = questions.filter((item) => {

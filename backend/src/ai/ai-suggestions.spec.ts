@@ -57,71 +57,79 @@ describe('ai-suggestions', () => {
     expect(res.questions.some((q) => /IPL 2025|IPL 2026/i.test(q.question))).toBe(true);
   });
 
-  it('does not suggest required-rate / target chips in the first innings', () => {
+  it('1st innings chips drop projected/20-over duplicates and add situational asks', () => {
     const res = matchSuggestions(baseMatch({ overs: 12.3 }), 'en');
     expect(res.phase).toBe('first_innings');
     expect(res.format).toBe('ODI');
     const text = res.questions.map((q) => q.question).join(' | ');
-    expect(text).toMatch(/projected score/i);
+    expect(text).not.toMatch(/projected score/i);
+    expect(text).not.toMatch(/reach in 50 overs|reach in 20 overs/i);
     expect(text).toMatch(/target might/i);
-    expect(text).not.toMatch(/runs per over.*need/i);
-    expect(text).toMatch(/50 overs/i);
-    expect(text).toMatch(/first 20 overs/i);
-    expect(text).not.toMatch(/next 6 overs/i);
+    expect(text).toMatch(/current batter/i);
+    expect(text).toMatch(/head-to-head/i);
+    expect(text).toMatch(/next wicket/i);
+    expect(text).toMatch(/dew help/i);
+    expect(text).toMatch(/first 15 overs/i);
   });
 
-  it('T20 first-overs chips progress 6 → 10 and never above 20', () => {
+  it('T20 first-overs milestones are 1 → 10 → 15 → 20', () => {
     expect(completedWholeOvers(5.4)).toBe(5);
-    expect(nextFirstOversTarget('T20', 0)).toBe(6);
-    expect(nextFirstOversTarget('T20', 6)).toBe(10);
-    expect(nextFirstOversTarget('T20', 10)).toBe(15);
-    expect(nextFirstOversTarget('T20', 19)).toBe(20);
-    expect(nextFirstOversTarget('T20', 20)).toBeNull();
+    expect(nextFirstOversTarget('T20', 0, false)).toBe(1);
+    expect(nextFirstOversTarget('T20', 1, false)).toBe(10);
+    expect(nextFirstOversTarget('T20', 10, false)).toBe(15);
+    expect(nextFirstOversTarget('T20', 19, false)).toBe(20);
+    expect(nextFirstOversTarget('T20', 20, false)).toBeNull();
+    expect(nextFirstOversTarget('T20', 0, true)).toBe(6);
+    expect(nextFirstOversTarget('T20', 6, true)).toBe(10);
+    expect(nextFirstOversTarget('T20', 15, true)).toBeNull();
 
-    const early = matchSuggestions(baseMatch({ matchType: 'T20', overs: 3.2, innings: [{ inning: 1, teamSportmonksId: 1, score: 40, wickets: 1, overs: 3.2 }] }), 'en');
-    expect(early.questions.map((q) => q.question).join(' ')).toMatch(/first 6 overs/i);
-    expect(early.questions.map((q) => q.question).join(' ')).not.toMatch(/50 overs|next 6/i);
-
-    const mid = matchSuggestions(baseMatch({ matchType: 'T20', overs: 7.1, innings: [{ inning: 1, teamSportmonksId: 1, score: 70, wickets: 2, overs: 7.1 }] }), 'en');
-    expect(mid.questions.map((q) => q.question).join(' ')).toMatch(/first 10 overs/i);
-  });
-
-  it('ODI first-overs chips reach 40 while innings is at 34 overs', () => {
-    expect(nextFirstOversTarget('ODI', 34)).toBe(40);
-    const odi = matchSuggestions(
+    const early = matchSuggestions(
       baseMatch({
-        matchType: 'ODI',
-        overs: 34.2,
-        innings: [{ inning: 1, teamSportmonksId: 1, score: 142, wickets: 8, overs: 34.2 }],
+        matchType: 'T20',
+        overs: 0.2,
+        innings: [{ inning: 1, teamSportmonksId: 1, score: 4, wickets: 0, overs: 0.2 }],
       }),
       'en',
     );
-    expect(odi.questions.map((q) => q.question).join(' ')).toMatch(/first 40 overs/i);
+    expect(early.questions.map((q) => q.question).join(' ')).toMatch(/first 1 overs/i);
+    expect(early.questions.map((q) => q.question).join(' ')).not.toMatch(/projected score|reach in 20/i);
   });
 
-  it('suggests chase chips including required rate in the second innings', () => {
+  it('ODI first-overs chips step by 5 from 10 to 50; chase stops at 30', () => {
+    expect(nextFirstOversTarget('ODI', 34, false)).toBe(35);
+    expect(nextFirstOversTarget('ODI', 49, false)).toBe(50);
+    expect(nextFirstOversTarget('ODI', 28, true)).toBe(30);
+    expect(nextFirstOversTarget('ODI', 30, true)).toBeNull();
+    expect(nextFirstOversTarget('Test', 0, false)).toBe(5);
+    expect(nextFirstOversTarget('Test', 12, false)).toBe(15);
+  });
+
+  it('chase chips drop RRR/target/need and add next-wicket + strong position', () => {
     const res = matchSuggestions(
       baseMatch({
         matchType: 'T20',
         currentInning: 2,
-        overs: 15.2,
-        target: 181,
-        runsRequired: 61,
-        ballsRemaining: 28,
-        requiredRunRate: 13,
+        overs: 2.4,
+        target: 211,
+        runsRequired: 201,
+        ballsRemaining: 104,
+        requiredRunRate: 11.6,
         battingTeamSportmonksId: 2,
         innings: [
-          { inning: 1, teamSportmonksId: 1, score: 180, wickets: 6, overs: 20 },
-          { inning: 2, teamSportmonksId: 2, score: 120, wickets: 3, overs: 15.2 },
+          { inning: 1, teamSportmonksId: 1, score: 210, wickets: 3, overs: 20 },
+          { inning: 2, teamSportmonksId: 2, score: 10, wickets: 1, overs: 2.4 },
         ],
       }),
       'en',
     );
     expect(res.phase).toBe('chase');
     const text = res.questions.map((q) => q.question).join(' | ');
-    expect(text).toMatch(/runs per over/i);
-    expect(text).toMatch(/target/i);
-    expect(text).toMatch(/first 20 overs/i);
-    expect(text).not.toMatch(/next 6 overs/i);
+    expect(text).not.toMatch(/runs per over|still need|What is the target/i);
+    expect(text).toMatch(/win chance/i);
+    expect(text).toMatch(/first 6 overs/i);
+    expect(text).toMatch(/next wicket/i);
+    expect(text).toMatch(/strong position/i);
+    expect(text).toMatch(/head-to-head/i);
+    expect(text).toMatch(/top scorer/i);
   });
 });
