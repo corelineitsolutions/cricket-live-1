@@ -118,14 +118,27 @@ export function pushTitle(messages: HomeListMatchMessages, event: MatchPushEvent
   return `5 wickets — ${vs}`;
 }
 
+/** Marker stored in milestonesSent after the first scorecard snapshot is locked in. */
+export const PLAYER_MILESTONES_SEEDED = '__seeded__';
+
 export function parseMilestonesSent(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((x): x is string => typeof x === 'string' && x.length > 0);
 }
 
+export function isPlayerMilestonesSeeded(sent: Iterable<string>): boolean {
+  return parseMilestonesSent([...sent]).includes(PLAYER_MILESTONES_SEEDED);
+}
+
 function playerLabel(name: string | null | undefined, id: number): string {
   const n = typeof name === 'string' ? name.trim() : '';
   return n || `Player ${id}`;
+}
+
+export function scorecardHasPlayers(innings: MilestoneScorecardInning[]): boolean {
+  return (innings ?? []).some(
+    (inn) => (inn.batting?.length ?? 0) > 0 || (inn.bowling?.length ?? 0) > 0,
+  );
 }
 
 /** All fifty / hundred / fivefer keys currently visible on the scorecard (for mid-match baseline). */
@@ -154,6 +167,11 @@ export function listReachedMilestoneKeys(innings: MilestoneScorecardInning[]): s
     }
   }
   return keys;
+}
+
+/** Snapshot already-reached player marks + seeded flag (no notifications). */
+export function seedPlayerMilestoneState(innings: MilestoneScorecardInning[]): string[] {
+  return [...listReachedMilestoneKeys(innings), PLAYER_MILESTONES_SEEDED];
 }
 
 /**
@@ -212,4 +230,29 @@ export function nextPlayerMilestoneEvents(
     }
   }
   return out;
+}
+
+/**
+ * First scorecard after enable only seeds (suppresses catch-up like 1st-inn 50s).
+ * Later polls emit only newly crossed 50 / 100 / 5-fors.
+ */
+export function resolvePlayerMilestones(
+  innings: MilestoneScorecardInning[],
+  sent: Iterable<string>,
+):
+  | { action: 'wait' }
+  | { action: 'seed'; milestonesSent: string[] }
+  | { action: 'emit'; events: PlayerMilestonePush[]; milestonesSent: string[] } {
+  const current = parseMilestonesSent([...sent]);
+  if (!isPlayerMilestonesSeeded(current)) {
+    if (!scorecardHasPlayers(innings)) return { action: 'wait' };
+    return { action: 'seed', milestonesSent: seedPlayerMilestoneState(innings) };
+  }
+  const events = nextPlayerMilestoneEvents(innings, current);
+  if (events.length === 0) return { action: 'wait' };
+  return {
+    action: 'emit',
+    events,
+    milestonesSent: [...current, ...events.map((e) => e.key)],
+  };
 }

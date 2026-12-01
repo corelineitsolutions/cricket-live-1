@@ -5,6 +5,8 @@ import {
   listReachedMilestoneKeys,
   nextPlayerMilestoneEvents,
   nextPushEvents,
+  PLAYER_MILESTONES_SEEDED,
+  resolvePlayerMilestones,
 } from './match-push.events';
 
 describe('match-push.events', () => {
@@ -117,5 +119,54 @@ describe('match-push.events', () => {
 
     // Mid-enable baseline: nothing new until someone else reaches a mark.
     expect(nextPlayerMilestoneEvents(innings, listReachedMilestoneKeys(innings))).toEqual([]);
+  });
+
+  it('turning on mid 2nd innings seeds 1st-inn fifties without pushing them', () => {
+    const innings = [
+      {
+        inning: 1,
+        batting: [
+          { sportmonksId: 10, name: 'Towhid Hridoy', runs: 68 },
+          { sportmonksId: 11, name: 'Quinton de Kock', runs: 63 },
+        ],
+        bowling: [],
+      },
+      {
+        inning: 2,
+        batting: [{ sportmonksId: 20, name: 'Lhuan-dre Pretorius', runs: 57, atCrease: true }],
+        bowling: [],
+      },
+    ];
+
+    // First observation after enable (empty state) → seed only, no emit.
+    const first = resolvePlayerMilestones(innings, []);
+    expect(first.action).toBe('seed');
+    if (first.action !== 'seed') return;
+    expect(first.milestonesSent).toEqual([
+      'fifty:10:i1',
+      'fifty:11:i1',
+      'fifty:20:i2',
+      PLAYER_MILESTONES_SEEDED,
+    ]);
+    expect(resolvePlayerMilestones(innings, first.milestonesSent)).toEqual({ action: 'wait' });
+
+    // Later, a new fifty in the chase does push.
+    const later = [
+      innings[0]!,
+      {
+        inning: 2,
+        batting: [
+          { sportmonksId: 20, name: 'Lhuan-dre Pretorius', runs: 57 },
+          { sportmonksId: 21, name: 'New Batter', runs: 50, atCrease: true },
+        ],
+        bowling: [],
+      },
+    ];
+    const emitted = resolvePlayerMilestones(later, first.milestonesSent);
+    expect(emitted.action).toBe('emit');
+    if (emitted.action !== 'emit') return;
+    expect(emitted.events).toEqual([
+      { event: 'fifty', key: 'fifty:21:i2', body: 'New Batter scores a fifty (50*).' },
+    ]);
   });
 });

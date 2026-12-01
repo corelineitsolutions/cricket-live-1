@@ -9,11 +9,12 @@ import {
   baselineHandled,
   extractHomeListMessages,
   HomeListMatchMessages,
-  listReachedMilestoneKeys,
-  nextPlayerMilestoneEvents,
   nextPushEvents,
   parseMilestonesSent,
   pushTitle,
+  resolvePlayerMilestones,
+  scorecardHasPlayers,
+  seedPlayerMilestoneState,
 } from './match-push.events';
 import { MatchPushRepository } from './match-push.repository';
 
@@ -105,6 +106,7 @@ export class MatchPushService {
     };
 
     const handled = enabled ? baselineHandled(snapshot) : { tossHandled: false, chaseHandled: false, resultHandled: false };
+    // Seed now when scorecard is available; otherwise first tick seeds without catch-up pushes.
     const milestonesSent = enabled ? await this.baselinePlayerMilestones(matchId) : [];
     const row = await this.repo.upsertEnable({
       matchId,
@@ -206,37 +208,52 @@ export class MatchPushService {
           }
         }
 
-        // Player milestones from scorecard (fifty / century / five-wicket).
+        // Player milestones: first scorecard after enable only seeds (no catch-up).
         try {
           const card = await this.matchDetails.getScorecard(String(alert.matchId));
-          const playerEvents = nextPlayerMilestoneEvents(card.innings ?? [], alert.milestonesSent);
-          for (const ev of playerEvents) {
-            const push = await this.fcm.sendFromAdmin({
-              title: pushTitle(messages, ev.event).slice(0, 200),
-              body: ev.body.slice(0, 1000),
-              platform: 'all',
-              data: {
-                matchId: String(alert.matchId),
-                event: ev.event,
-                milestoneKey: ev.key,
-                type: 'match_auto',
-              },
-            });
-            sent += push.sent;
-            alert.milestonesSent = [...alert.milestonesSent, ev.key];
+          const resolved = resolvePlayerMilestones(card.innings ?? [], alert.milestonesSent);
+          if (resolved.action === 'seed') {
+            alert.milestonesSent = resolved.milestonesSent;
             await this.repo.markEventSent(alert.matchId, {
-              milestonesSent: alert.milestonesSent,
+              milestonesSent: resolved.milestonesSent,
               teamA: messages.teamA,
               teamB: messages.teamB,
               matchStatus: messages.matchStatus,
               series: messages.series,
             });
-            logEvent(this.logger, 'log', 'match-push-event', {
+            logEvent(this.logger, 'log', 'match-push-milestones-seeded', {
               matchId: alert.matchId,
-              event: ev.event,
-              key: ev.key,
-              sent: push.sent,
-              skipped: push.skipped,
+              keys: resolved.milestonesSent.length,
+            });
+          } else if (resolved.action === 'emit') {
+            for (const ev of resolved.events) {
+              const push = await this.fcm.sendFromAdmin({
+                title: pushTitle(messages, ev.event).slice(0, 200),
+                body: ev.body.slice(0, 1000),
+                platform: 'all',
+                data: {
+                  matchId: String(alert.matchId),
+                  event: ev.event,
+                  milestoneKey: ev.key,
+                  type: 'match_auto',
+                },
+              });
+              sent += push.sent;
+              logEvent(this.logger, 'log', 'match-push-event', {
+                matchId: alert.matchId,
+                event: ev.event,
+                key: ev.key,
+                sent: push.sent,
+                skipped: push.skipped,
+              });
+            }
+            alert.milestonesSent = resolved.milestonesSent;
+            await this.repo.markEventSent(alert.matchId, {
+              milestonesSent: resolved.milestonesSent,
+              teamA: messages.teamA,
+              teamB: messages.teamB,
+              matchStatus: messages.matchStatus,
+              series: messages.series,
             });
           }
         } catch (error) {
@@ -260,7 +277,10 @@ export class MatchPushService {
   private async baselinePlayerMilestones(matchId: number): Promise<string[]> {
     try {
       const card = await this.matchDetails.getScorecard(String(matchId));
-      return listReachedMilestoneKeys(card.innings ?? []);
+      const innings = card.innings ?? [];
+      // Only lock the seed when we actually see players; otherwise first tick seeds.
+      if (!scorecardHasPlayers(innings)) return [];
+      return seedPlayerMilestoneState(innings);
     } catch {
       return [];
     }

@@ -196,7 +196,7 @@ export default function NotificationsPage() {
           <div className="mb-4">
             <Panel
               title="Auto match notifications"
-              description="Turn ON for a match to push toss, chase (need runs), result, batter 50/100, and bowler 5-wicket — only milestones that happen after you enable. Mid-innings enable skips past events already visible."
+              description="Turn ON for a match to push toss, chase, result, new batter 50/100, and new bowler 5-wicket. Enabling mid-match snapshots the current scorecard first — already completed 50s/100s/5-fors (including earlier innings) are not pushed."
             >
               {matchNotice && (
                 <div className="mb-3">
