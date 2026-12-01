@@ -143,6 +143,36 @@ describe('FcmService', () => {
     expect(firebase.sendEachForMulticast).not.toHaveBeenCalled();
   });
 
+  it('broadcasts to Android only from the admin send path', async () => {
+    const { firebase, service } = setup();
+    await service.registerDevice({ deviceId: 'device-aaaaaa', fcmToken: TOKEN_A, platform: 'android' });
+    await service.registerDevice({ deviceId: 'device-bbbbbb', fcmToken: TOKEN_B, platform: 'ios' });
+
+    const result = await service.sendFromAdmin({
+      title: 'Promo',
+      body: 'Android only',
+      platform: 'android',
+    });
+
+    expect(result).toMatchObject({ platform: 'android', targeted: 1, sent: 1, failed: 0, skipped: null });
+    expect(firebase.sendEachForMulticast).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TOKEN_A] }));
+  });
+
+  it('reports push status with platform counts', async () => {
+    const { service } = setup();
+    await service.registerDevice({ deviceId: 'device-aaaaaa', fcmToken: TOKEN_A, platform: 'android' });
+    await service.registerDevice({ deviceId: 'device-bbbbbb', fcmToken: TOKEN_B, platform: 'ios' });
+    await service.deactivateDevice('device-bbbbbb');
+
+    await expect(service.pushStatus()).resolves.toMatchObject({
+      firebaseReady: true,
+      registered: 2,
+      active: 1,
+      android: 1,
+      ios: 0,
+    });
+  });
+
   it('rejects an empty notification', async () => {
     const { service } = setup();
     await expect(service.sendToDevice('device-aaaaaa', { title: ' ', body: 'x' })).rejects.toMatchObject({

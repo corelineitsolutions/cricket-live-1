@@ -23,6 +23,7 @@ Details and payload schemas: GET /api/v1/realtime.
 
 **Push notifications.** POST /api/v1/devices/register with \`{ deviceId, fcmToken, platform: "android" | "ios", appVersion }\`
 on app start and whenever the FCM token changes. Pushes are for notifications (match start, result); live scores use the WebSocket.
+Admin: GET /api/v1/admin/notifications/status, POST /api/v1/admin/notifications/send (platform all|android|ios or deviceId).
 
 **Pro (Razorpay).** GET /api/v1/pro/plans, POST /pro/order, POST /pro/verify, GET /pro/status?deviceId=.
 When status.isPro is true the app shows 0 ads. Client guide: docs/PRO_RAZORPAY_FRONTEND_API.txt.

@@ -134,6 +134,23 @@ export interface AdminDevice {
   updatedAt: string;
 }
 
+export interface PushStatus {
+  firebaseReady: boolean;
+  registered: number;
+  active: number;
+  android: number;
+  ios: number;
+}
+
+export interface PushResult {
+  platform: 'all' | DevicePlatform | 'device';
+  targeted: number;
+  sent: number;
+  failed: number;
+  deactivated: number;
+  skipped: 'firebase_not_configured' | 'no_active_devices' | null;
+}
+
 export const AD_PLACEMENTS = [
   'HOME',
   'LIVE_SCREEN_1',

@@ -67,6 +67,14 @@ export class FcmRepository {
     });
   }
 
+  /** Active devices that can receive push (optional platform filter). */
+  findActiveTokens(platform?: DevicePlatform) {
+    return this.prisma.fcmDevice.findMany({
+      where: { isActive: true, ...(platform ? { platform } : {}) },
+      select: { deviceId: true, fcmToken: true },
+    });
+  }
+
   deactivate(deviceId: string) {
     return this.prisma.fcmDevice.update({
       where: { deviceId },
@@ -109,5 +117,15 @@ export class FcmRepository {
       this.prisma.fcmDevice.count({ where: { isActive: true } }),
     ]);
     return { registered, active };
+  }
+
+  async countActiveByPlatform() {
+    const [registered, active, android, ios] = await Promise.all([
+      this.prisma.fcmDevice.count(),
+      this.prisma.fcmDevice.count({ where: { isActive: true } }),
+      this.prisma.fcmDevice.count({ where: { isActive: true, platform: DevicePlatform.ANDROID } }),
+      this.prisma.fcmDevice.count({ where: { isActive: true, platform: DevicePlatform.IOS } }),
+    ]);
+    return { registered, active, android, ios };
   }
 }

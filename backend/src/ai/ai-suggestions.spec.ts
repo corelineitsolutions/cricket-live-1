@@ -72,13 +72,13 @@ describe('ai-suggestions', () => {
     const text = res.questions.map((q) => q.question).join(' | ');
     expect(text).not.toMatch(/projected score/i);
     expect(text).not.toMatch(/reach in 50 overs|reach in 20 overs/i);
-    expect(text).not.toMatch(/top scorer/i);
     expect(text).toMatch(/target might/i);
     expect(text).toMatch(/current batter/i);
     expect(text).toMatch(/head-to-head/i);
-    expect(text).toMatch(/next wicket/i);
+    expect(text).toMatch(/top scorer/i);
     expect(text).toMatch(/dew help/i);
     expect(text).toMatch(/first 15 overs/i);
+    expect(text).not.toMatch(/next wicket/i);
   });
 
   it('T20 first-overs milestones start at powerplay 6 → 10 → 15 → 20', () => {
@@ -115,7 +115,7 @@ describe('ai-suggestions', () => {
     expect(nextFirstOversTarget('Test', 12, false)).toBe(15);
   });
 
-  it('chase chips drop RRR/target/need and add next-wicket + strong position', () => {
+  it('chase chips drop RRR/target/need and add next-overs + strong position', () => {
     const res = matchSuggestions(
       baseMatch({
         matchType: 'T20',
@@ -139,9 +139,10 @@ describe('ai-suggestions', () => {
     expect(text).not.toMatch(/runs per over|still need|What is the target/i);
     expect(text).toMatch(/win chance/i);
     expect(text).toMatch(/first 6 overs/i);
-    expect(text).toMatch(/next wicket/i);
+    expect(text).toMatch(/next 6 overs/i);
     expect(text).toMatch(/strong position/i);
     expect(text).toMatch(/head-to-head/i);
     expect(text).toMatch(/top scorer/i);
+    expect(text).not.toMatch(/next wicket/i);
   });
 });

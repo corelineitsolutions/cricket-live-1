@@ -115,8 +115,8 @@ export function generalSuggestions(language: SuggestionLanguage): SuggestionsRes
  * projected score / RRR / runs needed / target).
  *
  * Max 6 chips on live match screens.
- * 1st innings: target → batter → (first-N or win%) → H2H → next wicket → dew
- * Chase: win% → first-N → next wicket → strong position → H2H → top scorer
+ * 1st innings: target → batter → (first-N or win%) → H2H → top scorer → dew
+ * Chase: win% → first-N → next overs → strong position → H2H → top scorer
  */
 export function matchSuggestions(match: MatchDto, language: SuggestionLanguage): SuggestionsResult {
   const format = classifyFormat(match.matchType);
@@ -144,7 +144,7 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
     if (firstN != null) questions.push(firstOversChip(firstN, language));
     else questions.push(q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language));
     questions.push(
-      q('m-next-wkt', 'Next wicket kab hoga?', 'अगला विकेट कब होगा?', language),
+      q('m-next-6', 'How many runs in the next 6 overs?', 'अगले 6 ओवर में कितने रन?', language),
       q(
         'm-strong',
         'Which team is in a strong position right now?',
@@ -168,7 +168,7 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
     }
     questions.push(
       q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड?`, language),
-      q('m-next-wkt', 'Next wicket kab hoga?', 'अगला विकेट कब होगा?', language),
+      q('m-scorecard', 'Who is the top scorer on the scorecard?', 'स्कोरकार्ड पर टॉप स्कोरर कौन है?', language),
       q(
         'm-dew',
         'Will dew help the side batting second?',

@@ -162,4 +162,47 @@ describe('Devices (e2e)', () => {
       await request(api.http).get('/api/v1/admin/devices?limit=1000').set('Authorization', auth).expect(400);
     });
   });
+
+  describe('Admin notifications', () => {
+    it('returns Firebase status and device counts', async () => {
+      await register({ deviceId: 'device-aaaaaa', fcmToken: TOKEN, platform: 'android' }).expect(200);
+      await register({ deviceId: 'device-bbbbbb', fcmToken: NEW_TOKEN, platform: 'ios' }).expect(200);
+      const auth = await adminAuthHeader(api);
+
+      const res = await request(api.http).get('/api/v1/admin/notifications/status').set('Authorization', auth).expect(200);
+      expect(res.body.data).toMatchObject({
+        firebaseReady: true,
+        registered: 2,
+        active: 2,
+        android: 1,
+        ios: 1,
+      });
+    });
+
+    it('sends a platform-filtered push', async () => {
+      await register({ deviceId: 'device-aaaaaa', fcmToken: TOKEN, platform: 'android' }).expect(200);
+      await register({ deviceId: 'device-bbbbbb', fcmToken: NEW_TOKEN, platform: 'ios' }).expect(200);
+      const auth = await adminAuthHeader(api);
+
+      const res = await request(api.http)
+        .post('/api/v1/admin/notifications/send')
+        .set('Authorization', auth)
+        .send({ title: 'Hello', body: 'Android blast', platform: 'android' })
+        .expect(200);
+
+      expect(res.body.data).toMatchObject({
+        platform: 'android',
+        targeted: 1,
+        sent: 1,
+        failed: 0,
+        skipped: null,
+      });
+      expect(api.firebase.sendEachForMulticast).toHaveBeenCalledWith(expect.objectContaining({ tokens: [TOKEN] }));
+    });
+
+    it('requires admin auth', async () => {
+      await request(api.http).get('/api/v1/admin/notifications/status').expect(401);
+      await request(api.http).post('/api/v1/admin/notifications/send').send({ title: 'Hi', body: 'There' }).expect(401);
+    });
+  });
 });
