@@ -23,6 +23,16 @@ export class FirebaseService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
+      const normalizedKey = privateKey
+        .replace(/^"|"$/g, '')
+        .replace(/\\n/g, '\n')
+        .trim();
+      if (!/BEGIN [A-Z ]*PRIVATE KEY/.test(normalizedKey) || !/END [A-Z ]*PRIVATE KEY/.test(normalizedKey)) {
+        this.logger.error(
+          'Firebase Admin failed: FIREBASE_PRIVATE_KEY must be a full PEM (-----BEGIN PRIVATE KEY----- … -----END PRIVATE KEY-----) in one quoted .env line with \\n newlines.',
+        );
+        return;
+      }
       this.app =
         getApps().find((app) => app.name === FIREBASE_APP_NAME) ??
         initializeApp(
@@ -30,14 +40,15 @@ export class FirebaseService implements OnModuleInit, OnModuleDestroy {
             credential: cert({
               projectId,
               clientEmail,
-              privateKey: privateKey.replace(/\\n/g, '\n'),
+              privateKey: normalizedKey,
             }),
           },
           FIREBASE_APP_NAME,
         );
       this.logger.log('Firebase Admin initialized');
-    } catch {
-      this.logger.error('Firebase Admin failed to initialize. Push delivery is disabled.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      this.logger.error(`Firebase Admin failed to initialize (${message}). Push delivery is disabled.`);
     }
   }
 
