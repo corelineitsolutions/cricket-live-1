@@ -91,10 +91,27 @@ export class PushStatusDto {
   @ApiProperty({ description: 'True when FIREBASE_* env is loaded and Admin SDK initialized.' })
   firebaseReady!: boolean;
 
-  @ApiProperty({ example: 200 })
+  @ApiProperty({ type: String, nullable: true, example: 'cricket-master-line', description: 'Firebase project id from Admin SDK.' })
+  projectId!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'firebase-adminsdk-…@cricket-master-line.iam.gserviceaccount.com',
+    description: 'Service account email used by the Admin SDK.',
+  })
+  clientEmail!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'cricket-live', description: 'firebase-admin app name.' })
+  firebaseAppName!: string | null;
+
+  @ApiProperty({
+    example: 200,
+    description: 'Installs in our device registry (FCM has no token census API). Used as send audience.',
+  })
   registered!: number;
 
-  @ApiProperty({ example: 150 })
+  @ApiProperty({ example: 150, description: 'Active tokens in our registry that can receive pushes.' })
   active!: number;
 
   @ApiProperty({ example: 90 })

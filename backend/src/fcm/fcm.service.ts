@@ -137,8 +137,12 @@ export class FcmService {
 
   async pushStatus(): Promise<PushStatusDto> {
     const counts = await this.devices.countActiveByPlatform();
+    const project = this.firebase.projectInfo();
     return {
       firebaseReady: this.firebase.isReady(),
+      projectId: project.projectId,
+      clientEmail: project.clientEmail,
+      firebaseAppName: project.appName,
       ...counts,
     };
   }

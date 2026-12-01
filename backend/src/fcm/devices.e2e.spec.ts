@@ -172,6 +172,9 @@ describe('Devices (e2e)', () => {
       const res = await request(api.http).get('/api/v1/admin/notifications/status').set('Authorization', auth).expect(200);
       expect(res.body.data).toMatchObject({
         firebaseReady: true,
+        projectId: 'test-project',
+        clientEmail: 'firebase-adminsdk@test-project.iam.gserviceaccount.com',
+        firebaseAppName: 'cricket-live',
         registered: 2,
         active: 2,
         android: 1,

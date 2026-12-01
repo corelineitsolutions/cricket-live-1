@@ -26,6 +26,16 @@ export class FakeFirebase {
     return null;
   }
 
+  projectInfo() {
+    return this.configured
+      ? {
+          projectId: 'test-project',
+          clientEmail: 'firebase-adminsdk@test-project.iam.gserviceaccount.com',
+          appName: 'cricket-live',
+        }
+      : { projectId: null, clientEmail: null, appName: null };
+  }
+
   getMessaging() {
     return this.configured ? { sendEachForMulticast: this.sendEachForMulticast } : null;
   }

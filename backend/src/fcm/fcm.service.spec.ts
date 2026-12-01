@@ -166,6 +166,7 @@ describe('FcmService', () => {
 
     await expect(service.pushStatus()).resolves.toMatchObject({
       firebaseReady: true,
+      projectId: expect.anything(),
       registered: 2,
       active: 1,
       android: 1,

@@ -126,9 +126,9 @@ export default function NotificationsPage() {
             </div>
           )}
 
-          <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <MetricCard
-              label="Firebase"
+              label="Firebase status"
               value={status.firebaseReady ? 'Ready' : 'Off'}
               hint={
                 status.firebaseReady ? (
@@ -137,10 +137,31 @@ export default function NotificationsPage() {
                   <StatusBadge tone="warning">Set FIREBASE_* on API</StatusBadge>
                 )
               }
+              footer={status.firebaseAppName ? `App: ${status.firebaseAppName}` : undefined}
             />
-            <MetricCard label="Active devices" value={status.active} hint={`${status.registered} registered total`} />
-            <MetricCard label="Android (active)" value={status.android} />
-            <MetricCard label="iOS (active)" value={status.ios} />
+            <MetricCard
+              label="Firebase project"
+              value={status.projectId ?? '—'}
+              hint="From Firebase Admin SDK (not MySQL)"
+            />
+            <MetricCard
+              label="Service account"
+              value={status.clientEmail ? status.clientEmail.split('@')[0] + '@…' : '—'}
+              hint={status.clientEmail ?? 'Not connected'}
+            />
+          </div>
+
+          <div className="mb-4">
+            <Panel
+              title="Send audience (app registrations)"
+              description="FCM does not expose a device list. These counts come from installs that called POST /devices/register — that registry is what we send to through Firebase."
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <MetricCard label="Active tokens" value={status.active} hint={`${status.registered} registered total`} />
+                <MetricCard label="Android" value={status.android} hint="Active Android installs" />
+                <MetricCard label="iOS" value={status.ios} hint="Active iOS installs" />
+              </div>
+            </Panel>
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">

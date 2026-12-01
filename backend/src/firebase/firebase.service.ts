@@ -67,6 +67,22 @@ export class FirebaseService implements OnModuleInit, OnModuleDestroy {
     return this.app;
   }
 
+  /** Project metadata from the Admin SDK (null fields when not connected). */
+  projectInfo(): { projectId: string | null; clientEmail: string | null; appName: string | null } {
+    if (!this.app) {
+      return { projectId: null, clientEmail: null, appName: null };
+    }
+    const projectId =
+      (typeof this.app.options.projectId === 'string' && this.app.options.projectId) ||
+      this.config.firebaseProjectId.trim() ||
+      null;
+    return {
+      projectId,
+      clientEmail: this.config.firebaseClientEmail.trim() || null,
+      appName: this.app.name,
+    };
+  }
+
   /** Null when Firebase is not configured; callers skip delivery. */
   getMessaging(): Messaging | null {
     return this.app ? getMessaging(this.app) : null;

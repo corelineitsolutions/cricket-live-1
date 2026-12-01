@@ -136,6 +136,9 @@ export interface AdminDevice {
 
 export interface PushStatus {
   firebaseReady: boolean;
+  projectId: string | null;
+  clientEmail: string | null;
+  firebaseAppName: string | null;
   registered: number;
   active: number;
   android: number;
