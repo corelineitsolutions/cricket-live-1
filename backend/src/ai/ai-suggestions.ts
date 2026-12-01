@@ -89,6 +89,23 @@ function firstOversChip(n: number, language: SuggestionLanguage): SuggestionItem
   );
 }
 
+/** "Runs in the next N overs" — T20 powerplay block is 6; ODI uses 10; never show 6 on ODI. */
+export function nextOversWindow(format: SuggestionFormat): number {
+  if (format === 'ODI') return 10;
+  if (format === 'Test') return 5;
+  return 6;
+}
+
+function nextOversChip(format: SuggestionFormat, language: SuggestionLanguage): SuggestionItem {
+  const n = nextOversWindow(format);
+  return q(
+    `m-next-${n}`,
+    `How many runs in the next ${n} overs?`,
+    `अगले ${n} ओवर में कितने रन?`,
+    language,
+  );
+}
+
 /** Chip questions when the user is not on a match screen. */
 export function generalSuggestions(language: SuggestionLanguage): SuggestionsResult {
   const questions = [
@@ -144,7 +161,7 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
     if (firstN != null) questions.push(firstOversChip(firstN, language));
     else questions.push(q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language));
     questions.push(
-      q('m-next-6', 'How many runs in the next 6 overs?', 'अगले 6 ओवर में कितने रन?', language),
+      nextOversChip(format, language),
       q(
         'm-strong',
         'Which team is in a strong position right now?',

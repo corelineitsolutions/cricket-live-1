@@ -174,6 +174,7 @@ export class FakeDb {
     ad: [] as Row[],
     admin: [] as Row[],
     fcmDevice: [] as Row[],
+    matchPushAlert: [] as Row[],
     aiUsageDaily: [] as Row[],
     identityPlayerMap: [] as Row[],
     identityTeamMap: [] as Row[],
@@ -214,6 +215,7 @@ export class FakeDb {
   readonly ad = table(this.rows.ad);
   readonly admin = table(this.rows.admin);
   readonly fcmDevice = table(this.rows.fcmDevice);
+  readonly matchPushAlert = table(this.rows.matchPushAlert);
   down = false;
 
   readonly $transaction = vi.fn(async (input: unknown) =>
@@ -228,7 +230,7 @@ export class FakeDb {
 
   /** Number of calls to any table method. */
   queryCount(): number {
-    const tables = [this.match, this.team, this.player, this.league, this.ad, this.admin, this.fcmDevice];
+    const tables = [this.match, this.team, this.player, this.league, this.ad, this.admin, this.fcmDevice, this.matchPushAlert];
     return tables.reduce(
       (sum, t) => sum + Object.values(t).reduce((inner, fn) => inner + fn.mock.calls.length, 0),
       this.$transaction.mock.calls.length,

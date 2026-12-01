@@ -10,7 +10,7 @@ import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, InlineNotice, LoadingState } from '@/components/ui/states';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ApiError, apiRequest } from '@/lib/api';
-import type { PushResult, PushStatus } from '@/lib/types';
+import type { MatchPushItem, PushResult, PushStatus } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
 
 type PlatformFilter = 'all' | 'android' | 'ios';
@@ -23,6 +23,13 @@ const PLATFORM_LABEL: Record<PlatformFilter, string> = {
 
 export default function NotificationsPage() {
   const { data: status, error, loading, refreshing, reload } = useApi<PushStatus>('/admin/notifications/status');
+  const {
+    data: matchRows,
+    error: matchError,
+    loading: matchLoading,
+    refreshing: matchRefreshing,
+    reload: reloadMatches,
+  } = useApi<MatchPushItem[]>('/admin/notifications/matches');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [platform, setPlatform] = useState<PlatformFilter>('all');
@@ -31,9 +38,33 @@ export default function NotificationsPage() {
   const [matchId, setMatchId] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [toggleId, setToggleId] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
+  const [matchNotice, setMatchNotice] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null);
   const [lastResult, setLastResult] = useState<PushResult | null>(null);
+
+  const toggleMatch = async (row: MatchPushItem, enabled: boolean) => {
+    setToggleId(row.matchId);
+    setMatchNotice(null);
+    try {
+      await apiRequest<MatchPushItem>(`/admin/notifications/matches/${row.matchId}`, {
+        method: 'PATCH',
+        body: { enabled },
+      });
+      setMatchNotice({
+        tone: 'info',
+        text: enabled
+          ? `${row.teamA} vs ${row.teamB}: auto alerts ON (past toss/chase/result will not be re-sent).`
+          : `${row.teamA} vs ${row.teamB}: auto alerts OFF.`,
+      });
+      reloadMatches();
+    } catch (err) {
+      setMatchNotice({ tone: 'warning', text: err instanceof ApiError ? err.describe() : 'Could not update match alerts.' });
+    } finally {
+      setToggleId(null);
+    }
+  };
 
   const audience = useMemo(() => {
     if (!status) return 0;
@@ -106,11 +137,22 @@ export default function NotificationsPage() {
     <>
       <PageHeader
         title="Notifications"
-        description="Send Firebase Cloud Messaging pushes to registered app installs. Filter by Android, iOS, or a single device."
+        description="Auto match alerts from homeList (toss → chase → result) plus manual FCM broadcasts."
         actions={
-          <Button variant="secondary" size="sm" onClick={reload} loading={refreshing} disabled={loading}>
-            Refresh status
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                reload();
+                reloadMatches();
+              }}
+              loading={refreshing || matchRefreshing}
+              disabled={loading || matchLoading}
+            >
+              Refresh
+            </Button>
+          </div>
         }
       />
 
@@ -149,6 +191,97 @@ export default function NotificationsPage() {
               value={status.clientEmail ? status.clientEmail.split('@')[0] + '@…' : '—'}
               hint={status.clientEmail ?? 'Not connected'}
             />
+          </div>
+
+          <div className="mb-4">
+            <Panel
+              title="Auto match notifications"
+              description="Turn ON for a match to push toss, then chase (need runs), then result — only milestones that happen after you enable. Mid-innings enable skips past toss/chase."
+            >
+              {matchNotice && (
+                <div className="mb-3">
+                  <InlineNotice>
+                    <span className={matchNotice.tone === 'warning' ? 'text-amber-800' : undefined}>{matchNotice.text}</span>
+                  </InlineNotice>
+                </div>
+              )}
+              {matchError && (
+                <div className="mb-3">
+                  <InlineNotice>{matchError.describe()}</InlineNotice>
+                </div>
+              )}
+              {matchLoading && !matchRows ? (
+                <LoadingState label="Loading matches…" />
+              ) : !matchRows || matchRows.length === 0 ? (
+                <EmptyState title="No matches on homeList" description="Live / upcoming / finished rows appear here from homeList." />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Match</th>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Next / last line</th>
+                        <th className="px-3 py-2">Handled</th>
+                        <th className="px-3 py-2">Alerts</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {matchRows.map((row) => {
+                        const line = row.result || row.chase || row.toss || '—';
+                        return (
+                          <tr key={row.matchId} className="align-top">
+                            <td className="px-3 py-3">
+                              <p className="font-medium text-slate-900">
+                                {row.teamA} vs {row.teamB}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                #{row.matchId}
+                                {row.series ? ` · ${row.series}` : ''}
+                              </p>
+                            </td>
+                            <td className="px-3 py-3">
+                              <StatusBadge
+                                tone={
+                                  row.matchStatus?.toLowerCase() === 'live'
+                                    ? 'success'
+                                    : row.matchStatus?.toLowerCase() === 'finished'
+                                      ? 'neutral'
+                                      : 'info'
+                                }
+                              >
+                                {row.matchStatus ?? '—'}
+                              </StatusBadge>
+                            </td>
+                            <td className="max-w-sm px-3 py-3 text-slate-600">{line}</td>
+                            <td className="px-3 py-3 text-xs text-slate-500">
+                              {[
+                                row.tossHandled ? 'toss' : null,
+                                row.chaseHandled ? 'chase' : null,
+                                row.resultHandled ? 'result' : null,
+                              ]
+                                .filter(Boolean)
+                                .join(', ') || '—'}
+                            </td>
+                            <td className="px-3 py-3">
+                              <Button
+                                size="sm"
+                                variant={row.notificationsEnabled ? 'danger' : 'primary'}
+                                loading={toggleId === row.matchId}
+                                disabled={toggleId !== null}
+                                onClick={() => toggleMatch(row, !row.notificationsEnabled)}
+                              >
+                                {row.notificationsEnabled ? 'Turn off' : 'Turn on'}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Panel>
           </div>
 
           <div className="mb-4">

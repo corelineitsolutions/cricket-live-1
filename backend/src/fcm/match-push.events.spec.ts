@@ -1,0 +1,92 @@
+import {
+  baselineHandled,
+  extractHomeListMessages,
+  isChaseNeedText,
+  nextPushEvents,
+} from './match-push.events';
+
+describe('match-push.events', () => {
+  it('detects chase need lines and ignores Match Finished', () => {
+    expect(isChaseNeedText('South Africa NEED 206 RUNS IN 45.1 OVERS TO WIN')).toBe(true);
+    expect(isChaseNeedText('England need 285 runs in 50 overs to win')).toBe(true);
+    expect(isChaseNeedText('Match Finished')).toBe(false);
+    expect(isChaseNeedText('')).toBe(false);
+  });
+
+  it('baselines mid-chase enable so toss/chase are not backfilled', () => {
+    const messages = extractHomeListMessages({
+      match_id: 15731,
+      team_a_short: 'RSA',
+      team_b_short: 'BAN',
+      match_status: 'Live',
+      toss: 'Bangladesh have won the toss and have opted to bat',
+      need_run_ball: 'South Africa NEED 206 RUNS IN 45.1 OVERS TO WIN',
+      result: '',
+    });
+    expect(messages).not.toBeNull();
+    const handled = baselineHandled(messages!);
+    expect(handled).toEqual({ tossHandled: true, chaseHandled: true, resultHandled: false });
+    expect(nextPushEvents(messages!, handled)).toEqual([]);
+  });
+
+  it('emits only future result after mid-chase baseline', () => {
+    const live = extractHomeListMessages({
+      match_id: 1,
+      team_a: 'A',
+      team_b: 'B',
+      toss: 'A won the toss',
+      need_run_ball: 'B NEED 10 RUNS IN 2 OVERS TO WIN',
+      result: '',
+    })!;
+    const handled = baselineHandled(live);
+    const finished = extractHomeListMessages({
+      match_id: 1,
+      team_a: 'A',
+      team_b: 'B',
+      toss: 'A won the toss',
+      need_run_ball: 'Match Finished',
+      result: 'A won by 5 wickets',
+    })!;
+    expect(nextPushEvents(finished, handled)).toEqual([
+      { event: 'result', body: 'A won by 5 wickets' },
+    ]);
+  });
+
+  it('emits toss then chase then result in order for a fresh enable', () => {
+    const pre = extractHomeListMessages({
+      match_id: 2,
+      team_a_short: 'ENG',
+      team_b_short: 'AUS',
+      toss: '',
+      need_run_ball: '',
+      result: '',
+    })!;
+    let handled = baselineHandled(pre);
+    expect(handled).toEqual({ tossHandled: false, chaseHandled: false, resultHandled: false });
+
+    const afterToss = extractHomeListMessages({
+      match_id: 2,
+      team_a_short: 'ENG',
+      team_b_short: 'AUS',
+      toss: 'England have won the toss and have opted to bat',
+      need_run_ball: '',
+      result: '',
+    })!;
+    expect(nextPushEvents(afterToss, handled)).toEqual([
+      { event: 'toss', body: 'England have won the toss and have opted to bat' },
+    ]);
+    handled = { ...handled, tossHandled: true };
+
+    const afterChase = extractHomeListMessages({
+      match_id: 2,
+      team_a_short: 'ENG',
+      team_b_short: 'AUS',
+      toss: 'England have won the toss and have opted to bat',
+      need_run_ball: 'Australia NEED 285 RUNS IN 50 OVERS TO WIN',
+      result: '',
+    })!;
+    expect(nextPushEvents(afterChase, handled)).toEqual([
+      { event: 'chase', body: 'Australia NEED 285 RUNS IN 50 OVERS TO WIN' },
+    ]);
+  });
+});

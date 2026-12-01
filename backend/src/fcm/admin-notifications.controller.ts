@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -8,14 +9,19 @@ import {
 } from '@nestjs/swagger';
 import { ErrorResponseDto } from '../common/dto/error-response.dto';
 import { AdminOnly } from '../common/guards/admin-auth.guard';
+import { MatchPushListItemDto, MatchPushToggleDto } from './dto/match-push.dto';
 import { PushResultDto, PushStatusDto, SendNotificationDto } from './dto/send-notification.dto';
 import { FcmService } from './fcm.service';
+import { MatchPushService } from './match-push.service';
 
 @ApiTags('Admin notifications')
 @AdminOnly()
 @Controller({ path: 'admin/notifications', version: '1' })
 export class AdminNotificationsController {
-  constructor(private readonly fcm: FcmService) {}
+  constructor(
+    private readonly fcm: FcmService,
+    private readonly matchPush: MatchPushService,
+  ) {}
 
   @Get('status')
   @ApiOperation({
@@ -26,6 +32,36 @@ export class AdminNotificationsController {
   @ApiUnauthorizedResponse({ type: ErrorResponseDto })
   status() {
     return this.fcm.pushStatus();
+  }
+
+  @Get('matches')
+  @ApiOperation({
+    summary: 'List homeList matches with auto-notification toggles',
+    description:
+      'Live / upcoming / finished rows from homeList. Turning ON baselines existing toss/chase/result so only future milestones are pushed.',
+  })
+  @ApiOkResponse({ type: [MatchPushListItemDto] })
+  @ApiUnauthorizedResponse({ type: ErrorResponseDto })
+  listMatches() {
+    return this.matchPush.listMatches();
+  }
+
+  @Patch('matches/:matchId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Enable or disable auto notifications for one match',
+    description:
+      'When enabling mid-match, already-visible toss / chase / result lines are marked handled (no catch-up push).',
+  })
+  @ApiOkResponse({ type: MatchPushListItemDto })
+  @ApiBadRequestResponse({ type: ErrorResponseDto })
+  @ApiNotFoundResponse({ type: ErrorResponseDto })
+  @ApiUnauthorizedResponse({ type: ErrorResponseDto })
+  setMatch(
+    @Param('matchId', ParseIntPipe) matchId: number,
+    @Body() dto: MatchPushToggleDto,
+  ) {
+    return this.matchPush.setEnabled(matchId, dto.enabled);
   }
 
   @Post('send')

@@ -1,15 +1,19 @@
 import { Module } from '@nestjs/common';
+import { FeedsModule } from '../feeds/feeds.module';
 import { FirebaseModule } from '../firebase/firebase.module';
 import { AdminDevicesController } from './admin-devices.controller';
 import { AdminNotificationsController } from './admin-notifications.controller';
 import { FcmController } from './fcm.controller';
 import { FcmRepository } from './fcm.repository';
 import { FcmService } from './fcm.service';
+import { MatchPushRepository } from './match-push.repository';
+import { MatchPushScheduler } from './match-push.scheduler';
+import { MatchPushService } from './match-push.service';
 
 @Module({
-  imports: [FirebaseModule],
+  imports: [FirebaseModule, FeedsModule],
   controllers: [FcmController, AdminDevicesController, AdminNotificationsController],
-  providers: [FcmRepository, FcmService],
-  exports: [FcmService],
+  providers: [FcmRepository, FcmService, MatchPushRepository, MatchPushService, MatchPushScheduler],
+  exports: [FcmService, MatchPushService],
 })
 export class FcmModule {}

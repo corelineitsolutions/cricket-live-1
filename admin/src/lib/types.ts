@@ -154,6 +154,22 @@ export interface PushResult {
   skipped: 'firebase_not_configured' | 'no_active_devices' | null;
 }
 
+export interface MatchPushItem {
+  matchId: number;
+  teamA: string;
+  teamB: string;
+  matchStatus: string | null;
+  series: string | null;
+  toss: string | null;
+  chase: string | null;
+  result: string | null;
+  notificationsEnabled: boolean;
+  tossHandled: boolean;
+  chaseHandled: boolean;
+  resultHandled: boolean;
+  enabledAt: string | null;
+}
+
 export const AD_PLACEMENTS = [
   'HOME',
   'LIVE_SCREEN_1',

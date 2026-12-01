@@ -5,6 +5,7 @@ import {
   generalSuggestions,
   matchSuggestions,
   nextFirstOversTarget,
+  nextOversWindow,
 } from './ai-suggestions';
 
 function baseMatch(over: Partial<MatchDto> = {}): MatchDto {
@@ -116,6 +117,10 @@ describe('ai-suggestions', () => {
   });
 
   it('chase chips drop RRR/target/need and add next-overs + strong position', () => {
+    expect(nextOversWindow('T20')).toBe(6);
+    expect(nextOversWindow('ODI')).toBe(10);
+    expect(nextOversWindow('Test')).toBe(5);
+
     const res = matchSuggestions(
       baseMatch({
         matchType: 'T20',
@@ -144,5 +149,32 @@ describe('ai-suggestions', () => {
     expect(text).toMatch(/head-to-head/i);
     expect(text).toMatch(/top scorer/i);
     expect(text).not.toMatch(/next wicket/i);
+  });
+
+  it('ODI chase never shows a 6-over chip (uses next 10 instead)', () => {
+    const res = matchSuggestions(
+      baseMatch({
+        matchType: 'ODI',
+        currentInning: 2,
+        overs: 12.2,
+        target: 246,
+        runsRequired: 180,
+        ballsRemaining: 226,
+        requiredRunRate: 4.8,
+        battingTeamSportmonksId: 2,
+        innings: [
+          { inning: 1, teamSportmonksId: 1, score: 245, wickets: 10, overs: 50 },
+          { inning: 2, teamSportmonksId: 2, score: 65, wickets: 1, overs: 12.2 },
+        ],
+      }),
+      'en',
+    );
+    expect(res.format).toBe('ODI');
+    expect(res.phase).toBe('chase');
+    const text = res.questions.map((q) => q.question).join(' | ');
+    expect(text).toMatch(/first 15 overs/i);
+    expect(text).toMatch(/next 10 overs/i);
+    expect(text).not.toMatch(/next 6 overs/i);
+    expect(text).not.toMatch(/first 6 overs/i);
   });
 });
