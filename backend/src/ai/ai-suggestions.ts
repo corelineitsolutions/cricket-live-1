@@ -48,8 +48,8 @@ export function completedWholeOvers(overs: number | null | undefined): number {
 
 /**
  * Over-milestone chips (first N overs) by format + innings.
- * T20 1st: 1 → 10 → 15 → 20. T20 chase: 6 → 10 → 15.
- * ODI 1st: 10 → 15 → … → 50. ODI chase: 10 → 15 → … → 30.
+ * T20: 6 (powerplay) → 10 → 15 → 20 (chase stops at 15).
+ * ODI: 10 → 15 → … → 50 (chase stops at 30).
  * Test: 5 → 10 → 15 → … (every 5).
  */
 export function nextFirstOversTarget(
@@ -59,7 +59,7 @@ export function nextFirstOversTarget(
 ): number | null {
   let steps: number[];
   if (format === 'T20') {
-    steps = chase ? [6, 10, 15] : [1, 10, 15, 20];
+    steps = chase ? [6, 10, 15] : [6, 10, 15, 20];
   } else if (format === 'ODI') {
     steps = [];
     const max = chase ? 30 : 50;

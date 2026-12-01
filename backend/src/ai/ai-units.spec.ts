@@ -281,6 +281,14 @@ describe('planAskTools', () => {
       format: 'ODI',
       seniorOnly: true,
     });
+    const mensOdi = planAskTools('Indian Mens upcoming odi match', null, tools, { strict: true });
+    expect(mensOdi[0]?.name).toBe('get_upcoming_matches');
+    expect(JSON.parse(mensOdi[0]!.arguments)).toMatchObject({
+      team: 'India',
+      format: 'ODI',
+      gender: 'male',
+      seniorOnly: true,
+    });
     const t20 = planAskTools('Who are the top players in T20?', null, tools, { strict: true });
     expect(t20[0]?.name).toBe('get_format_leaders');
     expect(JSON.parse(t20[0]!.arguments)).toMatchObject({ format: 'T20', kind: 'batting' });

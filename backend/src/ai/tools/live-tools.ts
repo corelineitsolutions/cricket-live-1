@@ -299,11 +299,12 @@ export function createLiveTools(
     team: string | null;
     format: 'T20' | 'ODI' | 'Test' | null;
     seniorOnly: boolean;
+    gender: 'male' | 'female' | null;
   }> = {
     definition: {
       name: 'get_upcoming_matches',
       description:
-        'Upcoming scheduled matches (not live). Optional team (e.g. India), format (ODI/T20/Test). ' +
+        'Upcoming scheduled matches (not live). Optional team (e.g. India), format (ODI/T20/Test), gender (male/female). ' +
         'By default returns main senior internationals only (excludes U19 and A-team).',
       parameters: {
         type: 'object',
@@ -313,6 +314,11 @@ export function createLiveTools(
           seniorOnly: {
             type: 'boolean',
             description: 'If true (default), exclude U19 / A-team / youth fixtures.',
+          },
+          gender: {
+            type: 'string',
+            enum: ['male', 'female'],
+            description: 'male = men\'s senior only; female = women\'s senior only.',
           },
         },
         additionalProperties: false,
@@ -332,15 +338,21 @@ export function createLiveTools(
         format = raw.format;
       }
       const seniorOnly = raw.seniorOnly === undefined || raw.seniorOnly === null ? true : Boolean(raw.seniorOnly);
-      return { team, format, seniorOnly };
+      let gender: 'male' | 'female' | null = null;
+      if (raw.gender !== undefined && raw.gender !== null && raw.gender !== '') {
+        if (raw.gender !== 'male' && raw.gender !== 'female') return 'gender must be male or female';
+        gender = raw.gender;
+      }
+      return { team, format, seniorOnly, gender };
     },
-    run: async ({ team, format, seniorOnly }) => {
+    run: async ({ team, format, seniorOnly, gender }) => {
       if (!feeds) {
         return {
           count: 0,
           team,
           format,
           seniorOnly,
+          gender,
           matches: [],
           note: 'Upcoming fixtures feed is not available on this server.',
         };
@@ -348,7 +360,7 @@ export function createLiveTools(
       const feed = await feeds.get('upcomingMatches', {});
       const parsed = parseMatchList(feed.data);
       const all = parsed?.matches ?? [];
-      let filtered = team ? all.filter((m) => matchesTeamFilter(m.raw, team)) : all;
+      const filtered = team ? all.filter((m) => matchesTeamFilter(m.raw, team)) : all;
       const mapped = filtered
         .map((m) => {
           const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
@@ -372,18 +384,24 @@ export function createLiveTools(
           };
         })
         .filter((m) => matchesFormatFilter(m.matchType, format))
-        .filter((m) => (seniorOnly ? isMainInternationalFixture(m.teams, m.series, m.matchType) : true));
+        .filter((m) => (seniorOnly ? isMainInternationalFixture(m.teams, m.series, m.matchType) : true))
+        .filter((m) => {
+          if (gender === 'male') return m.tier === 'senior_men';
+          if (gender === 'female') return m.tier === 'women';
+          return true;
+        });
       mapped.sort((a, b) => a.sortKey - b.sortKey);
       const matchesOut = mapped.slice(0, MAX_UPCOMING);
       const nextSenior = matchesOut.find((m) => m.tier === 'senior_men') ?? null;
       const nextWomen = matchesOut.find((m) => m.tier === 'women') ?? null;
       const nextAny = matchesOut[0] ?? null;
-      const formatLabel = format ?? 'any';
+      const sideLabel = gender === 'male' ? ' men\'s' : gender === 'female' ? ' women\'s' : '';
       return {
         count: matchesOut.length,
         team,
         format,
         seniorOnly,
+        gender,
         stale: feed.stale,
         matches: matchesOut,
         nextSenior,
@@ -392,28 +410,34 @@ export function createLiveTools(
         note:
           matchesOut.length === 0
             ? team
-              ? `No upcoming${format ? ` ${format}` : ''} senior international matches found for ${team}.`
-              : `No upcoming${format ? ` ${format}` : ''} senior international matches in the feed.`
+              ? `No upcoming${sideLabel}${format ? ` ${format}` : ''} senior international matches found for ${team}.`
+              : `No upcoming${sideLabel}${format ? ` ${format}` : ''} senior international matches in the feed.`
             : undefined,
-        formatLabel,
       };
     },
-    label: ({ team, format }) =>
-      `Upcoming${format ? ` ${format}` : ''}${team ? `: ${team}` : ''}`,
+    label: ({ team, format, gender }) =>
+      `Upcoming${gender === 'male' ? ' men' : gender === 'female' ? ' women' : ''}${format ? ` ${format}` : ''}${team ? `: ${team}` : ''}`,
   };
 
-  const getRecentMatches: AiTool<{ team1: string | null; team2: string | null; team: string | null }> = {
+  const getRecentMatches: AiTool<{
+    team1: string | null;
+    team2: string | null;
+    team: string | null;
+    seniorOnly: boolean;
+  }> = {
     definition: {
       name: 'get_recent_matches',
       description:
         'Recently finished matches from the live feed (yesterday / last night / result). ' +
-        'Pass team1+team2 for a specific fixture (e.g. Sri Lanka vs Pakistan), or team for one side.',
+        'Pass team1+team2 for a specific fixture (e.g. Sri Lanka vs Pakistan), or team for one side. ' +
+        'seniorOnly (default true) prefers main senior sides over A-team / U19.',
       parameters: {
         type: 'object',
         properties: {
           team1: { type: 'string', description: 'Optional first team, e.g. "Sri Lanka" or "SL".' },
           team2: { type: 'string', description: 'Optional second team, e.g. "Pakistan" or "PAK".' },
           team: { type: 'string', description: 'Optional single team filter when only one side is named.' },
+          seniorOnly: { type: 'boolean', description: 'Prefer senior internationals (default true).' },
         },
         additionalProperties: false,
       },
@@ -428,9 +452,10 @@ export function createLiveTools(
       const team2 = read('team2');
       const team = read('team');
       if (team1 === 'invalid' || team2 === 'invalid' || team === 'invalid') return 'team filters must be 2-40 characters';
-      return { team1, team2, team };
+      const seniorOnly = raw.seniorOnly === undefined || raw.seniorOnly === null ? true : Boolean(raw.seniorOnly);
+      return { team1, team2, team, seniorOnly };
     },
-    run: async ({ team1, team2, team }) => {
+    run: async ({ team1, team2, team, seniorOnly }) => {
       if (!feeds) {
         return { count: 0, matches: [], note: 'Recent matches feed is not available on this server.' };
       }
@@ -447,13 +472,16 @@ export function createLiveTools(
       }
       const mapped = filtered.map((m) => {
         const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
+        const series = typeof m.raw.series === 'string' ? m.raw.series : null;
         const date = typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null;
         const time = typeof m.raw.match_time === 'string' ? m.raw.match_time : null;
+        const matchType = typeof m.raw.match_type === 'string' ? m.raw.match_type : null;
+        const youthOrA = isYouthOrATeamBlob([...teams, series ?? ''].join(' '));
         return {
           matchId: m.id,
           teams,
-          matchType: typeof m.raw.match_type === 'string' ? m.raw.match_type : null,
-          series: typeof m.raw.series === 'string' ? m.raw.series : null,
+          matchType,
+          series,
           date,
           time,
           venue: typeof m.raw.venue === 'string' ? m.raw.venue : null,
@@ -464,16 +492,21 @@ export function createLiveTools(
           oversB: typeof m.raw.team_b_over === 'string' ? m.raw.team_b_over : null,
           statusDetail: typeof m.raw.match_status === 'string' ? m.raw.match_status : 'Completed',
           sortKey: upcomingSortKey(date, time),
+          youthOrA,
         };
       });
-      // Newest first for "kal / last night".
-      mapped.sort((a, b) => b.sortKey - a.sortKey);
-      const matchesOut = mapped.slice(0, MAX_UPCOMING);
+      // Prefer senior internationals when asked without "A" / U19.
+      const preferred = seniorOnly ? mapped.filter((m) => !m.youthOrA) : mapped;
+      const pool = preferred.length > 0 ? preferred : mapped;
+      pool.sort((a, b) => b.sortKey - a.sortKey);
+      const matchesOut = pool.slice(0, MAX_UPCOMING);
       return {
         count: matchesOut.length,
         team1,
         team2,
         team,
+        seniorOnly,
+        usedATeamFallback: seniorOnly && preferred.length === 0 && matchesOut.length > 0,
         stale: feed.stale,
         matches: matchesOut,
         top: matchesOut[0] ?? null,

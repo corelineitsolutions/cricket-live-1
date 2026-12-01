@@ -81,10 +81,11 @@ describe('ai-suggestions', () => {
     expect(text).toMatch(/first 15 overs/i);
   });
 
-  it('T20 first-overs milestones are 1 → 10 → 15 → 20', () => {
+  it('T20 first-overs milestones start at powerplay 6 → 10 → 15 → 20', () => {
     expect(completedWholeOvers(5.4)).toBe(5);
-    expect(nextFirstOversTarget('T20', 0, false)).toBe(1);
-    expect(nextFirstOversTarget('T20', 1, false)).toBe(10);
+    expect(nextFirstOversTarget('T20', 0, false)).toBe(6);
+    expect(nextFirstOversTarget('T20', 5, false)).toBe(6);
+    expect(nextFirstOversTarget('T20', 6, false)).toBe(10);
     expect(nextFirstOversTarget('T20', 10, false)).toBe(15);
     expect(nextFirstOversTarget('T20', 19, false)).toBe(20);
     expect(nextFirstOversTarget('T20', 20, false)).toBeNull();
@@ -100,7 +101,8 @@ describe('ai-suggestions', () => {
       }),
       'en',
     );
-    expect(early.questions.map((q) => q.question).join(' ')).toMatch(/first 1 overs/i);
+    expect(early.questions.map((q) => q.question).join(' ')).toMatch(/first 6 overs/i);
+    expect(early.questions.map((q) => q.question).join(' ')).not.toMatch(/first 1 overs/i);
     expect(early.questions.map((q) => q.question).join(' ')).not.toMatch(/projected score|reach in 20/i);
   });
 

@@ -10,7 +10,7 @@ function config(overrides: Partial<Record<string, unknown>> = {}): AppConfigServ
     AI_LOCAL_MODEL_TIMEOUT_MS: 2000,
     AI_INTENT_MIN_CONFIDENCE: 0.45,
     AI_INTENT_MAX_OUTPUT_TOKENS: 120,
-    AI_INTENT_MAX_CONCURRENT: 2,
+    AI_INTENT_MAX_CONCURRENT: 1,
     ...overrides,
   };
   return {

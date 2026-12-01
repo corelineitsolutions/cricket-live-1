@@ -435,8 +435,9 @@ export function guessYear(question: string): number | null {
 }
 
 export function guessGender(question: string): 'male' | 'female' | null {
-  if (/women'?s|female|\bwomen\b/i.test(question)) return 'female';
-  if (/men'?s|\bmale\b|\bmen\b/i.test(question)) return 'male';
+  if (/women'?s|female|\bwomen\b|महिला/i.test(question)) return 'female';
+  // "Mens" / "men's" / "पुरुष" — not just bare "men" inside other words.
+  if (/men'?s|\bmens?\b|\bmale\b|पुरुष/i.test(question)) return 'male';
   return null;
 }
 
@@ -898,9 +899,13 @@ export function planAskTools(
         : /\btests?\b/i.test(p.question)
           ? 'Test'
           : null;
+    const gender = guessGender(p.question);
     const args: Record<string, unknown> = { seniorOnly: true };
     if (team) args.team = team;
     if (format) args.format = format;
+    // "Indian Mens upcoming ODI" → men's only (never women).
+    if (gender) args.gender = gender;
+    else if (/\bmens?\b|पुरुष/i.test(p.question) && !/women|महिला/i.test(p.question)) args.gender = 'male';
     return [{ id: 'mock_1', name: 'get_upcoming_matches', arguments: JSON.stringify(args) }];
   }
   // Live / recent lists — no open match required (home chips + "kal SL vs Pak").
@@ -921,7 +926,7 @@ export function planAskTools(
         {
           id: 'mock_1',
           name: 'get_recent_matches',
-          arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
+          arguments: JSON.stringify({ team1: pair[0], team2: pair[1], seniorOnly: true }),
         },
       ];
     }
@@ -931,7 +936,7 @@ export function planAskTools(
         {
           id: 'mock_1',
           name: 'get_recent_matches',
-          arguments: JSON.stringify(team ? { team } : {}),
+          arguments: JSON.stringify({ ...(team ? { team } : {}), seniorOnly: true }),
         },
       ];
     }
@@ -1299,6 +1304,13 @@ function describeRecentMatches(data: Record<string, unknown>, lang: Lang): strin
     m.scoreB ? `${Array.isArray(m.teams) ? str((m.teams as string[])[1]) : 'B'} ${str(m.scoreB)}${m.oversB ? ` (${str(m.oversB)})` : ''}` : null,
   ].filter(Boolean);
   const lines: string[] = [];
+  if (data.usedATeamFallback) {
+    lines.push(
+      hi
+        ? 'सीनियर इंटरनेशनल मैच नहीं मिला — फीड में A/Rising Stars मैच मिला:'
+        : 'No senior international fixture found — showing A-team / Rising Stars match from the feed:',
+    );
+  }
   if (hi) {
     lines.push(
       `${vs}${m.matchType ? ` (${str(m.matchType)})` : ''} — ${str(m.statusDetail) || 'Completed'}` +
@@ -1326,21 +1338,23 @@ function describeRecentMatches(data: Record<string, unknown>, lang: Lang): strin
 /** AllCric-style short paragraphs — senior international only (no U19 / A-team). */
 function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): string[] {
   const hi = lang === 'hi';
-  const matches = ((data.matches as Array<Record<string, unknown>> | undefined) ?? []).filter(
-    (m) => str(m.tier) === 'senior_men' || str(m.tier) === 'women',
-  );
+  const gender = str(data.gender);
+  const matches = ((data.matches as Array<Record<string, unknown>> | undefined) ?? []).filter((m) => {
+    const tier = str(m.tier);
+    if (gender === 'male') return tier === 'senior_men';
+    if (gender === 'female') return tier === 'women';
+    return tier === 'senior_men' || tier === 'women';
+  });
   const team = str(data.team) || (hi ? 'टीम' : 'team');
   const format = str(data.format);
+  const sideHi = gender === 'male' ? 'पुरुष ' : gender === 'female' ? 'महिला ' : '';
+  const sideEn = gender === 'male' ? "men's " : gender === 'female' ? "women's " : '';
   if (matches.length === 0) {
     return [
       hi
-        ? format
-          ? `${team} का कोई upcoming ${format} सीनियर इंटरनेशनल मैच फीड में नहीं मिला (U19/A टीम नहीं दिखाते)।`
-          : `${team} का कोई upcoming सीनियर इंटरनेशनल मैच फीड में नहीं मिला (U19/A टीम नहीं दिखाते)।`
+        ? `${team} का कोई upcoming ${sideHi}${format ? `${format} ` : ''}सीनियर इंटरनेशनल मैच फीड में नहीं मिला (U19/A टीम नहीं दिखाते)।`
         : str(data.note) ||
-          (format
-            ? `No upcoming senior international ${format} matches found for ${team} (U19/A-team fixtures are hidden).`
-            : `No upcoming senior international matches found for ${team} (U19/A-team fixtures are hidden).`),
+          `No upcoming ${sideEn}senior international${format ? ` ${format}` : ''} matches found for ${team} (U19/A-team fixtures are hidden).`,
     ];
   }
 
@@ -1349,9 +1363,11 @@ function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): str
     matches.find((m) => str(m.tier) === 'senior_men') ??
     null;
   const nextWomen =
-    (data.nextWomen as Record<string, unknown> | null | undefined) ??
-    matches.find((m) => str(m.tier) === 'women') ??
-    null;
+    gender === 'male'
+      ? null
+      : ((data.nextWomen as Record<string, unknown> | null | undefined) ??
+        matches.find((m) => str(m.tier) === 'women') ??
+        null);
   const lines: string[] = [];
 
   const describeOne = (m: Record<string, unknown>, asPrimary: boolean): string => {
@@ -2270,14 +2286,26 @@ function compose(p: Parsed): string {
             ? `Pehle ${str(data.oversRequested)}${phaseWord} abhi complete nahi hue — ${str(data.team)} abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov). Pehle ${str(data.oversRequested)} overs me roughly ${str(data.rangeText)} runs nikal sakte hain (mid ${str(data.estimatedPhaseTotalMid)}).`
             : `First ${str(data.oversRequested)}${phaseWord} are not finished yet — ${str(data.team)} are ${str(data.currentScore)}/${str(data.wickets ?? '-')} after ${str(data.currentOvers)} overs. About ${str(data.rangeText)} runs possible through the first ${str(data.oversRequested)} overs (mid ${str(data.estimatedPhaseTotalMid)}).`,
         );
-        // Only show session remaining tip when we actually used that same session market.
+        // Session tip only when remaining balls roughly match this milestone (skip junk like 48 balls left at 9/10 ov).
         if (method === 'latiyal_session' && data.nextBallsWindow && typeof data.nextBallsWindow === 'object') {
           const win = data.nextBallsWindow as { balls?: unknown; runs?: unknown };
-          lines.push(
-            lang === 'hi'
-              ? `Is ${str(data.oversRequested)}-over session me ~${str(win.balls)} balls bachi, ~${str(win.runs)} runs aur.`
-              : `~${str(win.runs)} more runs in the remaining ~${str(win.balls)} balls of this ${str(data.oversRequested)}-over session.`,
-          );
+          const tipBalls = Number(win.balls);
+          const currentOv = Number(data.currentOvers);
+          const leftOv =
+            Number.isFinite(oversReq) && Number.isFinite(currentOv) ? Math.max(0, oversReq - currentOv) : null;
+          const expectedBalls = leftOv != null ? Math.ceil(leftOv * 6) : null;
+          const tipOk =
+            Number.isFinite(tipBalls) &&
+            tipBalls > 0 &&
+            tipBalls <= 60 &&
+            (expectedBalls == null || tipBalls <= expectedBalls + 6);
+          if (tipOk) {
+            lines.push(
+              lang === 'hi'
+                ? `Is ${str(data.oversRequested)}-over session me ~${str(win.balls)} balls bachi, ~${str(win.runs)} runs aur.`
+                : `~${str(win.runs)} more runs in the remaining ~${str(win.balls)} balls of this ${str(data.oversRequested)}-over session.`,
+            );
+          }
         }
       }
     } else if (name === 'project_next_overs') {

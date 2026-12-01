@@ -67,8 +67,11 @@ export const envValidationSchema = Joi.object({
   AI_LOCAL_MODEL_TIMEOUT_MS: Joi.number().integer().min(500).max(60000).default(5000),
   AI_INTENT_MIN_CONFIDENCE: Joi.number().min(0).max(1).default(0.45),
   AI_INTENT_MAX_OUTPUT_TOKENS: Joi.number().integer().min(32).max(256).default(120),
-  /** Max concurrent local classifier calls per API process (keep ≤ llama-server -np). */
-  AI_INTENT_MAX_CONCURRENT: Joi.number().integer().min(1).max(4).default(2),
+  /**
+   * Max concurrent local classifier calls per API process.
+   * Keep ≤ llama-server -np (production llama-qwen uses -np 1 after RAM trim).
+   */
+  AI_INTENT_MAX_CONCURRENT: Joi.number().integer().min(1).max(4).default(1),
   /** Cloudflare R2 (S3-compatible) for admin ad image uploads. Bucket name defaults to "ads". */
   R2_ACCOUNT_ID: Joi.string().allow('').default(''),
   R2_ACCESS_KEY_ID: Joi.string().allow('').default(''),
