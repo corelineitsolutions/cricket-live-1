@@ -1,5 +1,5 @@
-/** Milestone events we auto-push from homeList (once each per match while enabled). */
-export type MatchPushEvent = 'toss' | 'chase' | 'result';
+/** Milestone events we auto-push (once each per match / player while enabled). */
+export type MatchPushEvent = 'toss' | 'chase' | 'result' | 'fifty' | 'hundred' | 'fivefer';
 
 export type HomeListMatchMessages = {
   matchId: number;
@@ -17,6 +17,29 @@ export type MatchPushHandled = {
   tossHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
+};
+
+/** Minimal scorecard shape for player milestones (avoids coupling to full DTO in tests). */
+export type MilestoneScorecardInning = {
+  inning: number;
+  batting: Array<{
+    sportmonksId: number;
+    name: string | null;
+    runs: number;
+    atCrease?: boolean;
+  }>;
+  bowling: Array<{
+    sportmonksId: number;
+    name: string | null;
+    wickets: number;
+    runs: number;
+  }>;
+};
+
+export type PlayerMilestonePush = {
+  event: 'fifty' | 'hundred' | 'fivefer';
+  key: string;
+  body: string;
 };
 
 function clean(value: unknown): string | null {
@@ -89,5 +112,104 @@ export function pushTitle(messages: HomeListMatchMessages, event: MatchPushEvent
   const vs = `${messages.teamA} vs ${messages.teamB}`;
   if (event === 'toss') return `Toss — ${vs}`;
   if (event === 'chase') return `Chase — ${vs}`;
-  return `Result — ${vs}`;
+  if (event === 'result') return `Result — ${vs}`;
+  if (event === 'fifty') return `Fifty — ${vs}`;
+  if (event === 'hundred') return `Century — ${vs}`;
+  return `5 wickets — ${vs}`;
+}
+
+export function parseMilestonesSent(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x): x is string => typeof x === 'string' && x.length > 0);
+}
+
+function playerLabel(name: string | null | undefined, id: number): string {
+  const n = typeof name === 'string' ? name.trim() : '';
+  return n || `Player ${id}`;
+}
+
+/** All fifty / hundred / fivefer keys currently visible on the scorecard (for mid-match baseline). */
+export function listReachedMilestoneKeys(innings: MilestoneScorecardInning[]): string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const add = (key: string) => {
+    if (seen.has(key)) return;
+    seen.add(key);
+    keys.push(key);
+  };
+  for (const inn of innings) {
+    const i = Number.isFinite(inn.inning) ? Math.trunc(inn.inning) : 0;
+    for (const bat of inn.batting ?? []) {
+      const id = Number(bat.sportmonksId);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const runs = Number(bat.runs) || 0;
+      if (runs >= 50) add(`fifty:${id}:i${i}`);
+      if (runs >= 100) add(`hundred:${id}:i${i}`);
+    }
+    for (const bowl of inn.bowling ?? []) {
+      const id = Number(bowl.sportmonksId);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const wkts = Number(bowl.wickets) || 0;
+      if (wkts >= 5) add(`fivefer:${id}:i${i}`);
+    }
+  }
+  return keys;
+}
+
+/**
+ * New player milestones not yet in `sent`.
+ * Crossing 100 in one poll emits fifty then hundred if fifty was not already sent.
+ */
+export function nextPlayerMilestoneEvents(
+  innings: MilestoneScorecardInning[],
+  sent: Iterable<string>,
+): PlayerMilestonePush[] {
+  const already = new Set(parseMilestonesSent([...sent]));
+  const out: PlayerMilestonePush[] = [];
+  const queued = new Set<string>();
+
+  const push = (ev: PlayerMilestonePush) => {
+    if (already.has(ev.key) || queued.has(ev.key)) return;
+    queued.add(ev.key);
+    out.push(ev);
+  };
+
+  for (const inn of innings) {
+    const i = Number.isFinite(inn.inning) ? Math.trunc(inn.inning) : 0;
+    for (const bat of inn.batting ?? []) {
+      const id = Number(bat.sportmonksId);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const runs = Number(bat.runs) || 0;
+      const name = playerLabel(bat.name, id);
+      const star = bat.atCrease ? '*' : '';
+      if (runs >= 50) {
+        push({
+          event: 'fifty',
+          key: `fifty:${id}:i${i}`,
+          body: `${name} scores a fifty (${runs}${star}).`,
+        });
+      }
+      if (runs >= 100) {
+        push({
+          event: 'hundred',
+          key: `hundred:${id}:i${i}`,
+          body: `${name} scores a century (${runs}${star}).`,
+        });
+      }
+    }
+    for (const bowl of inn.bowling ?? []) {
+      const id = Number(bowl.sportmonksId);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const wkts = Number(bowl.wickets) || 0;
+      if (wkts < 5) continue;
+      const runs = Number(bowl.runs) || 0;
+      const name = playerLabel(bowl.name, id);
+      push({
+        event: 'fivefer',
+        key: `fivefer:${id}:i${i}`,
+        body: `${name} takes 5 wickets (${wkts}/${runs}).`,
+      });
+    }
+  }
+  return out;
 }

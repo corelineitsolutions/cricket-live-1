@@ -89,23 +89,6 @@ function firstOversChip(n: number, language: SuggestionLanguage): SuggestionItem
   );
 }
 
-/** "Runs in the next N overs" — T20 powerplay block is 6; ODI uses 10; never show 6 on ODI. */
-export function nextOversWindow(format: SuggestionFormat): number {
-  if (format === 'ODI') return 10;
-  if (format === 'Test') return 5;
-  return 6;
-}
-
-function nextOversChip(format: SuggestionFormat, language: SuggestionLanguage): SuggestionItem {
-  const n = nextOversWindow(format);
-  return q(
-    `m-next-${n}`,
-    `How many runs in the next ${n} overs?`,
-    `अगले ${n} ओवर में कितने रन?`,
-    language,
-  );
-}
-
 /** Chip questions when the user is not on a match screen. */
 export function generalSuggestions(language: SuggestionLanguage): SuggestionsResult {
   const questions = [
@@ -133,7 +116,7 @@ export function generalSuggestions(language: SuggestionLanguage): SuggestionsRes
  *
  * Max 6 chips on live match screens.
  * 1st innings: target → batter → (first-N or win%) → H2H → top scorer → dew
- * Chase: win% → first-N → next overs → strong position → H2H → top scorer
+ * Chase: win% → first-N → batter → strong position → H2H → top scorer
  */
 export function matchSuggestions(match: MatchDto, language: SuggestionLanguage): SuggestionsResult {
   const format = classifyFormat(match.matchType);
@@ -154,14 +137,13 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
       q('m-venue', "Show this ground's record from the Cricsheet archive", 'इस मैदान का Cricsheet रिकॉर्ड दिखाओ', language),
     );
   } else if (chase) {
-    // Drop RRR / runs-needed / target (already on live screen). Exactly 6 chips.
+    // Drop RRR / runs-needed / target / next-overs (live screen + noisy). Exactly 6 chips.
     questions.push(
       q('m-win', `What is the win chance for ${a} vs ${b}?`, `${a} बनाम ${b} की जीत संभावना क्या है?`, language),
     );
     if (firstN != null) questions.push(firstOversChip(firstN, language));
-    else questions.push(q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language));
     questions.push(
-      nextOversChip(format, language),
+      q('m-batter', 'How is the current batter performing?', 'मौजूदा बल्लेबाज कैसा खेल रहा है?', language),
       q(
         'm-strong',
         'Which team is in a strong position right now?',

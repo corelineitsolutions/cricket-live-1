@@ -3,12 +3,16 @@ import { notFound, validationError } from '../common/utils/http-errors';
 import { logEvent } from '../common/utils/structured-log';
 import { FeedsService } from '../feeds/feeds.service';
 import { asRecord, toRecords } from '../latiyal/latiyal.validation';
+import { MatchDetailService } from '../matches/match-detail.service';
 import { FcmService } from './fcm.service';
 import {
   baselineHandled,
   extractHomeListMessages,
   HomeListMatchMessages,
+  listReachedMilestoneKeys,
+  nextPlayerMilestoneEvents,
   nextPushEvents,
+  parseMilestonesSent,
   pushTitle,
 } from './match-push.events';
 import { MatchPushRepository } from './match-push.repository';
@@ -26,6 +30,7 @@ export type MatchPushListItem = {
   tossHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
+  milestonesSent: string[];
   enabledAt: string | null;
 };
 
@@ -38,6 +43,7 @@ export class MatchPushService {
     private readonly repo: MatchPushRepository,
     private readonly feeds: FeedsService,
     private readonly fcm: FcmService,
+    private readonly matchDetails: MatchDetailService,
   ) {}
 
   async listMatches(): Promise<MatchPushListItem[]> {
@@ -71,6 +77,7 @@ export class MatchPushService {
         tossHandled: alert.tossHandled,
         chaseHandled: alert.chaseHandled,
         resultHandled: alert.resultHandled,
+        milestonesSent: alert.milestonesSent,
         enabledAt: alert.enabledAt?.toISOString() ?? null,
       });
     }
@@ -98,12 +105,14 @@ export class MatchPushService {
     };
 
     const handled = enabled ? baselineHandled(snapshot) : { tossHandled: false, chaseHandled: false, resultHandled: false };
+    const milestonesSent = enabled ? await this.baselinePlayerMilestones(matchId) : [];
     const row = await this.repo.upsertEnable({
       matchId,
       enabled,
       tossHandled: handled.tossHandled,
       chaseHandled: handled.chaseHandled,
       resultHandled: handled.resultHandled,
+      milestonesSent,
       lastTossText: snapshot.toss,
       lastChaseText: snapshot.chase,
       lastResultText: snapshot.result,
@@ -120,12 +129,13 @@ export class MatchPushService {
       tossHandled: row.tossHandled,
       chaseHandled: row.chaseHandled,
       resultHandled: row.resultHandled,
+      milestonesBaselined: row.milestonesSent.length,
     });
 
     return this.toListItem(snapshot, row);
   }
 
-  /** Poll homeList and send any new milestones for enabled matches. */
+  /** Poll homeList + scorecard and send any new milestones for enabled matches. */
   async tick(): Promise<{ checked: number; sent: number }> {
     if (this.ticking) return { checked: 0, sent: 0 };
     this.ticking = true;
@@ -137,52 +147,102 @@ export class MatchPushService {
       const home = await this.loadHomeMessages();
       const byId = new Map(home.map((m) => [m.matchId, m]));
       for (const alert of enabled) {
-        const messages = byId.get(alert.matchId);
-        if (!messages) continue;
-        const events = nextPushEvents(messages, {
-          tossHandled: alert.tossHandled,
-          chaseHandled: alert.chaseHandled,
-          resultHandled: alert.resultHandled,
-        });
-        for (const ev of events) {
-          const push = await this.fcm.sendFromAdmin({
-            title: pushTitle(messages, ev.event).slice(0, 200),
-            body: ev.body.slice(0, 1000),
-            platform: 'all',
-            data: {
-              matchId: String(messages.matchId),
-              event: ev.event,
-              type: 'match_auto',
-            },
-          });
-          sent += push.sent;
-          const patch: Parameters<MatchPushRepository['markEventSent']>[1] = {
-            teamA: messages.teamA,
-            teamB: messages.teamB,
-            matchStatus: messages.matchStatus,
-            series: messages.series,
-          };
-          if (ev.event === 'toss') {
-            patch.tossHandled = true;
-            patch.lastTossText = ev.body;
-          } else if (ev.event === 'chase') {
-            patch.chaseHandled = true;
-            patch.lastChaseText = ev.body;
-          } else {
-            patch.resultHandled = true;
-            patch.lastResultText = ev.body;
-          }
-          await this.repo.markEventSent(alert.matchId, patch);
-          // Refresh local flags so same tick doesn't double-send.
-          if (ev.event === 'toss') alert.tossHandled = true;
-          if (ev.event === 'chase') alert.chaseHandled = true;
-          if (ev.event === 'result') alert.resultHandled = true;
+        const messages = byId.get(alert.matchId) ?? {
+          matchId: alert.matchId,
+          teamA: alert.teamA ?? 'Team A',
+          teamB: alert.teamB ?? 'Team B',
+          matchStatus: alert.matchStatus,
+          series: alert.series,
+          toss: alert.lastTossText,
+          chase: alert.lastChaseText,
+          result: alert.lastResultText,
+        };
 
-          logEvent(this.logger, 'log', 'match-push-event', {
-            matchId: messages.matchId,
-            event: ev.event,
-            sent: push.sent,
-            skipped: push.skipped,
+        if (byId.has(alert.matchId)) {
+          const events = nextPushEvents(messages, {
+            tossHandled: alert.tossHandled,
+            chaseHandled: alert.chaseHandled,
+            resultHandled: alert.resultHandled,
+          });
+          for (const ev of events) {
+            const push = await this.fcm.sendFromAdmin({
+              title: pushTitle(messages, ev.event).slice(0, 200),
+              body: ev.body.slice(0, 1000),
+              platform: 'all',
+              data: {
+                matchId: String(messages.matchId),
+                event: ev.event,
+                type: 'match_auto',
+              },
+            });
+            sent += push.sent;
+            const patch: Parameters<MatchPushRepository['markEventSent']>[1] = {
+              teamA: messages.teamA,
+              teamB: messages.teamB,
+              matchStatus: messages.matchStatus,
+              series: messages.series,
+            };
+            if (ev.event === 'toss') {
+              patch.tossHandled = true;
+              patch.lastTossText = ev.body;
+              alert.tossHandled = true;
+            } else if (ev.event === 'chase') {
+              patch.chaseHandled = true;
+              patch.lastChaseText = ev.body;
+              alert.chaseHandled = true;
+            } else {
+              patch.resultHandled = true;
+              patch.lastResultText = ev.body;
+              alert.resultHandled = true;
+            }
+            await this.repo.markEventSent(alert.matchId, patch);
+
+            logEvent(this.logger, 'log', 'match-push-event', {
+              matchId: messages.matchId,
+              event: ev.event,
+              sent: push.sent,
+              skipped: push.skipped,
+            });
+          }
+        }
+
+        // Player milestones from scorecard (fifty / century / five-wicket).
+        try {
+          const card = await this.matchDetails.getScorecard(String(alert.matchId));
+          const playerEvents = nextPlayerMilestoneEvents(card.innings ?? [], alert.milestonesSent);
+          for (const ev of playerEvents) {
+            const push = await this.fcm.sendFromAdmin({
+              title: pushTitle(messages, ev.event).slice(0, 200),
+              body: ev.body.slice(0, 1000),
+              platform: 'all',
+              data: {
+                matchId: String(alert.matchId),
+                event: ev.event,
+                milestoneKey: ev.key,
+                type: 'match_auto',
+              },
+            });
+            sent += push.sent;
+            alert.milestonesSent = [...alert.milestonesSent, ev.key];
+            await this.repo.markEventSent(alert.matchId, {
+              milestonesSent: alert.milestonesSent,
+              teamA: messages.teamA,
+              teamB: messages.teamB,
+              matchStatus: messages.matchStatus,
+              series: messages.series,
+            });
+            logEvent(this.logger, 'log', 'match-push-event', {
+              matchId: alert.matchId,
+              event: ev.event,
+              key: ev.key,
+              sent: push.sent,
+              skipped: push.skipped,
+            });
+          }
+        } catch (error) {
+          logEvent(this.logger, 'warn', 'match-push-scorecard-failed', {
+            matchId: alert.matchId,
+            message: error instanceof Error ? error.message : 'unknown',
           });
         }
       }
@@ -194,6 +254,15 @@ export class MatchPushService {
       return { checked: 0, sent };
     } finally {
       this.ticking = false;
+    }
+  }
+
+  private async baselinePlayerMilestones(matchId: number): Promise<string[]> {
+    try {
+      const card = await this.matchDetails.getScorecard(String(matchId));
+      return listReachedMilestoneKeys(card.innings ?? []);
+    } catch {
+      return [];
     }
   }
 
@@ -217,6 +286,7 @@ export class MatchPushService {
           tossHandled: boolean;
           chaseHandled: boolean;
           resultHandled: boolean;
+          milestonesSent?: unknown;
           enabledAt: Date | null;
         }
       | undefined,
@@ -234,6 +304,7 @@ export class MatchPushService {
       tossHandled: alert?.tossHandled ?? false,
       chaseHandled: alert?.chaseHandled ?? false,
       resultHandled: alert?.resultHandled ?? false,
+      milestonesSent: parseMilestonesSent(alert?.milestonesSent),
       enabledAt: alert?.enabledAt?.toISOString() ?? null,
     };
   }

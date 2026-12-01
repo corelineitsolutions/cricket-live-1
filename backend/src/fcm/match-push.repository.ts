@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { parseMilestonesSent } from './match-push.events';
 
 export type MatchPushAlertRow = {
   id: string;
@@ -9,6 +10,7 @@ export type MatchPushAlertRow = {
   tossHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
+  milestonesSent: string[];
   lastTossText: string | null;
   lastChaseText: string | null;
   lastResultText: string | null;
@@ -26,15 +28,17 @@ export class MatchPushRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   findByMatchId(matchId: number): Promise<MatchPushAlertRow | null> {
-    return this.prisma.matchPushAlert.findUnique({ where: { matchId } });
+    return this.prisma.matchPushAlert.findUnique({ where: { matchId } }).then((row) => (row ? this.map(row) : null));
   }
 
   findEnabled(): Promise<MatchPushAlertRow[]> {
-    return this.prisma.matchPushAlert.findMany({ where: { enabled: true } });
+    return this.prisma.matchPushAlert.findMany({ where: { enabled: true } }).then((rows) => rows.map((r) => this.map(r)));
   }
 
   findAll(): Promise<MatchPushAlertRow[]> {
-    return this.prisma.matchPushAlert.findMany({ orderBy: { updatedAt: 'desc' } });
+    return this.prisma.matchPushAlert
+      .findMany({ orderBy: { updatedAt: 'desc' } })
+      .then((rows) => rows.map((r) => this.map(r)));
   }
 
   upsertEnable(input: {
@@ -43,6 +47,7 @@ export class MatchPushRepository {
     tossHandled: boolean;
     chaseHandled: boolean;
     resultHandled: boolean;
+    milestonesSent: string[];
     lastTossText: string | null;
     lastChaseText: string | null;
     lastResultText: string | null;
@@ -58,6 +63,7 @@ export class MatchPushRepository {
       tossHandled: input.tossHandled,
       chaseHandled: input.chaseHandled,
       resultHandled: input.resultHandled,
+      milestonesSent: input.milestonesSent,
       lastTossText: input.lastTossText,
       lastChaseText: input.lastChaseText,
       lastResultText: input.lastResultText,
@@ -67,24 +73,27 @@ export class MatchPushRepository {
       series: input.series,
       enabledAt: input.enabledAt,
     };
-    return this.prisma.matchPushAlert.upsert({
-      where: { matchId: input.matchId },
-      create: data,
-      update: {
-        enabled: input.enabled,
-        tossHandled: input.tossHandled,
-        chaseHandled: input.chaseHandled,
-        resultHandled: input.resultHandled,
-        lastTossText: input.lastTossText,
-        lastChaseText: input.lastChaseText,
-        lastResultText: input.lastResultText,
-        teamA: input.teamA,
-        teamB: input.teamB,
-        matchStatus: input.matchStatus,
-        series: input.series,
-        enabledAt: input.enabledAt,
-      },
-    });
+    return this.prisma.matchPushAlert
+      .upsert({
+        where: { matchId: input.matchId },
+        create: data,
+        update: {
+          enabled: input.enabled,
+          tossHandled: input.tossHandled,
+          chaseHandled: input.chaseHandled,
+          resultHandled: input.resultHandled,
+          milestonesSent: input.milestonesSent,
+          lastTossText: input.lastTossText,
+          lastChaseText: input.lastChaseText,
+          lastResultText: input.lastResultText,
+          teamA: input.teamA,
+          teamB: input.teamB,
+          matchStatus: input.matchStatus,
+          series: input.series,
+          enabledAt: input.enabledAt,
+        },
+      })
+      .then((row) => this.map(row));
   }
 
   markEventSent(
@@ -93,6 +102,7 @@ export class MatchPushRepository {
       tossHandled: boolean;
       chaseHandled: boolean;
       resultHandled: boolean;
+      milestonesSent: string[];
       lastTossText: string | null;
       lastChaseText: string | null;
       lastResultText: string | null;
@@ -102,9 +112,36 @@ export class MatchPushRepository {
       series: string | null;
     }>,
   ): Promise<MatchPushAlertRow> {
-    return this.prisma.matchPushAlert.update({
-      where: { matchId },
-      data: patch,
-    });
+    return this.prisma.matchPushAlert
+      .update({
+        where: { matchId },
+        data: patch,
+      })
+      .then((row) => this.map(row));
+  }
+
+  private map(row: {
+    id: string;
+    matchId: number;
+    enabled: boolean;
+    tossHandled: boolean;
+    chaseHandled: boolean;
+    resultHandled: boolean;
+    milestonesSent: unknown;
+    lastTossText: string | null;
+    lastChaseText: string | null;
+    lastResultText: string | null;
+    teamA: string | null;
+    teamB: string | null;
+    matchStatus: string | null;
+    series: string | null;
+    enabledAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }): MatchPushAlertRow {
+    return {
+      ...row,
+      milestonesSent: parseMilestonesSent(row.milestonesSent),
+    };
   }
 }

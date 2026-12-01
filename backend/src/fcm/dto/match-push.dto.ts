@@ -57,6 +57,13 @@ export class MatchPushListItemDto {
   @ApiProperty({ description: 'Result already sent or baseline-suppressed.' })
   resultHandled!: boolean;
 
+  @ApiProperty({
+    type: [String],
+    description: 'Player milestone keys already sent or baseline-suppressed (fifty / hundred / fivefer).',
+    example: ['fifty:9002:i1'],
+  })
+  milestonesSent!: string[];
+
   @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' })
   enabledAt!: string | null;
 }

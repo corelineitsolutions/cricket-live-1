@@ -173,27 +173,29 @@ model FcmDevice {
 }
 
 /**
- * Admin toggle: auto FCM for a Latiyal match from homeList milestones
- * (toss → chase need_run_ball → result). Handled flags suppress catch-up
- * when notifications are turned on mid-match.
+ * Admin toggle: auto FCM for a Latiyal match (homeList toss/chase/result +
+ * scorecard fifty / century / five-wicket). Handled flags + milestonesSent
+ * suppress catch-up when notifications are turned on mid-match.
  */
 model MatchPushAlert {
-  id             String    @id @default(cuid())
-  matchId        Int       @unique @map("match_id")
-  enabled        Boolean   @default(false)
-  tossHandled    Boolean   @default(false) @map("toss_handled")
-  chaseHandled   Boolean   @default(false) @map("chase_handled")
-  resultHandled  Boolean   @default(false) @map("result_handled")
-  lastTossText   String?   @map("last_toss_text") @db.VarChar(500)
-  lastChaseText  String?   @map("last_chase_text") @db.VarChar(500)
-  lastResultText String?   @map("last_result_text") @db.VarChar(500)
-  teamA          String?   @map("team_a") @db.VarChar(120)
-  teamB          String?   @map("team_b") @db.VarChar(120)
-  matchStatus    String?   @map("match_status") @db.VarChar(40)
-  series         String?   @db.VarChar(191)
-  enabledAt      DateTime? @map("enabled_at")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
+  id              String    @id @default(cuid())
+  matchId         Int       @unique @map("match_id")
+  enabled         Boolean   @default(false)
+  tossHandled     Boolean   @default(false) @map("toss_handled")
+  chaseHandled    Boolean   @default(false) @map("chase_handled")
+  resultHandled   Boolean   @default(false) @map("result_handled")
+  /** Keys like "fifty:9002:i1", "hundred:9002:i1", "fivefer:7002:i1". */
+  milestonesSent  Json      @default("[]") @map("milestones_sent")
+  lastTossText    String?   @map("last_toss_text") @db.VarChar(500)
+  lastChaseText   String?   @map("last_chase_text") @db.VarChar(500)
+  lastResultText  String?   @map("last_result_text") @db.VarChar(500)
+  teamA           String?   @map("team_a") @db.VarChar(120)
+  teamB           String?   @map("team_b") @db.VarChar(120)
+  matchStatus     String?   @map("match_status") @db.VarChar(40)
+  series          String?   @db.VarChar(191)
+  enabledAt       DateTime? @map("enabled_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   @@index([enabled])
   @@map("match_push_alerts")

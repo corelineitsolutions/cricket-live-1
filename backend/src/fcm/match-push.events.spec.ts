@@ -2,6 +2,8 @@ import {
   baselineHandled,
   extractHomeListMessages,
   isChaseNeedText,
+  listReachedMilestoneKeys,
+  nextPlayerMilestoneEvents,
   nextPushEvents,
 } from './match-push.events';
 
@@ -88,5 +90,32 @@ describe('match-push.events', () => {
     expect(nextPushEvents(afterChase, handled)).toEqual([
       { event: 'chase', body: 'Australia NEED 285 RUNS IN 50 OVERS TO WIN' },
     ]);
+  });
+
+  it('detects fifty, century, and five-wicket once each per innings', () => {
+    const innings = [
+      {
+        inning: 1,
+        batting: [
+          { sportmonksId: 1, name: 'Rohit', runs: 52, atCrease: true },
+          { sportmonksId: 2, name: 'Kohli', runs: 101, atCrease: false },
+        ],
+        bowling: [{ sportmonksId: 9, name: 'Bumrah', wickets: 5, runs: 28 }],
+      },
+    ];
+    expect(listReachedMilestoneKeys(innings)).toEqual([
+      'fifty:1:i1',
+      'fifty:2:i1',
+      'hundred:2:i1',
+      'fivefer:9:i1',
+    ]);
+    const fresh = nextPlayerMilestoneEvents(innings, []);
+    expect(fresh.map((e) => e.key)).toEqual(['fifty:1:i1', 'fifty:2:i1', 'hundred:2:i1', 'fivefer:9:i1']);
+    expect(fresh.find((e) => e.event === 'fifty' && e.key.includes(':1:'))?.body).toMatch(/fifty \(52\*\)/);
+    expect(fresh.find((e) => e.event === 'hundred')?.body).toMatch(/century \(101\)/);
+    expect(fresh.find((e) => e.event === 'fivefer')?.body).toMatch(/5 wickets \(5\/28\)/);
+
+    // Mid-enable baseline: nothing new until someone else reaches a mark.
+    expect(nextPlayerMilestoneEvents(innings, listReachedMilestoneKeys(innings))).toEqual([]);
   });
 });

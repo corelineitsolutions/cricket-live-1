@@ -5,8 +5,10 @@ import type { MatchDto } from '../../matches/dto/match.dto';
 import type { MatchesService } from '../../matches/matches.service';
 import { AiToolRegistry } from './ai-tool.registry';
 import {
+  blendLatiyalWithLiveRr,
   blendNextOversEstimate,
   createPredictionTools,
+  ensureRunBand,
   extractLiveProjectionHints,
   oversLimitFor,
   parseLatiyalLiveProjections,
@@ -289,6 +291,81 @@ describe('prediction helpers', () => {
       oversRequested: 40,
       currentScore: 240,
     });
+  });
+
+  it('widens identical projected_score points into a ~5-run band and blends ~72/28 with RR', () => {
+    expect(ensureRunBand(94, 94, 94)).toEqual({ mid: 94, low: 92, high: 97 });
+    expect(ensureRunBand(94, 94, 94).high - ensureRunBand(94, 94, 94).low).toBe(5);
+    const blended = blendLatiyalWithLiveRr(
+      { mid: 94, low: 94, high: 94 },
+      { mid: 99, low: 95, high: 103 },
+    );
+    // 0.72*94 + 0.28*99 ≈ 95.4 → 95; band still ≥ 5 runs wide
+    expect(blended.mid).toBe(95);
+    expect(blended.high - blended.low).toBeGreaterThanOrEqual(5);
+    expect(blended.low).toBeLessThan(blended.mid);
+    expect(blended.high).toBeGreaterThan(blended.mid);
+  });
+
+  it('blends first-20 projected_score with live RR instead of returning 94-94', async () => {
+    const liveMatch = {
+      ...match,
+      matchType: 'ODI',
+      isLive: true,
+      localTeam: { sportmonksId: 101, name: 'England A', shortName: 'ENA' },
+      visitorTeam: { sportmonksId: 202, name: 'India A', shortName: 'INA' },
+      battingTeamSportmonksId: 101,
+      score: 75,
+      wickets: 3,
+      overs: 15.2,
+      runRate: 4.93,
+      currentInning: 1,
+      target: null,
+      innings: [],
+      batsmen: [],
+      bowler: null,
+      venue: null,
+    } as unknown as MatchDto;
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'matchOverHistory') {
+          return { data: null, stale: false, message: null, updatedAt: '', endpoint, params: {} };
+        }
+        if (endpoint === 'liveMatch') {
+          return {
+            data: {
+              // Point estimate only — old path returned rangeText "94-94"
+              projected_score: [{ over: 20, cur_rate_score: 94, cur_rate_1_score: 94, cur_rate_3_score: 94 }],
+            },
+            stale: false,
+            message: null,
+            updatedAt: '',
+            endpoint,
+            params: {},
+          };
+        }
+        throw new Error(`unexpected ${endpoint}`);
+      }),
+    } as unknown as FeedsService;
+    const matches = { getMatch: vi.fn(async () => liveMatch) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const result = await registry.execute('get_first_overs_score', JSON.stringify({ matchId: '61521', overs: 20 }));
+    expect(result.ok).toBe(true);
+    const data = result.data as {
+      projectionMethod: string;
+      estimatedPhaseTotalMid: number;
+      estimatedPhaseTotalLow: number;
+      estimatedPhaseTotalHigh: number;
+      rangeText: string;
+      phaseDone: boolean;
+    };
+    expect(data.phaseDone).toBe(false);
+    expect(data.projectionMethod).toBe('blended_latiyal_and_rr');
+    expect(data.estimatedPhaseTotalHigh - data.estimatedPhaseTotalLow).toBeGreaterThanOrEqual(5);
+    expect(data.rangeText).not.toBe('94-94');
+    // Mid stays near Latiyal 94, nudged by RR (~75 + 4.93*4.8 ≈ 99)
+    expect(data.estimatedPhaseTotalMid).toBeGreaterThanOrEqual(94);
+    expect(data.estimatedPhaseTotalMid).toBeLessThanOrEqual(98);
   });
 
   it('parses Latiyal s_min/s_max/s_ovr + projected_score[] from liveMatch', () => {

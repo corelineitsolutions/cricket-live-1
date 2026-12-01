@@ -167,6 +167,7 @@ export interface MatchPushItem {
   tossHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
+  milestonesSent: string[];
   enabledAt: string | null;
 }
 

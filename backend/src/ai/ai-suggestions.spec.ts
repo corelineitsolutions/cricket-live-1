@@ -5,7 +5,6 @@ import {
   generalSuggestions,
   matchSuggestions,
   nextFirstOversTarget,
-  nextOversWindow,
 } from './ai-suggestions';
 
 function baseMatch(over: Partial<MatchDto> = {}): MatchDto {
@@ -116,11 +115,7 @@ describe('ai-suggestions', () => {
     expect(nextFirstOversTarget('Test', 12, false)).toBe(15);
   });
 
-  it('chase chips drop RRR/target/need and add next-overs + strong position', () => {
-    expect(nextOversWindow('T20')).toBe(6);
-    expect(nextOversWindow('ODI')).toBe(10);
-    expect(nextOversWindow('Test')).toBe(5);
-
+  it('chase chips drop RRR/target/need/next-overs and keep strong position + batter', () => {
     const res = matchSuggestions(
       baseMatch({
         matchType: 'T20',
@@ -142,16 +137,17 @@ describe('ai-suggestions', () => {
     expect(res.questions).toHaveLength(6);
     const text = res.questions.map((q) => q.question).join(' | ');
     expect(text).not.toMatch(/runs per over|still need|What is the target/i);
+    expect(text).not.toMatch(/next \d+ overs/i);
     expect(text).toMatch(/win chance/i);
     expect(text).toMatch(/first 6 overs/i);
-    expect(text).toMatch(/next 6 overs/i);
+    expect(text).toMatch(/current batter/i);
     expect(text).toMatch(/strong position/i);
     expect(text).toMatch(/head-to-head/i);
     expect(text).toMatch(/top scorer/i);
     expect(text).not.toMatch(/next wicket/i);
   });
 
-  it('ODI chase never shows a 6-over chip (uses next 10 instead)', () => {
+  it('ODI chase keeps first-15 milestone and never shows next-overs chip', () => {
     const res = matchSuggestions(
       baseMatch({
         matchType: 'ODI',
@@ -173,8 +169,7 @@ describe('ai-suggestions', () => {
     expect(res.phase).toBe('chase');
     const text = res.questions.map((q) => q.question).join(' | ');
     expect(text).toMatch(/first 15 overs/i);
-    expect(text).toMatch(/next 10 overs/i);
-    expect(text).not.toMatch(/next 6 overs/i);
+    expect(text).not.toMatch(/next \d+ overs/i);
     expect(text).not.toMatch(/first 6 overs/i);
   });
 });

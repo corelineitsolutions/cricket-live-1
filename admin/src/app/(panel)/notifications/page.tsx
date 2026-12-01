@@ -55,7 +55,7 @@ export default function NotificationsPage() {
       setMatchNotice({
         tone: 'info',
         text: enabled
-          ? `${row.teamA} vs ${row.teamB}: auto alerts ON (past toss/chase/result will not be re-sent).`
+          ? `${row.teamA} vs ${row.teamB}: auto alerts ON (past toss/chase/result and existing 50s/100s/5-fors will not be re-sent).`
           : `${row.teamA} vs ${row.teamB}: auto alerts OFF.`,
       });
       reloadMatches();
@@ -196,7 +196,7 @@ export default function NotificationsPage() {
           <div className="mb-4">
             <Panel
               title="Auto match notifications"
-              description="Turn ON for a match to push toss, then chase (need runs), then result — only milestones that happen after you enable. Mid-innings enable skips past toss/chase."
+              description="Turn ON for a match to push toss, chase (need runs), result, batter 50/100, and bowler 5-wicket — only milestones that happen after you enable. Mid-innings enable skips past events already visible."
             >
               {matchNotice && (
                 <div className="mb-3">
@@ -259,6 +259,9 @@ export default function NotificationsPage() {
                                 row.tossHandled ? 'toss' : null,
                                 row.chaseHandled ? 'chase' : null,
                                 row.resultHandled ? 'result' : null,
+                                (row.milestonesSent?.length ?? 0) > 0
+                                  ? `players:${row.milestonesSent.length}`
+                                  : null,
                               ]
                                 .filter(Boolean)
                                 .join(', ') || '—'}

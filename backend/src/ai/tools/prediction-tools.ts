@@ -752,6 +752,50 @@ export function pickProjectedScoreRow(
   );
 }
 
+/** Latiyal projected_score / session share when blending with live RR (~70–75%). */
+export const LATIYAL_FIRST_OVERS_WEIGHT = 0.72;
+
+/** Default low–high gap so answers never collapse to "94-94". */
+export const FIRST_OVERS_MIN_SPREAD = 5;
+
+/**
+ * Guarantee a usable run band (about 4–6 runs wide) around mid.
+ * Latiyal often returns identical cur_rate_score / low / high → point estimate only.
+ */
+export function ensureRunBand(
+  mid: number,
+  low: number | null | undefined,
+  high: number | null | undefined,
+  minSpread: number = FIRST_OVERS_MIN_SPREAD,
+): { mid: number; low: number; high: number } {
+  const m = Math.round(mid);
+  let lo = low != null && Number.isFinite(low) ? Math.round(low) : m;
+  let hi = high != null && Number.isFinite(high) ? Math.round(high) : m;
+  if (lo > m) lo = m;
+  if (hi < m) hi = m;
+  if (hi - lo < minSpread) {
+    const halfLo = Math.floor(minSpread / 2);
+    const halfHi = Math.ceil(minSpread / 2);
+    lo = Math.max(0, m - halfLo);
+    hi = m + halfHi;
+  }
+  return { mid: m, low: lo, high: hi };
+}
+
+/** Blend Latiyal phase projection (~72%) with live RR / other rate view (~28%), then widen the band. */
+export function blendLatiyalWithLiveRr(
+  latiyal: { mid: number; low: number; high: number },
+  rr: { mid: number; low: number; high: number },
+  latiyalWeight: number = LATIYAL_FIRST_OVERS_WEIGHT,
+): { mid: number; low: number; high: number } {
+  const w = Math.min(0.85, Math.max(0.65, latiyalWeight));
+  const o = 1 - w;
+  const mid = latiyal.mid * w + rr.mid * o;
+  const low = latiyal.low * w + rr.low * o;
+  const high = latiyal.high * w + rr.high * o;
+  return ensureRunBand(mid, low, high);
+}
+
 /** @deprecated use parseLatiyalLiveProjections — kept for older call sites / tests */
 export function extractLiveProjectionHints(data: unknown): {
   projectedScore: number | null;
@@ -1395,7 +1439,8 @@ export function createPredictionTools(
       description:
         'PREDICT how many runs a side may score in the first N overs / powerplay ' +
         '("ind pahale 6 overs", "pehle 6 over me kitne run"). ' +
-        'Uses live RR + recent overs + Latiyal liveMatch projected/powerplay/session fields when present. ' +
+        'Blends Latiyal liveMatch projected_score/session (~72%) with live RR / recent overs (~28%) when both exist; ' +
+        'always returns a ~4–6 run band (never a single point like 94-94). ' +
         'Not Cricsheet archive. If the named team has not started batting yet (next innings), say so — ' +
         'never reuse the other team\'s finished total as their first-N score.',
       parameters: {
@@ -1619,48 +1664,83 @@ export function createPredictionTools(
         };
       }
 
-      // Still in powerplay → prefer Latiyal s_min/s_max (or projected_score row), NOT raw RR extrapolation.
+      // Still in first-N → Latiyal session / projected_score (~72%) blended with live RR (~28%).
+      // Never leave low===high (e.g. 94-94); ensure ~4–6 run band.
       let mid: number | null = null;
       let low: number | null = null;
       let high: number | null = null;
-      let method: 'latiyal_session' | 'latiyal_projected_score' | 'live_rr' | 'unavailable' = 'unavailable';
+      let method:
+        | 'latiyal_session'
+        | 'latiyal_projected_score'
+        | 'blended_latiyal_and_rr'
+        | 'live_rr'
+        | 'unavailable' = 'unavailable';
+
+      const oversAhead = remainingOvers > 0 ? remainingOvers : overs;
+      const { signals } = await collectNextOversSignals(match, feeds, matchId, opts);
+      const rrEstimate =
+        signals.length > 0
+          ? blendNextOversEstimate({
+              team,
+              score: match.score,
+              overs: match.overs,
+              oversAhead,
+              signals,
+            })
+          : projectNextOvers({
+              team,
+              score: match.score,
+              overs: match.overs,
+              runRate: match.runRate,
+              oversAhead,
+            });
+      const rrBand =
+        rrEstimate.available && 'estimatedRunsMid' in rrEstimate
+          ? {
+              mid: Math.round(currentScore + Number(rrEstimate.estimatedRunsMid)),
+              low: Math.round(currentScore + Number(rrEstimate.estimatedRunsLow)),
+              high: Math.round(currentScore + Number(rrEstimate.estimatedRunsHigh)),
+            }
+          : null;
 
       if (sessionMatchesAsk && liveProj.sessionMin != null && liveProj.sessionMax != null) {
-        low = liveProj.sessionMin;
-        high = liveProj.sessionMax;
-        mid = liveProj.sessionMid;
-        method = 'latiyal_session';
-      } else if (projRow) {
-        low = projRow.low;
-        high = projRow.high;
-        mid = projRow.mid;
-        method = 'latiyal_projected_score';
-      } else {
-        // Fallback only when Latiyal session/projected fields are missing.
-        const { signals } = await collectNextOversSignals(match, feeds, matchId, opts);
-        const oversAhead = remainingOvers > 0 ? remainingOvers : overs;
-        const estimate =
-          signals.length > 0
-            ? blendNextOversEstimate({
-                team,
-                score: match.score,
-                overs: match.overs,
-                oversAhead,
-                signals,
-              })
-            : projectNextOvers({
-                team,
-                score: match.score,
-                overs: match.overs,
-                runRate: match.runRate,
-                oversAhead,
-              });
-        if (estimate.available && 'estimatedRunsMid' in estimate) {
-          mid = Math.round(currentScore + Number(estimate.estimatedRunsMid));
-          low = Math.round(currentScore + Number(estimate.estimatedRunsLow));
-          high = Math.round(currentScore + Number(estimate.estimatedRunsHigh));
-          method = 'live_rr';
+        const latiyalBand = ensureRunBand(
+          liveProj.sessionMid ?? (liveProj.sessionMin + liveProj.sessionMax) / 2,
+          liveProj.sessionMin,
+          liveProj.sessionMax,
+        );
+        if (rrBand) {
+          const blended = blendLatiyalWithLiveRr(latiyalBand, rrBand);
+          mid = blended.mid;
+          low = blended.low;
+          high = blended.high;
+          method = 'blended_latiyal_and_rr';
+        } else {
+          mid = latiyalBand.mid;
+          low = latiyalBand.low;
+          high = latiyalBand.high;
+          method = 'latiyal_session';
         }
+      } else if (projRow) {
+        const latiyalBand = ensureRunBand(projRow.mid, projRow.low, projRow.high);
+        if (rrBand) {
+          const blended = blendLatiyalWithLiveRr(latiyalBand, rrBand);
+          mid = blended.mid;
+          low = blended.low;
+          high = blended.high;
+          method = 'blended_latiyal_and_rr';
+        } else {
+          mid = latiyalBand.mid;
+          low = latiyalBand.low;
+          high = latiyalBand.high;
+          method = 'latiyal_projected_score';
+        }
+      } else if (rrBand) {
+        const band = ensureRunBand(rrBand.mid, rrBand.low, rrBand.high);
+        mid = band.mid;
+        low = band.low;
+        high = band.high;
+        method = 'live_rr';
       }
 
       // Prediction failed but we still know the live score — never leave the user with only "need RR".
@@ -1739,11 +1819,13 @@ export function createPredictionTools(
         stale,
         note:
           mid != null
-            ? method === 'latiyal_session'
-              ? `${ESTIMATE_NOTE} From Latiyal liveMatch session market (s_min–s_max for ${liveProj.sessionOvers ?? overs} overs).`
-              : method === 'latiyal_projected_score'
-                ? `${ESTIMATE_NOTE} From Latiyal liveMatch projected_score row.`
-                : `${ESTIMATE_NOTE} Latiyal session fields missing — fallback live RR only.`
+            ? method === 'blended_latiyal_and_rr'
+              ? `${ESTIMATE_NOTE} ~72% Latiyal projected_score/session + ~28% live RR (band widened ~4–6 runs).`
+              : method === 'latiyal_session'
+                ? `${ESTIMATE_NOTE} From Latiyal liveMatch session market (s_min–s_max for ${liveProj.sessionOvers ?? overs} overs); band widened if needed.`
+                : method === 'latiyal_projected_score'
+                  ? `${ESTIMATE_NOTE} From Latiyal liveMatch projected_score row; band widened if needed.`
+                  : `${ESTIMATE_NOTE} Latiyal session/projected fields missing — fallback live RR only.`
             : 'Need Latiyal s_min/s_max or live RR to estimate powerplay runs.',
       };
     },

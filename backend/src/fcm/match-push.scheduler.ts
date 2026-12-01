@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { logEvent } from '../common/utils/structured-log';
 import { MatchPushService } from './match-push.service';
 
-/** Poll homeList milestones for admin-enabled matches (~every 45s). */
+/** Poll homeList + scorecard milestones for admin-enabled matches (~every 45s). */
 const TICK_MS = 45_000;
 
 @Injectable()
