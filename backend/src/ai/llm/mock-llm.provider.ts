@@ -368,6 +368,26 @@ export function directKnowledgeAnswer(questionRaw: string, language: 'en' | 'hi'
       ? 'भारत ने एशिया कप 8 बार जीता है (सबसे हाल 2023) — पुरुष टूर्नामेंट में सबसे अधिक खिताब।'
       : 'India have won the Asia Cup 8 times (most recently in 2023) — the most titles in the men\'s tournament.';
   }
+  // Famous completed ICC finals (fallback when archive Final rows are missing).
+  if (
+    EVENT_WINNER_WORDS.test(q) &&
+    /2023/.test(q) &&
+    /(?:odi\s+)?(?:world|word)\s*cup|\bwc\b|विश्व\s*कप/i.test(q) &&
+    !/t20|टी\s*20|टी20/i.test(q)
+  ) {
+    return hi
+      ? '2023 पुरुष ODI वर्ल्ड कप ऑस्ट्रेलिया ने जीता (फाइनल में भारत को हराया)।'
+      : 'Australia won the 2023 Men\'s ODI World Cup (beat India in the final).';
+  }
+  if (
+    EVENT_WINNER_WORDS.test(q) &&
+    /2026/.test(q) &&
+    /t20\s*(?:world|word)\s*cup|world\s*t20|टी\s*20\s*विश्व|टी20\s*विश्व/i.test(q)
+  ) {
+    return hi
+      ? '2026 पुरुष T20 वर्ल्ड कप भारत ने जीता — फाइनल में न्यूज़ीलैंड को 96 रनों से हराया (अहमदाबाद)।'
+      : 'India won the 2026 Men\'s T20 World Cup — beat New Zealand by 96 runs in the Ahmedabad final.';
+  }
   if (FANTASY_WORDS.test(q) && /wicketkeepers?|wk\b/i.test(q)) {
     return hi
       ? 'ज्यादातर फैंटेसी ऐप्स (जैसे Dream11) में 1–4 विकेटकीपर चुन सकते हैं; आमतौर पर 1 या 2 WK सुरक्षित होते हैं।'
@@ -642,6 +662,15 @@ function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
     available.has(name) ? [{ id: 'mock_1', name, arguments: JSON.stringify(args) }] : [];
   const formatLeaders = wantsFormatLeaders(p.question);
   if (formatLeaders) {
+    if (available.has('get_icc_rankings')) {
+      const gender = guessGender(p.question) ?? 'male';
+      return call('get_icc_rankings', {
+        format: formatLeaders.format,
+        kind: formatLeaders.kind === 'bowling' ? 'bowling' : 'batting',
+        gender,
+        limit: 5,
+      });
+    }
     return call('get_format_leaders', formatLeaders);
   }
   const leaderKind = wantsEventLeaders(p.question);
@@ -1868,6 +1897,34 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
       if (data.kind === 'bowling') lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.wickets)} wickets`);
       else lines.push(`- ${str(row.rank)}. ${str(row.player)}: ${str(row.runs)} runs`);
     }
+  } else if (name === 'get_icc_rankings') {
+    const players = (data.players as Array<Record<string, unknown>> | undefined) ?? [];
+    const fmt = str(data.format) || 'T20';
+    const kind = str(data.kind) || 'batting';
+    const genderLabel =
+      data.gender === 'female' ? (hi ? 'महिला ' : "women's ") : '';
+    if (players.length === 0) {
+      lines.push(
+        hi
+          ? `${genderLabel}${fmt} ICC रैंकिंग अभी उपलब्ध नहीं है।`
+          : `No ${genderLabel}${fmt} ICC rankings available right now.`,
+      );
+    } else {
+      const kindHi = kind === 'bowling' ? 'गेंदबाजी' : kind === 'allrounder' ? 'ऑलराउंडर' : 'बल्लेबाजी';
+      const kindEn = kind === 'bowling' ? 'bowling' : kind === 'allrounder' ? 'all-rounder' : 'batting';
+      lines.push(
+        hi
+          ? `${genderLabel}${fmt} ICC ${kindHi} रैंकिंग (टॉप ${players.length}):`
+          : `ICC ${genderLabel}${fmt} ${kindEn} rankings (top ${players.length}):`,
+      );
+      for (const row of players.slice(0, 5)) {
+        const team = str(row.team);
+        const rating = row.rating != null && row.rating !== '' ? ` — ${str(row.rating)}` : '';
+        lines.push(
+          `- ${str(row.rank)}. ${str(row.player)}${team ? ` (${team})` : ''}${rating}`,
+        );
+      }
+    }
   } else if (name === 'get_event_team_matches') {
     const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
     if (matches.length === 0) {
@@ -2343,6 +2400,8 @@ function compose(p: Parsed): string {
       lines.push(...describeUpcomingMatches(data, lang));
     } else if (name === 'get_recent_matches') {
       lines.push(...describeRecentMatches(data, lang));
+    } else if (name === 'get_icc_rankings') {
+      lines.push(...describeHistory(name, data, lang, p.question));
     } else if (name === 'get_match') {
       if (NEXT_WICKET_WORDS.test(p.question)) {
         lines.push(...describeNextWicketOutlook(data, lang));

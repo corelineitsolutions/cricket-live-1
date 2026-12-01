@@ -1,49 +1,94 @@
 ================================================================================
-  Cricket Live — Pro / Razorpay API (for frontend / mobile)
+  Cricket Live — Pro / Razorpay  (FRONTEND IMPLEMENTATION GUIDE)
 ================================================================================
-Base URL:  https://<api-host>/api/v1
-Auth:      none (public). Pro follows the phone number (no OTP).
-Content:   application/json
+Date:        2026-03-30
+Audience:    Mobile / web frontend developers
+Base URL:    https://<api-host>/api/v1
+Auth:        NONE — Pro is tied to phone number (no OTP yet)
+Content-Type: application/json
+Envelope:    success → { "success": true, "data": { ... } }
+             error   → { "success": false, "message": "...", "code": "..." }
 
-Plans (fixed):
-  SIX_MONTH  → ₹999   / 6 months
-  ONE_YEAR   → ₹1799  / 1 year
+BACKEND SETUP STATUS (ops — not app work)
+-----------------------------------------
+API routes are implemented under /api/v1/pro/*.
+Razorpay uses Orders + Checkout (NOT Razorpay Subscriptions API).
+Plan amounts are fixed in backend code; dashboard "plan_…" ids are metadata only.
+
+Server must have these in backend/.env (then restart API):
+
+  RAZORPAY_KEY_ID=rzp_test_...        # Key Id from Razorpay Dashboard → API Keys (Test)
+  RAZORPAY_KEY_SECRET=...             # Key Secret (NEVER ship to the app)
+  RAZORPAY_PLAN_6M_ID=plan_...        # Dashboard → Plans → ₹999 / 6 months
+  RAZORPAY_PLAN_1Y_ID=plan_...        # Dashboard → Plans → ₹1799 / 1 year
+
+If keys are missing, POST /pro/order and /pro/verify return 503 SERVICE_UNAVAILABLE.
+GET /pro/plans, /pro/status, /pro/restore still work without Razorpay.
+
+Frontend NEVER uses Key Secret. Checkout key comes from POST /pro/order → data.razorpayKeyId.
+
+
+--------------------------------------------------------------------------------
+A. PRODUCT RULES (read first)
+--------------------------------------------------------------------------------
+
+Plans (hardcoded prices; OK to hardcode in UI too):
+  SIX_MONTH  → ₹999   / 6 months   (amountPaise = 99900)
+  ONE_YEAR   → ₹1799  / 1 year     (amountPaise = 179900)
+  currency   → INR
 
 Entitlement:
-  - Primary key = phone used at payment.
-  - deviceId is stored so the same install can check status without phone.
-  - New phone: POST /pro/restore with the paid phone + new deviceId (no OTP).
-  - Note: anyone who knows that phone number can restore Pro until OTP is added.
+  - Primary key = phone used at payment (digits; optional + / spaces / dashes).
+  - deviceId  = stable install id (same string used for FCM register).
+  - Persist phone (+ optional deviceId) locally after pay / restore.
+  - New install / new phone: "Already Pro?" → POST /pro/restore with paid phone.
 
-Ads: when GET /pro/status returns isPro=true, the app must show 0 ads
-(do not call /ads for display, or ignore the response). Backend still serves
-ads for free users; entitlement is frontend-enforced for now.
+Ads:
+  - When GET /pro/status (or verify/restore) returns isPro=true → show ZERO ads.
+  - Do not call /ads for display when isPro, or ignore ad payloads.
+  - Free / expired → normal ads from GET /api/v1/ads.
 
-
---------------------------------------------------------------------------------
-0. PRO SCREEN UI (app)
---------------------------------------------------------------------------------
-
-1. User opens Pro / remove-ads screen.
-2. Two inputs:
-     - phone   (required)  ← this is the Pro "account"
-     - email   (optional)
-3. Two plan buttons / cards:
-     - ₹999  — 6 months  (planCode = SIX_MONTH)
-     - ₹1799 — 1 year    (planCode = ONE_YEAR)
-4. On plan tap → POST /pro/order → open Razorpay Checkout → POST /pro/verify
-5. On success → save phone locally → hide ads (isPro).
-6. New phone / reinstall: show “Already Pro? Enter phone” → POST /pro/restore
-   → if isPro, save phone + hide ads.
+deviceId rules:
+  - 8–128 chars; letters, digits, _ . : - only (same as FCM).
+  - Generate once per install; keep forever (SharedPreferences / Keychain / SecureStore).
 
 
 --------------------------------------------------------------------------------
-1. LIST PLANS (optional — hardcode the two prices in UI if you prefer)
+B. END-TO-END FLOW (implement this sequence)
 --------------------------------------------------------------------------------
 
+1. App start / cold start
+   - Load saved phone (and deviceId).
+   - GET /pro/status?phone=...&deviceId=...
+   - if isPro → hide ads + show Pro badge; else show ads.
+
+2. User opens Pro / Remove-ads screen
+   - Inputs: phone (required), email (optional).
+   - Two plan cards: ₹999 (6 months) / ₹1799 (1 year).
+   - Optional: GET /pro/plans to confirm labels / razorpayPlanId (prices are fixed).
+
+3. User taps a plan
+   a. Validate phone locally (8–20 digits, optional +).
+   b. POST /pro/order  { deviceId, phone, email?, planCode }
+   c. Open Razorpay Checkout / SDK with fields from data (see section D).
+   d. On Checkout success → POST /pro/verify with order/payment/signature.
+   e. On verify success → save phone locally, set isPro UI, hide ads.
+   f. On Checkout dismiss / failure → show retry; do NOT call verify.
+
+4. Reinstall / new device
+   - "Already Pro? Enter the phone you paid with"
+   - POST /pro/restore { deviceId, phone }
+   - if isPro → save phone, hide ads.
+
+
+--------------------------------------------------------------------------------
+C. API REFERENCE
+--------------------------------------------------------------------------------
+
+---------- 1. LIST PLANS (optional) ----------
 GET /api/v1/pro/plans
 
-Success 200:
+200:
 {
   "success": true,
   "data": {
@@ -70,14 +115,13 @@ Success 200:
   }
 }
 
+Note: razorpayPlanId is for display/debug only. Checkout uses order_id, not plan_id.
 
---------------------------------------------------------------------------------
-2. CREATE ORDER (after phone + plan chosen)
---------------------------------------------------------------------------------
 
+---------- 2. CREATE ORDER ----------
 POST /api/v1/pro/order
-Content-Type: application/json
 
+Body:
 {
   "deviceId": "6f1c0b3e-8a2d-4c7a-9b11-2d5e7a9c1b04",
   "phone": "9876543210",
@@ -85,15 +129,15 @@ Content-Type: application/json
   "planCode": "SIX_MONTH"
 }
 
-email may be omitted or null.
-planCode: "SIX_MONTH" | "ONE_YEAR"
+- email may be omitted or null.
+- planCode: "SIX_MONTH" | "ONE_YEAR"
 
-Success 200:
+200:
 {
   "success": true,
   "data": {
     "razorpayOrderId": "order_MwXYZ...",
-    "razorpayKeyId": "rzp_live_...",
+    "razorpayKeyId": "rzp_test_...",
     "amountPaise": 99900,
     "currency": "INR",
     "planCode": "SIX_MONTH",
@@ -107,30 +151,28 @@ Success 200:
   }
 }
 
-Open Razorpay Checkout / SDK with:
-  key:     data.razorpayKeyId
-  order_id: data.razorpayOrderId
-  amount:  data.amountPaise
-  currency: data.currency
-  prefill: data.prefill
-  name / description: e.g. "Cricket Live Pro — 6 months"
+503 SERVICE_UNAVAILABLE → Razorpay not configured on server, or Razorpay API error.
+400 VALIDATION_ERROR → bad phone / deviceId / planCode.
 
 
---------------------------------------------------------------------------------
-3. VERIFY PAYMENT (Checkout success callback)
---------------------------------------------------------------------------------
-
+---------- 3. VERIFY PAYMENT (required after Checkout success) ----------
 POST /api/v1/pro/verify
-Content-Type: application/json
 
+Body:
 {
   "deviceId": "6f1c0b3e-8a2d-4c7a-9b11-2d5e7a9c1b04",
   "razorpayOrderId": "order_MwXYZ...",
   "razorpayPaymentId": "pay_MwABC...",
-  "razorpaySignature": "<signature from Razorpay>"
+  "razorpaySignature": "<razorpay_signature from Checkout>"
 }
 
-Success 200:
+Map from Checkout success payload:
+  razorpayOrderId     ← response.razorpay_order_id
+  razorpayPaymentId   ← response.razorpay_payment_id
+  razorpaySignature   ← response.razorpay_signature
+  deviceId            ← same deviceId you sent to /pro/order
+
+200:
 {
   "success": true,
   "data": {
@@ -142,21 +184,19 @@ Success 200:
   }
 }
 
-Idempotent: calling verify again for the same paid order returns the same window.
-On invalid signature → 400 VALIDATION_ERROR.
+Idempotent: verify again for the same paid order → same window.
+400 VALIDATION_ERROR → bad signature or deviceId mismatch.
+404 RESOURCE_NOT_FOUND → unknown order.
 
 
---------------------------------------------------------------------------------
-4. STATUS (ads / Pro gate — call on app start and after verify)
---------------------------------------------------------------------------------
-
-Pass phone and/or deviceId (at least one). Phone is preferred when both are sent.
-
+---------- 4. STATUS (ads / Pro gate) ----------
 GET /api/v1/pro/status?phone=9876543210
 GET /api/v1/pro/status?deviceId=6f1c0b3e-8a2d-4c7a-9b11-2d5e7a9c1b04
 GET /api/v1/pro/status?phone=9876543210&deviceId=6f1c0b3e-8a2d-4c7a-9b11-2d5e7a9c1b04
 
-Success 200 (paid, still active):
+At least one of phone / deviceId required. Phone wins when both are sent.
+
+200 (active Pro):
 {
   "success": true,
   "data": {
@@ -168,7 +208,7 @@ Success 200 (paid, still active):
   }
 }
 
-Success 200 (free / expired):
+200 (free / expired):
 {
   "success": true,
   "data": {
@@ -181,78 +221,90 @@ Success 200 (free / expired):
 }
 
 Frontend rule:
-  if (data.isPro) → show 0 ads everywhere; show Pro badge / hide paywall CTA
-  else            → normal ads from GET /api/v1/ads
-  Persist phone locally after pay/restore so cold start can call status?phone=
+  if (data.isPro) → 0 ads + Pro UI
+  else            → normal ads
 
 
---------------------------------------------------------------------------------
-4b. RESTORE ON NEW PHONE (same paid phone, no OTP)
---------------------------------------------------------------------------------
-
+---------- 5. RESTORE (new phone / reinstall) ----------
 POST /api/v1/pro/restore
-Content-Type: application/json
 
+Body:
 {
   "deviceId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
   "phone": "9876543210"
 }
 
-Success 200 (found active Pro for that phone):
-{
-  "success": true,
-  "data": {
-    "isPro": true,
-    "planCode": "SIX_MONTH",
-    "phone": "9876543210",
-    "startsAt": "2026-10-22T12:00:00.000Z",
-    "endsAt": "2027-04-22T12:00:00.000Z"
-  }
-}
-
-Success 200 (no paid Pro for that phone):
-{
-  "success": true,
-  "data": {
-    "isPro": false,
-    "planCode": null,
-    "phone": null,
-    "startsAt": null,
-    "endsAt": null
-  }
-}
-
-After restore, this deviceId is attached to the purchase so later
-GET /pro/status?deviceId=... also returns isPro without phone.
+200 shape = same as /pro/status.
+If isPro: this deviceId is attached to that purchase so later
+GET /pro/status?deviceId=... works without phone.
 
 
 --------------------------------------------------------------------------------
-5. ERROR SHAPE (same as rest of API)
+D. RAZORPAY CHECKOUT (app / web)
+--------------------------------------------------------------------------------
+
+Use the official SDK for your platform (Flutter / Android / iOS / Web).
+Open Checkout ONLY with values from POST /pro/order → data.
+
+Options to pass:
+  key:         data.razorpayKeyId
+  order_id:    data.razorpayOrderId
+  amount:      data.amountPaise          // integer paise
+  currency:    data.currency             // "INR"
+  name:        "Cricket Live Pro"
+  description: "Cricket Live Pro — " + data.planLabel
+  prefill:
+    contact:   data.prefill.contact
+    email:     data.prefill.email        // if present
+  theme:       (optional brand colour)
+
+Do NOT set:
+  - subscription_id / plan_id for Checkout (we use Orders, not Subscriptions)
+  - Key Secret anywhere in the client
+
+On success callback → immediately POST /pro/verify (section C.3).
+On failure / cancel → show message; user can tap plan again (creates a new order).
+
+Test mode (when razorpayKeyId starts with rzp_test_):
+  Use Razorpay test cards from their docs, e.g.:
+    Success:  4111 1111 1111 1111  (any future expiry, any CVV)
+    Failure:  4000 0000 0000 0002
+  UPI / netbanking test flows work in Test mode per Razorpay dashboard settings.
+  Real money is NOT charged in Test mode.
+
+
+--------------------------------------------------------------------------------
+E. LOCAL STATE (recommended)
+--------------------------------------------------------------------------------
+
+Persist after verify OR successful restore:
+  pro_phone     = phone used
+  pro_deviceId  = deviceId (if not already stored for FCM)
+  Optional cache: isPro, endsAt (always re-check /pro/status on cold start)
+
+On logout / clear data: clear pro_phone; next launch is free until restore.
+
+
+--------------------------------------------------------------------------------
+F. ERROR HANDLING
 --------------------------------------------------------------------------------
 
 {
   "success": false,
   "message": "...",
-  "code": "VALIDATION_ERROR" | "RESOURCE_NOT_FOUND" | "SERVICE_UNAVAILABLE" | ...
+  "code": "VALIDATION_ERROR" | "RESOURCE_NOT_FOUND" | "SERVICE_UNAVAILABLE" | "TOO_MANY_REQUESTS" | ...
 }
 
-SERVICE_UNAVAILABLE: Razorpay keys / plan ids missing on server, or Razorpay API down.
+Suggested UI:
+  VALIDATION_ERROR      → fix phone / retry Checkout → verify with correct fields
+  RESOURCE_NOT_FOUND    → start over (new order)
+  SERVICE_UNAVAILABLE   → "Payments temporarily unavailable" (server keys / Razorpay down)
+  TOO_MANY_REQUESTS     → back off and retry
+  Network error         → retry; do not mark Pro without successful verify
 
 
 --------------------------------------------------------------------------------
-6. SERVER ENV (ops — not for the app)
---------------------------------------------------------------------------------
-
-RAZORPAY_KEY_ID=rzp_...
-RAZORPAY_KEY_SECRET=...
-RAZORPAY_PLAN_6M_ID=plan_...
-RAZORPAY_PLAN_1Y_ID=plan_...
-
-Then: prisma migrate deploy && restart API.
-
-
---------------------------------------------------------------------------------
-7. QUICK CURL SMOKE
+G. QUICK CURL SMOKE (backend / QA)
 --------------------------------------------------------------------------------
 
 BASE=http://127.0.0.1:3000
@@ -261,13 +313,46 @@ DEVICE=device-test-0001
 curl -sS "$BASE/api/v1/pro/plans"
 curl -sS "$BASE/api/v1/pro/status?deviceId=$DEVICE"
 curl -sS "$BASE/api/v1/pro/status?phone=9876543210"
-curl -sS -X POST "$BASE/api/v1/pro/restore" -H "Content-Type: application/json" \
+
+curl -sS -X POST "$BASE/api/v1/pro/restore" \
+  -H "Content-Type: application/json" \
   -d "{\"deviceId\":\"$DEVICE\",\"phone\":\"9876543210\"}"
 
-# Order needs live Razorpay keys:
-curl -sS -X POST "$BASE/api/v1/pro/order" -H "Content-Type: application/json" -d "{
-  \"deviceId\": \"$DEVICE\",
-  \"phone\": \"9876543210\",
-  \"email\": \"test@example.com\",
-  \"planCode\": \"SIX_MONTH\"
-}"
+# Needs RAZORPAY_* set on server:
+curl -sS -X POST "$BASE/api/v1/pro/order" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"deviceId\": \"$DEVICE\",
+    \"phone\": \"9876543210\",
+    \"email\": \"test@example.com\",
+    \"planCode\": \"SIX_MONTH\"
+  }"
+
+# After real Checkout success, verify with the three Razorpay fields:
+# curl -sS -X POST "$BASE/api/v1/pro/verify" -H "Content-Type: application/json" -d '{ ... }'
+
+
+--------------------------------------------------------------------------------
+H. FRONTEND CHECKLIST
+--------------------------------------------------------------------------------
+
+[ ] Stable deviceId per install (FCM-compatible charset)
+[ ] Pro screen: phone required, email optional, two plan CTAs
+[ ] POST /pro/order → open Razorpay with key + order_id + amountPaise
+[ ] POST /pro/verify on Checkout success only
+[ ] Persist phone; GET /pro/status on every cold start
+[ ] isPro=true → zero ads everywhere
+[ ] Restore flow for reinstall / new device
+[ ] Never embed RAZORPAY_KEY_SECRET or hardcode live/test secrets
+[ ] Test with rzp_test_ key + Razorpay test cards before going live
+
+
+--------------------------------------------------------------------------------
+I. SECURITY NOTES (current product design)
+--------------------------------------------------------------------------------
+
+- No OTP: anyone who knows the paid phone can POST /pro/restore.
+  Acceptable until OTP / account auth is added.
+- All payment authenticity is server-side HMAC of orderId|paymentId with Key Secret.
+- Client must still call /pro/verify; do not trust Checkout alone for entitlement.
+================================================================================

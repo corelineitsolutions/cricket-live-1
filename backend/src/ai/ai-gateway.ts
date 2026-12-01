@@ -68,6 +68,7 @@ const OFFLINE_TOOLS = new Set([
   'get_live_matches',
   'get_upcoming_matches',
   'get_recent_matches',
+  'get_icc_rankings',
   'get_player_history',
   'get_event_results',
   'get_event_titles',

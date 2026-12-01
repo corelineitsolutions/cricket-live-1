@@ -289,12 +289,15 @@ describe('planAskTools', () => {
       gender: 'male',
       seniorOnly: true,
     });
-    const t20 = planAskTools('Who are the top players in T20?', null, tools, { strict: true });
-    expect(t20[0]?.name).toBe('get_format_leaders');
+    const withIcc = new Set([...tools, 'get_icc_rankings']);
+    const t20 = planAskTools('Who are the top players in T20?', null, withIcc, { strict: true });
+    expect(t20[0]?.name).toBe('get_icc_rankings');
     expect(JSON.parse(t20[0]!.arguments)).toMatchObject({ format: 'T20', kind: 'batting' });
-    const odi = planAskTools('top players of ODI', null, tools, { strict: true });
-    expect(odi[0]?.name).toBe('get_format_leaders');
+    const odi = planAskTools('top players of ODI', null, withIcc, { strict: true });
+    expect(odi[0]?.name).toBe('get_icc_rankings');
     expect(JSON.parse(odi[0]!.arguments)).toMatchObject({ format: 'ODI' });
+    const archiveFallback = planAskTools('Who are the top players in T20?', null, tools, { strict: true });
+    expect(archiveFallback[0]?.name).toBe('get_format_leaders');
   });
 
   it('routes yesterday SL vs Pak / how-win fixture asks to get_recent_matches', () => {
@@ -587,6 +590,10 @@ describe('directKnowledgeAnswer', () => {
     expect(directKnowledgeAnswer('How many points does a wicket earn in fantasy cricket?', 'en')).toMatch(/25 points/i);
     expect(directKnowledgeAnswer('How many players from one team can I select?', 'en')).toMatch(/7 players/i);
     expect(directKnowledgeAnswer('Tell me how many teams play in the IPL?', 'en')).toMatch(/10 teams/i);
+    expect(directKnowledgeAnswer('Who won the 2023 ODI World Cup?', 'en')).toMatch(/Australia/i);
+    expect(directKnowledgeAnswer('who win the 2023 odi word cup', 'en')).toMatch(/Australia/i);
+    expect(directKnowledgeAnswer('Who won the 2026 T20 World Cup?', 'en')).toMatch(/India/i);
+    expect(directKnowledgeAnswer('who win 2026 t20 world cup', 'en')).toMatch(/India/i);
   });
 });
 

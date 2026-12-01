@@ -148,10 +148,15 @@ export function intentToToolCalls(
       return [call('intent_1', 'get_event_leaders', args)];
     }
     case 'format_leaders': {
-      if (!has('get_format_leaders')) return [];
       const format = p.format ?? guessFormat(question);
       if (!format) return [];
-      return [call('intent_1', 'get_format_leaders', { format, kind: p.leaderKind === 'bowling' ? 'bowling' : 'batting' })];
+      const kind = p.leaderKind === 'bowling' ? 'bowling' : 'batting';
+      const gender = p.gender ?? guessGender(question) ?? 'male';
+      if (has('get_icc_rankings')) {
+        return [call('intent_1', 'get_icc_rankings', { format, kind, gender, limit: 5 })];
+      }
+      if (!has('get_format_leaders')) return [];
+      return [call('intent_1', 'get_format_leaders', { format, kind })];
     }
     case 'event_standings': {
       if (!has('get_event_standings')) return [];

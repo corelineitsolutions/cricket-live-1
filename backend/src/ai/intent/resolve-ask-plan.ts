@@ -23,6 +23,7 @@ const LIVE_TOOL_NAMES = new Set([
   'get_first_overs_score',
   'get_win_probability',
   'get_toss_prediction',
+  'get_icc_rankings',
 ]);
 
 const ARCHIVE_TOOL_NAMES = new Set([
@@ -122,7 +123,10 @@ export async function resolveAskPlan(input: {
   if (
     deterministic.length > 0 &&
     deterministic.every((c) =>
-      c.name === 'get_live_matches' || c.name === 'get_upcoming_matches' || c.name === 'get_recent_matches',
+      c.name === 'get_live_matches' ||
+      c.name === 'get_upcoming_matches' ||
+      c.name === 'get_recent_matches' ||
+      c.name === 'get_icc_rankings',
     )
   ) {
     return { calls: deterministic, source: 'deterministic' };

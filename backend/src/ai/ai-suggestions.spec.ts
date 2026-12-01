@@ -59,8 +59,8 @@ describe('ai-suggestions', () => {
     expect(text).toMatch(/IPL 2026/i);
     expect(text).toMatch(/top players in T20/i);
     expect(text).toMatch(/top players in ODI/i);
-    expect(text).toMatch(/T20 World Cup/i);
-    expect(text).toMatch(/ODI World Cup/i);
+    expect(text).toMatch(/2026 T20 World Cup/i);
+    expect(text).toMatch(/2023 ODI World Cup/i);
     expect(text).toMatch(/Upcoming India/i);
   });
 

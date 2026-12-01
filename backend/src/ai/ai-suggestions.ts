@@ -95,8 +95,8 @@ export function generalSuggestions(language: SuggestionLanguage): SuggestionsRes
     q('g-ipl-2026', 'Who won IPL 2026?', 'IPL 2026 कौन जीता?', language),
     q('g-top-t20', 'Who are the top players in T20?', 'T20 में टॉप प्लेयर कौन हैं?', language),
     q('g-top-odi', 'Who are the top players in ODI?', 'ODI में टॉप प्लेयर कौन हैं?', language),
-    q('g-t20-wc', 'Who won the T20 World Cup?', 'T20 विश्व कप कौन जीता?', language),
-    q('g-odi-wc', 'Who won the ODI World Cup?', 'ODI विश्व कप कौन जीता?', language),
+    q('g-t20-wc', 'Who won the 2026 T20 World Cup?', '2026 T20 विश्व कप कौन जीता?', language),
+    q('g-odi-wc', 'Who won the 2023 ODI World Cup?', '2023 ODI विश्व कप कौन जीता?', language),
     q('g-india-upcoming', 'Upcoming India matches?', 'भारत के upcoming मैच कौन से हैं?', language),
   ];
   return {

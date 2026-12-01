@@ -522,6 +522,93 @@ export function createLiveTools(
       team1 && team2 ? `Recent: ${team1} vs ${team2}` : team ? `Recent: ${team}` : 'Recent matches',
   };
 
+  const getIccRankings: AiTool<{
+    format: 'T20' | 'ODI' | 'Test';
+    kind: 'batting' | 'bowling' | 'allrounder';
+    gender: 'male' | 'female';
+    limit: number;
+  }> = {
+    definition: {
+      name: 'get_icc_rankings',
+      description:
+        'Official ICC player rankings from the live cricket API (playerRanking feed). ' +
+        'Use for "top players in T20/ODI/Test", ICC rankings, best batters/bowlers — not Cricsheet career totals.',
+      parameters: {
+        type: 'object',
+        properties: {
+          format: { type: 'string', enum: ['T20', 'ODI', 'Test'] },
+          kind: {
+            type: 'string',
+            enum: ['batting', 'bowling', 'allrounder'],
+            description: 'Default batting for "top players".',
+          },
+          gender: { type: 'string', enum: ['male', 'female'], description: 'Default male.' },
+          limit: { type: 'integer', minimum: 1, maximum: 20, description: 'How many rows to return (default 5).' },
+        },
+        required: ['format'],
+        additionalProperties: false,
+      },
+    },
+    parse: (raw) => {
+      if (raw.format !== 'T20' && raw.format !== 'ODI' && raw.format !== 'Test') {
+        return 'format must be T20, ODI or Test';
+      }
+      const kind =
+        raw.kind === 'bowling' ? 'bowling' : raw.kind === 'allrounder' ? 'allrounder' : 'batting';
+      const gender = raw.gender === 'female' ? 'female' : 'male';
+      if (gender === 'female' && raw.format === 'Test') {
+        return 'women\'s Test ICC player rankings are not available on this feed';
+      }
+      const limit = raw.limit === undefined ? 5 : parseIntInRange(raw.limit, 1, 20);
+      if (limit === null) return 'limit must be an integer from 1 to 20';
+      return { format: raw.format, kind, gender, limit };
+    },
+    run: async ({ format, kind, gender, limit }) => {
+      if (!feeds) {
+        return {
+          format,
+          kind,
+          gender,
+          source: 'icc_player_ranking',
+          type: null,
+          players: [],
+          note: 'Rankings feed is not available on this server.',
+        };
+      }
+      const type = iccPlayerRankingType(format, kind, gender);
+      if (!type) {
+        return {
+          format,
+          kind,
+          gender,
+          source: 'icc_player_ranking',
+          type: null,
+          players: [],
+          note: 'That ICC ranking category is not available.',
+        };
+      }
+      const feed = await feeds.get('playerRanking', { type });
+      const players = normalizeIccRankingRows(feed.data).slice(0, limit);
+      return {
+        format,
+        kind,
+        gender,
+        source: 'icc_player_ranking',
+        type,
+        count: players.length,
+        stale: feed.stale,
+        players,
+        top: players[0] ?? null,
+        note:
+          players.length === 0
+            ? 'No ICC ranking rows returned for this category.'
+            : undefined,
+      };
+    },
+    label: ({ format, kind, gender }) =>
+      `ICC ${gender === 'female' ? "women's " : ''}${format} ${kind} rankings`,
+  };
+
   const getMatch: AiTool<{ matchId: string }> = {
     definition: {
       name: 'get_match',
@@ -571,5 +658,101 @@ export function createLiveTools(
     label: ({ matchId }) => `Commentary ${matchId}`,
   };
 
-  return [getLiveMatches, getUpcomingMatches, getRecentMatches, getMatch, getScorecard, getCommentary] as AiTool[];
+  return [
+    getLiveMatches,
+    getUpcomingMatches,
+    getRecentMatches,
+    getIccRankings,
+    getMatch,
+    getScorecard,
+    getCommentary,
+  ] as AiTool[];
+}
+
+/**
+ * Latiyal playerRanking `type` codes (Postman):
+ * 1–3 Test men bat/bowl/AR, 4–6 ODI men, 7–9 T20 men,
+ * 10–12 Women's ODI, 13–15 Women's T20.
+ */
+export function iccPlayerRankingType(
+  format: 'T20' | 'ODI' | 'Test',
+  kind: 'batting' | 'bowling' | 'allrounder',
+  gender: 'male' | 'female',
+): string | null {
+  const offset = kind === 'bowling' ? 1 : kind === 'allrounder' ? 2 : 0;
+  if (gender === 'female') {
+    if (format === 'ODI') return String(10 + offset);
+    if (format === 'T20') return String(13 + offset);
+    return null;
+  }
+  if (format === 'Test') return String(1 + offset);
+  if (format === 'ODI') return String(4 + offset);
+  return String(7 + offset);
+}
+
+export function normalizeIccRankingRows(data: unknown): Array<{
+  rank: number;
+  player: string;
+  team: string | null;
+  rating: number | null;
+}> {
+  const rows = rankingArray(data);
+  const out: Array<{ rank: number; player: string; team: string | null; rating: number | null }> = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const r = row as Record<string, unknown>;
+    const player = firstString(r, [
+      'player',
+      'player_name',
+      'name',
+      'playerName',
+      'full_name',
+      'fullname',
+    ]);
+    if (!player) continue;
+    const rankRaw = firstNumber(r, ['rank', 'ranking', 'position', 'pos']);
+    const rating = firstNumber(r, ['rating', 'points', 'point', 'icc_rating']);
+    const team = firstString(r, ['team', 'team_name', 'country', 'nation', 'teamName']);
+    out.push({
+      rank: rankRaw && rankRaw > 0 ? Math.trunc(rankRaw) : i + 1,
+      player,
+      team,
+      rating: rating != null && Number.isFinite(rating) ? rating : null,
+    });
+  }
+  out.sort((a, b) => a.rank - b.rank);
+  return out;
+}
+
+function rankingArray(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  const obj = data as Record<string, unknown>;
+  for (const key of ['data', 'ranking', 'rankings', 'players', 'list', 'result']) {
+    const v = obj[key];
+    if (Array.isArray(v)) return v;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const nested = rankingArray(v);
+      if (nested.length) return nested;
+    }
+  }
+  return [];
+}
+
+function firstString(row: Record<string, unknown>, keys: string[]): string | null {
+  for (const key of keys) {
+    const v = row[key];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+function firstNumber(row: Record<string, unknown>, keys: string[]): number | null {
+  for (const key of keys) {
+    const v = row[key];
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  }
+  return null;
 }
