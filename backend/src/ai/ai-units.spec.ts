@@ -581,7 +581,7 @@ describe('formatPlainParagraph', () => {
 });
 
 describe('directKnowledgeAnswer', () => {
-  it('answers rules, fantasy, and ICC meta with concrete numbers', () => {
+  it('answers rules, fantasy, ICC meta, and common Laws offline', () => {
     expect(directKnowledgeAnswer('How many bouncers are allowed per over?', 'en')).toMatch(/2 bouncers/i);
     expect(directKnowledgeAnswer('How many overseas players can play in an IPL match?', 'en')).toMatch(/4 overseas/i);
     expect(directKnowledgeAnswer('How many matches are there in a World Cup?', 'en')).toMatch(/48 matches/i);
@@ -594,6 +594,10 @@ describe('directKnowledgeAnswer', () => {
     expect(directKnowledgeAnswer('who win the 2023 odi word cup', 'en')).toMatch(/Australia/i);
     expect(directKnowledgeAnswer('Who won the 2026 T20 World Cup?', 'en')).toMatch(/India/i);
     expect(directKnowledgeAnswer('who win 2026 t20 world cup', 'en')).toMatch(/India/i);
+    expect(directKnowledgeAnswer('Explain the LBW rule in simple words.', 'en')).toMatch(/LBW/i);
+    expect(directKnowledgeAnswer('What is a no-ball in cricket?', 'en')).toMatch(/no-ball|illegal/i);
+    expect(directKnowledgeAnswer('How many fielders can be outside the circle in powerplay?', 'en')).toMatch(/2 fielders/i);
+    expect(directKnowledgeAnswer('What is the maximum number of overs a bowler can bowl in ODI?', 'en')).toMatch(/10 overs/i);
   });
 });
 

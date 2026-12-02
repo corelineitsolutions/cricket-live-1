@@ -1,5 +1,11 @@
 import { LlmToolCall } from '../llm/llm.types';
-import { guessPlayerName, isLiveMatchQuestion, normalizeAskQuestion, planAskTools } from '../llm/mock-llm.provider';
+import {
+  guessPlayerName,
+  isLiveMatchQuestion,
+  normalizeAskQuestion,
+  planAskTools,
+  wantsFantasyXi,
+} from '../llm/mock-llm.provider';
 import { AiIntentClassifier } from './ai-intent-classifier';
 import { intentToToolCalls } from './intent-to-tools';
 
@@ -24,6 +30,7 @@ const LIVE_TOOL_NAMES = new Set([
   'get_win_probability',
   'get_toss_prediction',
   'get_icc_rankings',
+  'suggest_fantasy_xi',
 ]);
 
 const ARCHIVE_TOOL_NAMES = new Set([
@@ -52,7 +59,8 @@ export function shouldPreferIntentClassifier(question: string): boolean {
   // Clear live projection / target / next-overs with a match open — skip classifier.
   if (isLiveMatchQuestion(q)) return false;
 
-  // Clear archive tournament winner / leaders / fixtures — keep deterministic (Hindi + typos).
+  // Clear archive tournament winner / leaders / fixtures / fantasy XI — keep deterministic.
+  if (wantsFantasyXi(q)) return false;
   if (
     /who\s+won|who\s+win|how\s+win|जीता|विजेता|kon\s+jit|kaun\s+jit|koun\s+jit|world\s*cup|word\s*cup|विश्व\s*कप|\bipl\b|आयपीएल|आईपीएल|orange\s*cap|purple\s*cap|most\s+wickets?|most\s+runs?|top\s+players?|upcoming|live\s+matches?|लाइव\s*मैच|\bkal\b|yesterday|last\s+night|match\s+huva|uska\s+details|next\s+match/i.test(
       q,
@@ -126,7 +134,8 @@ export async function resolveAskPlan(input: {
       c.name === 'get_live_matches' ||
       c.name === 'get_upcoming_matches' ||
       c.name === 'get_recent_matches' ||
-      c.name === 'get_icc_rankings',
+      c.name === 'get_icc_rankings' ||
+      c.name === 'suggest_fantasy_xi',
     )
   ) {
     return { calls: deterministic, source: 'deterministic' };

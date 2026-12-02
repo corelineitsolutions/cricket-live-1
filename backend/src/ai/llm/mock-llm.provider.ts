@@ -141,9 +141,17 @@ const OVERS_LEFT_WORDS =
 /** Soft match-state / conditions asks — answer from live score, not archive. */
 const MATCH_POSITION_WORDS =
   /strong\s+position|winning\s+this\s+match|who\s+(?:is\s+)?winning|dew\s+(?:help|factor)|will\s+dew|batting\s+second|good\s+position|dominant\s+position|pressure\s+on|इस\s*टीम|मजबूत\s*स्थिति|ओस/i;
+/** Fantasy rules meta (WK count / points) — curated answers, not XI picks. */
+const FANTASY_RULES_WORDS =
+  /wicketkeepers?\s+should|points?\s+(?:does|for)\s+a\s+wicket|players?\s+from\s+one\s+team|captain\s+and\s+vice|how\s+do\s+fantasy\s+.*points|fantasy\s+cricket\s+points/i;
+/** Match fantasy XI / Dream11 / expert team / who will perform — use suggest_fantasy_xi. */
+const FANTASY_XI_WORDS =
+  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़ी|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)/i;
 /** Fantasy / Dream11 style — never treat as a player name. */
-const FANTASY_WORDS =
-  /\bfantasy\b|dream\s*11|my11|my\s*11|wicketkeepers?\s+should|points?\s+(?:does|for)\s+a\s+wicket|players?\s+from\s+one\s+team|captain\s+and\s+vice|fantasy\s+cricket/i;
+const FANTASY_WORDS = new RegExp(
+  `(?:${FANTASY_RULES_WORDS.source})|(?:${FANTASY_XI_WORDS.source})|\\bfantasy\\b`,
+  'i',
+);
 /** Playing conditions / playing-XI rules (not live score, not Cricsheet). */
 const RULES_WORDS =
   /bouncers?\s+(?:are\s+)?allowed|how\s+many\s+bouncers?|overseas\s+players?\s+(?:can\s+)?play|how\s+many\s+overseas|fielding\s+restriction|free\s+hit|new\s+ball|powerplay\s+fielders?|no[- ]?ball\s+rule/i;
@@ -187,13 +195,34 @@ function expandAskTeam(raw: string): string {
 
 function guessTeamPair(question: string): [string, string] | null {
   const m = TEAM_PAIR_RE.exec(question) ?? TEAMS_VS.exec(question);
-  if (!m) return null;
-  const a = expandAskTeam(m[1].replace(/[.\-]+$/g, ''));
-  const b = expandAskTeam(m[2].replace(/[.\-]+$/g, ''));
-  if (a.length < 2 || b.length < 2) return null;
-  if (/^(match|details|result|score|the|a|an|kal|yesterday)$/i.test(a)) return null;
-  if (/^(match|details|result|score|the|a|an|kal|yesterday)$/i.test(b)) return null;
-  return [a, b];
+  if (m) {
+    const a = expandAskTeam(m[1].replace(/[.\-]+$/g, ''));
+    const b = expandAskTeam(m[2].replace(/[.\-]+$/g, ''));
+    if (a.length >= 2 && b.length >= 2) {
+      if (!/^(match|details|result|score|the|a|an|kal|yesterday|team|teem)$/i.test(a) &&
+          !/^(match|details|result|score|the|a|an|kal|yesterday|team|teem)$/i.test(b)) {
+        return [a, b];
+      }
+    }
+  }
+  // "Australia England aaj ke match" / "eng aus dream11" without explicit vs.
+  const known =
+    /\b(australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi)\b/gi;
+  const found: string[] = [];
+  let hit: RegExpExecArray | null;
+  while ((hit = known.exec(question)) && found.length < 2) {
+    const exp = expandAskTeam(hit[1].replace(/\s+/g, ' '));
+    if (!found.some((f) => f.toLowerCase() === exp.toLowerCase())) found.push(exp);
+  }
+  return found.length === 2 ? [found[0]!, found[1]!] : null;
+}
+
+/** True for Dream11 / expert XI style asks (not pure fantasy rules). */
+export function wantsFantasyXi(question: string): boolean {
+  const q = normalizeAskQuestion(question);
+  // Rules meta (WK count / points) must stay on curated knowledge answers.
+  if (FANTASY_RULES_WORDS.test(q)) return false;
+  return FANTASY_XI_WORDS.test(q);
 }
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
@@ -388,27 +417,127 @@ export function directKnowledgeAnswer(questionRaw: string, language: 'en' | 'hi'
       ? '2026 पुरुष T20 वर्ल्ड कप भारत ने जीता — फाइनल में न्यूज़ीलैंड को 96 रनों से हराया (अहमदाबाद)।'
       : 'India won the 2026 Men\'s T20 World Cup — beat New Zealand by 96 runs in the Ahmedabad final.';
   }
-  if (FANTASY_WORDS.test(q) && /wicketkeepers?|wk\b/i.test(q)) {
-    return hi
-      ? 'ज्यादातर फैंटेसी ऐप्स (जैसे Dream11) में 1–4 विकेटकीपर चुन सकते हैं; आमतौर पर 1 या 2 WK सुरक्षित होते हैं।'
-      : 'On most fantasy apps (e.g. Dream11) you can pick 1–4 wicketkeepers; most lineups use 1 or 2 WK.';
+  // Rules-only fantasy (not Dream11 XI picks — those use suggest_fantasy_xi).
+  if (FANTASY_RULES_WORDS.test(q) || (FANTASY_WORDS.test(q) && !wantsFantasyXi(q))) {
+    if (/wicketkeepers?|wk\b/i.test(q)) {
+      return hi
+        ? 'ज्यादातर फैंटेसी ऐप्स (जैसे Dream11) में 1–4 विकेटकीपर चुन सकते हैं; आमतौर पर 1 या 2 WK सुरक्षित होते हैं।'
+        : 'On most fantasy apps (e.g. Dream11) you can pick 1–4 wicketkeepers; most lineups use 1 or 2 WK.';
+    }
+    if (/points?|wicket\s+earn|earn.{0,20}wicket/i.test(q)) {
+      return hi
+        ? 'Dream11-स्टाइल स्कोरिंग में गेंदबाज को विकेट पर अक्सर लगभग 25 अंक मिलते हैं (प्लेटफॉर्म नियम अलग हो सकते हैं)।'
+        : 'In Dream11-style scoring a bowling wicket is often worth about 25 points (exact rules vary by platform).';
+    }
+    if (/players?\s+from\s+one\s+team|one\s+team\s+can\s+i\s+select|max(?:imum)?\s+from\s+(?:a\s+|one\s+)?team/i.test(q)) {
+      return hi
+        ? 'ज्यादातर फैंटेसी ऐप्स में एक ही असली टीम से अधिकतम 7 खिलाड़ी चुन सकते हैं।'
+        : 'Most fantasy apps let you select a maximum of 7 players from any one real team.';
+    }
+    if (/captain|vice/i.test(q)) {
+      return hi
+        ? 'फैंटेसी में कैप्टन के अंक आमतौर पर 2× और वाइस-कैप्टन 1.5× होते हैं (ऐप के नियम देखें)।'
+        : 'In fantasy cricket the captain usually scores 2× points and the vice-captain 1.5× (check your app rules).';
+    }
   }
-  if (FANTASY_WORDS.test(q) && /points?|wicket\s+earn|earn.{0,20}wicket/i.test(q)) {
+
+  // Common Laws / playing conditions (offline — no match required).
+  if (/\blbw\b|leg[\s-]?before/i.test(q)) {
     return hi
-      ? 'Dream11-स्टाइल स्कोरिंग में गेंदबाज को विकेट पर अक्सर लगभग 25 अंक मिलते हैं (प्लेटफॉर्म नियम अलग हो सकते हैं)।'
-      : 'In Dream11-style scoring a bowling wicket is often worth about 25 points (exact rules vary by platform).';
+      ? 'LBW: गेंद पिच पर लीगल हो, पैड से टकराए, विकेट की सीध में हो, और अंपायर के हिसाब से विकेट लगने वाली हो — तब आउट हो सकता है (एज/शॉट आदि अपवाद लागू)।'
+      : 'LBW: the ball must be legal, hit the pad in line, and be going on to hit the stumps — then the batter can be out (edge / shot exceptions apply).';
   }
-  if (FANTASY_WORDS.test(q) && /players?\s+from\s+one\s+team|one\s+team\s+can\s+i\s+select|max(?:imum)?\s+from\s+(?:a\s+|one\s+)?team/i.test(q)) {
+  if (/no[\s-]?ball/i.test(q) && /free\s*hit|every\s+no/i.test(q)) {
     return hi
-      ? 'ज्यादातर फैंटेसी ऐप्स में एक ही असली टीम से अधिकतम 7 खिलाड़ी चुन सकते हैं।'
-      : 'Most fantasy apps let you select a maximum of 7 players from any one real team.';
+      ? 'सीमित ओवर क्रिकेट में ज्यादातर फ्रंट-फुट नो-बॉल के बाद फ्री हिट मिलती है; कुछ अन्य नो-बॉल पर प्लेटफॉर्म/नियम अलग हो सकते हैं।'
+      : 'In limited-overs cricket a free hit usually follows a front-foot no-ball; other no-ball types can differ by competition rules.';
   }
-  if (FANTASY_WORDS.test(q) && /captain|vice/i.test(q)) {
+  if (/what\s+is\s+a\s+no[\s-]?ball|no[\s-]?ball\s+in\s+cricket|explain.{0,20}no[\s-]?ball/i.test(q)) {
     return hi
-      ? 'फैंटेसी में कैप्टन के अंक आमतौर पर 2× और वाइस-कैप्टन 1.5× होते हैं (ऐप के नियम देखें)।'
-      : 'In fantasy cricket the captain usually scores 2× points and the vice-captain 1.5× (check your app rules).';
+      ? 'नो-बॉल अवैध डिलीवरी है (जैसे फ्रंट फुट लाइन पार)। अतिरिक्त रन मिलता है और आमतौर पर गेंद दोबारा डालनी होती है।'
+      : 'A no-ball is an illegal delivery (e.g. front foot over the crease). It usually costs an extra and the ball is bowled again.';
   }
+  if (/wide\s+ball|is\s+a\s+wide/i.test(q)) {
+    return hi
+      ? 'वाइड पर 1 अतिरिक्त रन मिलता है और गेंद ओवर में गिनी नहीं जाती — दोबारा डालनी होती है।'
+      : 'A wide costs 1 extra and does not count as one of the 6 balls — it is re-bowled.';
+  }
+  if (/free\s*hit/i.test(q)) {
+    return hi
+      ? 'फ्री हिट पर बल्लेबाज को कैच/बोल्ड आदि से आउट नहीं किया जा सकता (रन-आउट आदि कुछ तरीकों से हो सकता है)।'
+      : 'On a free hit the batter cannot be out caught/bowled etc. in the usual ways (run out and some dismissals still apply).';
+  }
+  if (/fielders?.{0,40}outside.{0,20}(?:circle|powerplay)|powerplay.{0,40}fielder/i.test(q)) {
+    return hi
+      ? 'T20/ODI पावरप्ले में आमतौर पर सर्कल के बाहर अधिकतम 2 फील्डर रखे जा सकते हैं (नियम संस्करण से बदल सकते हैं)।'
+      : 'In T20/ODI powerplay, usually a maximum of 2 fielders may be outside the 30-yard circle (rules can vary by competition).';
+  }
+  if (/maximum.{0,30}overs?.{0,30}bowler|bowler.{0,30}(?:bowl|can).{0,20}(?:10|maximum|max).{0,15}over/i.test(q) && /\bodi\b/i.test(q)) {
+    return hi
+      ? 'पुरुष ODI में एक गेंदबाज आमतौर पर अधिकतम 10 ओवर डाल सकता है।'
+      : 'In men\'s ODIs a bowler can usually bowl a maximum of 10 overs.';
+  }
+  if (/maximum.{0,30}overs?.{0,30}bowler|bowler.{0,30}(?:bowl|can).{0,20}over/i.test(q) && /\bt20\b/i.test(q)) {
+    return hi
+      ? 'पुरुष T20 में एक गेंदबाज आमतौर पर अधिकतम 4 ओवर डाल सकता है।'
+      : 'In men\'s T20 a bowler can usually bowl a maximum of 4 overs.';
+  }
+  if (/consecutive\s+overs|two\s+consecutive\s+overs/i.test(q)) {
+    return hi
+      ? 'एक ही गेंदबाज लगातार दो ओवर नहीं डाल सकता (नियमन सामान्य क्रिकेट में)।'
+      : 'The same bowler cannot bowl two consecutive overs in a normal innings.';
+  }
+  if (/stumping.{0,40}run\s*out|difference.{0,40}stump/i.test(q)) {
+    return hi
+      ? 'स्टंपिंग: बल्लेबाज क्रीज से बाहर और गेंदबाजी विकेटकीपर द्वारा बेल गिराई जाती है। रन-आउट: रन लेते/लौटते समय किसी फील्डर द्वारा विकेट तोड़ी जाती है।'
+      : 'Stumping: batter out of crease and the keeper breaks the stumps off a bowled ball. Run out: a fielder breaks the stumps while the batter is running or out of their ground.';
+  }
+  if (/hit\s+wicket/i.test(q)) {
+    return hi
+      ? 'हाँ — बल्लेबाज खुद बेल गिरा दे (शॉट/फीट से) तो हिट विकेट आउट हो सकता है।'
+      : 'Yes — a batter can be out hit wicket if they break their own stumps while playing a shot or setting off.';
+  }
+  if (/dead\s+ball/i.test(q)) {
+    return hi
+      ? 'डेड बॉल पर खेल रुक जाता है — उस डिलीवरी पर आमतौर पर रन/विकेट नहीं गिने जाते (अंपायर कॉल)।'
+      : 'Dead ball means play has stopped — runs/wickets from that delivery usually do not count (umpire\'s call).';
+  }
+  if (/retire\s+hurt/i.test(q)) {
+    return hi
+      ? 'हाँ — रिटायर हर्ट बल्लेबाज बाद में (सामान्यतः उपलब्ध पार्टनर के साथ) वापस आ सकता है।'
+      : 'Yes — a batter who retires hurt may usually return later when a wicket falls (subject to Laws).';
+  }
+
+  // Light coaching tips (not match-specific).
+  if (/improve.{0,20}batting\s+timing|batting\s+timing/i.test(q)) {
+    return hi
+      ? 'टाइमिंग के लिए सिर स्थिर रखें, गेंद को देर तक देखें, और नेट में एक ही लाइन के शॉट दोहराएँ — पावर से पहले संपर्क साफ़ करें।'
+      : 'For timing: still head, watch the ball longer, and repeat one shot line in nets — clean contact before power.';
+  }
+  if (/play\s+fast\s+bowling|against\s+fast/i.test(q)) {
+    return hi
+      ? 'तेज़ गेंदबाजी पर बैक-फुट ट्रिगर जल्दी, छोटी लिफ्ट, और बॉडी के पास खेलें — जल्दी हाथ न फैलाएँ।'
+      : 'Vs pace: trigger early onto the back foot when needed, short backlift, play close to the body — do not push hard hands.';
+  }
+  if (/play\s+a\s+yorker|how.{0,15}yorker/i.test(q)) {
+    return hi
+      ? 'यॉर्कर पर वजन आगे, बैट सीधा नीचे, टो/हील गार्ड — क्रॉस-बैट स्विंग से बचें।'
+      : 'For a yorker: weight forward, bat straight down, dig it out — avoid a cross-bat swipe.';
+  }
+  if (/bat\s+in\s+the\s+death|death\s+overs/i.test(q) && /bat|how/i.test(q)) {
+    return hi
+      ? 'डेथ में klar targets चुनें (मिडविकट/कवर गैप), मिस-हित स्वीकार करें, और हर बॉल पर बाउंड्री न खोजें — 1–2 रन भी वैल्यू रखते हैं।'
+      : 'In death overs pick clear hitting zones, accept mishits, and do not hunt a boundary every ball — singles still matter.';
+  }
+
   return null;
+}
+
+/** When no tool matched — still guide the user (never a blank refuse for cricket-shaped asks). */
+export function cricketCoverageGuide(language: 'en' | 'hi'): string {
+  return language === 'hi'
+    ? 'मैं लाइव स्कोर, Dream11/XI सुझाव, रिकॉर्ड/टूर्नामेंट, नियम और upcoming मैच बता सकता हूँ। लाइव सवाल के लिए मैच खोलें; Dream11 के लिए टीमें लिखें (जैसे Aus vs Eng); रिकॉर्ड के लिए खिलाड़ी/IPL/वर्ल्ड कप पूछें।'
+    : 'I can help with live scores, Dream11/XI ideas, records/tournaments, rules, and upcoming matches. Open a match for live asks; name both teams for Dream11 (e.g. Aus vs Eng); ask a player/IPL/World Cup for records.';
 }
 
 export function guessEvent(question: string): string | null {
@@ -772,6 +901,19 @@ export function planAskTools(
 ): LlmToolCall[] {
   const question = normalizeAskQuestion(questionRaw);
   const p: Parsed = { question, matchId, lang: 'en', toolMessages: [] };
+  // Dream11 / fantasy XI / "top 11 khiladi" / who will perform — before event titles / leaders.
+  if (wantsFantasyXi(p.question) && available.has('suggest_fantasy_xi')) {
+    const pair = guessTeamPair(p.question);
+    const format = guessFormat(p.question);
+    const args: Record<string, unknown> = {};
+    if (p.matchId) args.matchId = p.matchId;
+    if (pair) {
+      args.team1 = pair[0];
+      args.team2 = pair[1];
+    }
+    if (format) args.format = format;
+    return [{ id: 'mock_1', name: 'suggest_fantasy_xi', arguments: JSON.stringify(args) }];
+  }
   const rate = rateQuestion(p.question);
   if (rate) {
     const unit = rate.unit.toLowerCase();
@@ -970,8 +1112,8 @@ export function planAskTools(
       ];
     }
   }
-  // Archive only when this is clearly historical (and not a live projection ask).
-  if (!(p.matchId && isLiveMatchQuestion(p.question))) {
+  // Archive only when this is clearly historical (and not a live projection / fantasy XI ask).
+  if (!(p.matchId && isLiveMatchQuestion(p.question)) && !wantsFantasyXi(p.question)) {
     const history = planHistory(p, available);
     if (history.length > 0) return history;
   }
@@ -982,7 +1124,8 @@ export function planAskTools(
     wantsEventTitles(p.question) ||
     wantsEventLeaders(p.question) ||
     wantsEventStandings(p.question) ||
-    wantsFormatLeaders(p.question)
+    wantsFormatLeaders(p.question) ||
+    wantsFantasyXi(p.question)
   ) {
     return [];
   }
@@ -2400,6 +2543,52 @@ function compose(p: Parsed): string {
       lines.push(...describeUpcomingMatches(data, lang));
     } else if (name === 'get_recent_matches') {
       lines.push(...describeRecentMatches(data, lang));
+    } else if (name === 'suggest_fantasy_xi') {
+      const teams = (data.teams as Array<string | null> | undefined) ?? [];
+      const vs = teams.filter(Boolean).join(lang === 'hi' ? ' बनाम ' : ' vs ') || 'this match';
+      const xi = (data.suggestedXi as Array<Record<string, unknown>> | undefined) ?? [];
+      const source = str(data.source);
+      if (!data.available || xi.length === 0) {
+        lines.push(
+          lang === 'hi'
+            ? `${vs} के लिए Dream11/XI अभी नहीं बन सका — मैच खोलें या दोनों टीमें लिखें। Playing XI आने पर API से दिखेगा।`
+            : `Could not build a Dream11/XI for ${vs} yet — open the match or name both teams. When Playing XI is published it will come from the live API.`,
+        );
+      } else {
+        const srcNote =
+          source === 'latiyal_playing_xi'
+            ? lang === 'hi'
+              ? 'Latiyal Playing XI से'
+              : 'from Latiyal Playing XI'
+            : source === 'latiyal_squads'
+              ? lang === 'hi'
+                ? 'मैच स्क्वाड से (XI कन्फर्म नहीं)'
+                : 'from match squads (XI not confirmed)'
+              : lang === 'hi'
+                ? 'संग्रह फॉर्म + उपलब्ध स्क्वाड से अनुमान'
+                : 'estimated from archive form (+ squads when present)';
+        lines.push(
+          lang === 'hi'
+            ? `${vs} — सुझाई Fantasy XI (${srcNote}):`
+            : `${vs} — suggested fantasy XI (${srcNote}):`,
+        );
+        xi.slice(0, 11).forEach((row, i) => {
+          const bit = row.team ? ` (${str(row.team)})` : '';
+          lines.push(`${i + 1}. ${str(row.name)}${bit}`);
+        });
+        if (data.captain || data.viceCaptain) {
+          lines.push(
+            lang === 'hi'
+              ? `C: ${str(data.captain) || '—'} · VC: ${str(data.viceCaptain) || '—'} (अनुमान).`
+              : `C: ${str(data.captain) || '—'} · VC: ${str(data.viceCaptain) || '—'} (estimate).`,
+          );
+        }
+        lines.push(
+          lang === 'hi'
+            ? 'यह सुझाव है, गारंटी नहीं — ऐप नियम और अंतिम Playing XI चेक करें।'
+            : 'Suggestion only — check app rules and the final Playing XI.',
+        );
+      }
     } else if (name === 'get_icc_rankings') {
       lines.push(...describeHistory(name, data, lang, p.question));
     } else if (name === 'get_match') {

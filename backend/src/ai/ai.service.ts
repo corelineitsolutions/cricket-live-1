@@ -21,6 +21,7 @@ import { LlmProvider, LlmProviderError } from './llm/llm.types';
 import { validateLlmBaseUrl } from './llm/openai-compatible.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
 import { requiredRateTool } from './tools/calculator-tools';
+import { createFantasyTools } from './tools/fantasy-tools';
 import { createHistoryTools } from './tools/history-tools';
 import { createLiveTools } from './tools/live-tools';
 import { createPredictionTools } from './tools/prediction-tools';
@@ -72,6 +73,7 @@ export class AiService {
       ...createLiveTools(matches, details, feeds),
       requiredRateTool,
       ...createPredictionTools(matches, feeds, config.aiHistoryEnabled ? { history, identity } : {}),
+      ...createFantasyTools(matches, feeds, config.aiHistoryEnabled ? history : undefined),
       ...(config.aiHistoryEnabled ? createHistoryTools(history, identity, matches) : []),
     ]);
     this.gateway = provider ? new AiGateway(provider, tools, intentClassifier) : null;

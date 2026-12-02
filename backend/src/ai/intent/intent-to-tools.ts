@@ -189,6 +189,19 @@ export function intentToToolCalls(
       if (p.team1 && p.team2) return [call('intent_1', 'get_recent_matches', { team1: p.team1, team2: p.team2 })];
       return [call('intent_1', 'get_recent_matches', {})];
     }
+    case 'fantasy_xi': {
+      if (!has('suggest_fantasy_xi')) return [];
+      const args: Record<string, unknown> = {};
+      if (matchId) args.matchId = matchId;
+      if (p.team1) args.team1 = p.team1;
+      if (p.team2) args.team2 = p.team2;
+      if (p.format) args.format = p.format;
+      else {
+        const format = guessFormat(question);
+        if (format) args.format = format;
+      }
+      return [call('intent_1', 'suggest_fantasy_xi', args)];
+    }
     default:
       return [];
   }

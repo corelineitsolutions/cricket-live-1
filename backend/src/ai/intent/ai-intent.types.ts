@@ -26,6 +26,7 @@ export const AI_INTENTS = [
   'live_matches',
   'upcoming_matches',
   'recent_matches',
+  'fantasy_xi',
   'out_of_domain',
   'needs_match',
 ] as const;

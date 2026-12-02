@@ -3,6 +3,7 @@ import { resolveAskPlan } from './intent/resolve-ask-plan';
 import { AiLanguage, LlmMessage, LlmProvider, LlmProviderError, LlmToolCall, LlmUsage } from './llm/llm.types';
 import {
   composeAskAnswer,
+  cricketCoverageGuide,
   directClarifyAnswer,
   directKnowledgeAnswer,
   normalizeAskQuestion,
@@ -69,6 +70,7 @@ const OFFLINE_TOOLS = new Set([
   'get_upcoming_matches',
   'get_recent_matches',
   'get_icc_rankings',
+  'suggest_fantasy_xi',
   'get_player_history',
   'get_event_results',
   'get_event_titles',
@@ -157,7 +159,7 @@ export class AiGateway {
       }
     }
 
-    // Rules / fantasy / tournament-meta — curated facts (never Cricsheet Final winners or fake player names).
+    // Rules / tournament-meta — curated facts. Match Dream11/XI → suggest_fantasy_xi (API XI then archive form).
     const knowledge = directKnowledgeAnswer(effective.question, language);
     if (knowledge) {
       return {
@@ -224,25 +226,47 @@ export class AiGateway {
       };
     }
 
-    const planned = plan.calls;
+    let planned = plan.calls;
+    // Empty plan on a cricket-shaped ask → match summary / live board / guide (not a blank refuse).
+    if (planned.length === 0) {
+      if (
+        !available.has('get_player_history') &&
+        /ipl|hundred|centur|world\s*cup|\bwc\b|career|stats|शतक/i.test(effective.question)
+      ) {
+        return {
+          answer: HISTORY_OFF[language],
+          sources: [],
+          usage: { promptTokens: 0, completionTokens: 0 },
+          modelCalls: 0,
+          toolCalls: 0,
+          toolsUsed: [],
+        };
+      }
+      const cricketShaped =
+        /cricket|match|score|ipl|t20|odi|\btest\b|wicket|runs?|overs?|bat|bowl|dream|fantasy|team|vs\.?|player|world\s*cup|toss|मैच|रन|विकेट|टीम|खिलाड़|कप्तान|\baus\b|\beng\b|\bind\b/i.test(
+          effective.question,
+        );
+      if (cricketShaped) {
+        if (effective.matchId && available.has('get_match')) {
+          planned = [{ id: 'fallback_1', name: 'get_match', arguments: JSON.stringify({ matchId: effective.matchId }) }];
+        } else if (available.has('get_live_matches')) {
+          planned = [{ id: 'fallback_1', name: 'get_live_matches', arguments: '{}' }];
+        } else {
+          return {
+            answer: cricketCoverageGuide(language),
+            sources: [],
+            usage: { promptTokens: 0, completionTokens: 0 },
+            modelCalls: 0,
+            toolCalls: 0,
+            toolsUsed: [],
+          };
+        }
+      }
+    }
+
     // Tools + composer path (mock or offline). Local Qwen is only used for intent, not facts.
     if (planned.length > 0 && planned.every((c) => OFFLINE_TOOLS.has(c.name))) {
       return this.answerFromPlan(effective, planned);
-    }
-
-    if (
-      planned.length === 0 &&
-      !available.has('get_player_history') &&
-      /ipl|hundred|centur|world\s*cup|\bwc\b|career|stats|शतक/i.test(effective.question)
-    ) {
-      return {
-        answer: HISTORY_OFF[language],
-        sources: [],
-        usage: { promptTokens: 0, completionTokens: 0 },
-        modelCalls: 0,
-        toolCalls: 0,
-        toolsUsed: [],
-      };
     }
 
     // No offline plan: optional real chat LLM (Groq/Ollama). Not used when LLM_PROVIDER=mock.
@@ -252,7 +276,14 @@ export class AiGateway {
       if (!isProviderSoftFailure(error)) throw error;
       const fallback = planAskTools(effective.question, effective.matchId, available, { strict: true });
       if (fallback.length > 0) return this.answerFromPlan(effective, fallback);
-      throw error;
+      return {
+        answer: cricketCoverageGuide(language),
+        sources: [],
+        usage: { promptTokens: 0, completionTokens: 0 },
+        modelCalls: 0,
+        toolCalls: 0,
+        toolsUsed: [],
+      };
     }
   }
 

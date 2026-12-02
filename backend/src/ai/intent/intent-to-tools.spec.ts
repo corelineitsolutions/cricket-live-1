@@ -15,6 +15,7 @@ const ALL = new Set([
   'get_player_history',
   'get_event_results',
   'get_event_leaders',
+  'suggest_fantasy_xi',
   'get_head_to_head',
   'get_live_matches',
 ]);

@@ -1652,4 +1652,87 @@ export class HistoryQueryService {
       boundaries: r.fours + r.sixes,
     }));
   }
+
+  /**
+   * Recent archive form for a side: players who appeared for that team lately,
+   * ranked by career format batting / bowling aggregates (for fantasy XI fallback).
+   */
+  async teamRecentPlayers(
+    teamName: string,
+    format: HistoryFormat | null,
+    opts: { gender?: 'male' | 'female' | null; batLimit?: number; bowlLimit?: number; recentMatches?: number } = {},
+  ): Promise<{
+    team: string;
+    format: HistoryFormat | null;
+    batters: Array<{ player: string; personId: string; runs: number; matches: number; strikeRate: number | null }>;
+    bowlers: Array<{ player: string; personId: string; wickets: number; matches: number; economy: number | null }>;
+  }> {
+    const teamIds = await this.teamsByName(teamName);
+    const empty = {
+      team: teamName,
+      format,
+      batters: [] as Array<{ player: string; personId: string; runs: number; matches: number; strikeRate: number | null }>,
+      bowlers: [] as Array<{ player: string; personId: string; wickets: number; matches: number; economy: number | null }>,
+    };
+    if (teamIds.length === 0) return empty;
+
+    const gender = opts.gender ?? 'male';
+    const batLimit = Math.min(Math.max(opts.batLimit ?? 8, 1), 12);
+    const bowlLimit = Math.min(Math.max(opts.bowlLimit ?? 6, 1), 10);
+    const recentMatches = Math.min(Math.max(opts.recentMatches ?? 20, 5), 40);
+    const matchTypeFilter = this.matchTypes(format);
+
+    const recent = await this.prisma.histMatch.findMany({
+      where: {
+        OR: [{ team1Id: { in: teamIds } }, { team2Id: { in: teamIds } }],
+        ...(matchTypeFilter ? { matchType: matchTypeFilter } : {}),
+        gender,
+      },
+      orderBy: { startDate: 'desc' },
+      take: recentMatches,
+      select: { id: true },
+    });
+    if (recent.length === 0) return empty;
+    const matchIds = recent.map((m) => m.id);
+    const appeared = await this.prisma.histMatchPlayer.findMany({
+      where: { matchId: { in: matchIds }, teamId: { in: teamIds } },
+      select: { personId: true },
+    });
+    const personIds = [...new Set(appeared.map((p) => p.personId))];
+    if (personIds.length === 0) return empty;
+
+    const matchTypes = format === 'T20' ? ['IT20', 'T20'] : format === 'ODI' ? ['ODI', 'ODM'] : format === 'Test' ? ['Test', 'MDM'] : ['IT20', 'T20', 'ODI'];
+    const [batRows, bowlRows, people] = await Promise.all([
+      this.prisma.histAggPlayerBatting.findMany({
+        where: { personId: { in: personIds }, matchType: { in: matchTypes }, gender, teamType: 'international' },
+        orderBy: { runs: 'desc' },
+        take: batLimit * 2,
+      }),
+      this.prisma.histAggPlayerBowling.findMany({
+        where: { personId: { in: personIds }, matchType: { in: matchTypes }, gender, teamType: 'international' },
+        orderBy: { wickets: 'desc' },
+        take: bowlLimit * 2,
+      }),
+      this.prisma.histPerson.findMany({
+        where: { id: { in: personIds } },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const byId = new Map(people.map((p) => [p.id, p.name]));
+    const batters = batRows.slice(0, batLimit).map((r) => ({
+      player: byId.get(r.personId) ?? r.personId,
+      personId: r.personId,
+      runs: r.runs,
+      matches: r.matches,
+      strikeRate: ratio(r.runs, r.ballsFaced, 100),
+    }));
+    const bowlers = bowlRows.slice(0, bowlLimit).map((r) => ({
+      player: byId.get(r.personId) ?? r.personId,
+      personId: r.personId,
+      wickets: r.wickets,
+      matches: r.innings,
+      economy: ratio(r.runsConceded, r.legalBalls, 6),
+    }));
+    return { team: teamName, format, batters, bowlers };
+  }
 }

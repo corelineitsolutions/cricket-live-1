@@ -16,6 +16,7 @@ Rules:
 - live_matches = which matches are live now. needs_match=false.
 - upcoming_matches = upcoming fixtures / India's next match. needs_match=false.
 - format_leaders = top players in T20/ODI/Test from ICC rankings. needs_match=false.
+- fantasy_xi = Dream11 / fantasy team / top 11 / expert XI / who will perform for a fixture. set team1+team2 when named. needs_match=false (matchId optional). Never event_titles / event_leaders / event_results.
 - required_run_rate = only "required run rate / RRR / kitne run per over chahiye" math from the live chase.
 - win_probability = who wins / can they chase / likely to win / jit sakta (NOT required_run_rate).
 - project_next_overs = runs in NEXT N overs or NEXT N balls; set parameters.overs or ballsRemaining; needs_match=true. NOT "first 6 overs".
@@ -39,6 +40,8 @@ Q: in first 6 over how many run nz hit → {"domain":"cricket","intent":"first_o
 Q: powerplay me kitne run → {"domain":"cricket","intent":"first_overs_score","parameters":{"overs":6},"needs_match":true,"confidence":0.9}
 Q: same answer English me bata → {"domain":"cricket","intent":"match_summary","parameters":{},"needs_match":true,"confidence":0.85}
 Q: How many times have Mumbai Indians won the IPL? → {"domain":"cricket","intent":"event_titles","parameters":{"event":"Indian Premier League","format":"T20"},"needs_match":false,"confidence":0.9}
+Q: t20 eng vs aus dream 11 → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"England","team2":"Australia","format":"T20"},"needs_match":false,"confidence":0.9}
+Q: Australia England aaj ke match mein top 11 Khiladi → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Australia","team2":"England"},"needs_match":false,"confidence":0.9}
 Q: What is the weather in Paris? → {"domain":"other","intent":"out_of_domain","parameters":{},"needs_match":false,"confidence":0.95}`;
 
 @Injectable()
