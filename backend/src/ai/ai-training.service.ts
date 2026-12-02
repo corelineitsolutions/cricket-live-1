@@ -220,14 +220,14 @@ export class AiTrainingService {
           sampleQuestion: input.question.trim().slice(0, 500),
           language: input.language.slice(0, 8),
           fixedAnswer,
-          toolPlan: toolPlan as Prisma.InputJsonValue,
+          toolPlan: (toolPlan === null ? Prisma.JsonNull : toolPlan) as unknown as Prisma.InputJsonValue,
           source: input.source ?? 'auto',
         },
         update: {
           sampleQuestion: input.question.trim().slice(0, 500),
           language: input.language.slice(0, 8),
           fixedAnswer,
-          toolPlan: toolPlan as Prisma.InputJsonValue,
+          toolPlan: (toolPlan === null ? Prisma.JsonNull : toolPlan) as unknown as Prisma.InputJsonValue,
           source: input.source ?? 'auto',
         },
       });
