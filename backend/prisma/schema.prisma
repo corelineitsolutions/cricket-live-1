@@ -740,6 +740,26 @@ model AiTrainingQuestion {
   @@map("ai_training_questions")
 }
 
+/**
+ * Auto / admin learned Ask routes. When a question fingerprints match,
+ * we replay fixedAnswer (preferred) or toolPlan so repeats improve without fine-tuning.
+ */
+model AiLearnedAsk {
+  id             String   @id @default(cuid())
+  fingerprint    String   @unique @db.VarChar(400)
+  sampleQuestion String   @map("sample_question") @db.VarChar(500)
+  language       String   @db.VarChar(8)
+  fixedAnswer    String?  @map("fixed_answer") @db.VarChar(2000)
+  toolPlan       Json?    @map("tool_plan")
+  source         String   @db.VarChar(16)
+  hitCount       Int      @default(0) @map("hit_count")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([updatedAt])
+  @@map("ai_learned_asks")
+}
+
 model HistAggBuild {
   id         Int       @id @default(autoincrement())
   status     String    @db.VarChar(16)

@@ -95,4 +95,15 @@ export class AdminAiController {
   async trainingQuestions(@Query() query: AiTrainingQueryDto) {
     return this.training.list({ limit: query.limit, needsReviewOnly: query.needsReview === true });
   }
+
+  @Get('learned-asks')
+  @ApiOperation({
+    summary: 'Auto-learned Ask answers',
+    description:
+      'Fingerprinted questions that were Needs-review then auto-healed (AI_LOG_QUESTIONS + AI_AUTO_LEARN). Replay on repeat asks.',
+  })
+  @ApiOkResponse({ description: 'Learned ask cache.' })
+  async learnedAsks(@Query() query: AiTrainingQueryDto) {
+    return this.training.listLearned(query.limit);
+  }
 }

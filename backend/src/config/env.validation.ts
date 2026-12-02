@@ -57,6 +57,8 @@ export const envValidationSchema = Joi.object({
   AI_HISTORY_ENABLED: Joi.boolean().default(false),
   /** When true, store Ask question text for team training (admin list). Off by default for privacy. */
   AI_LOG_QUESTIONS: Joi.boolean().default(false),
+  /** When logging is on, auto-save strong re-answers for Needs-review asks (repeat questions). */
+  AI_AUTO_LEARN: Joi.boolean().default(true),
   /**
    * Local intent classifier (llama.cpp Qwen on 127.0.0.1). Off = deterministic planner only.
    * Does not replace LLM_PROVIDER; keep LLM_PROVIDER=mock so facts still come from tools.

@@ -287,6 +287,11 @@ export class AiGateway {
     }
   }
 
+  /** Replay a fixed tool plan (learned asks / offline path). */
+  answerWithForcedTools(input: GatewayInput, planned: LlmToolCall[]): Promise<GatewayResult> {
+    return this.answerFromPlan(input, planned);
+  }
+
   private async answerFromPlan(input: GatewayInput, planned: LlmToolCall[]): Promise<GatewayResult> {
     const messages: LlmMessage[] = [
       {

@@ -14,9 +14,15 @@ import { generalSuggestions, matchSuggestions } from './ai-suggestions';
 import { AI_DISCLAIMER, AiErrorCode, LLM_PROVIDER } from './ai.constants';
 import { AiGateway } from './ai-gateway';
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
-import { AiTrainingService } from './ai-training.service';
+import {
+  AiTrainingService,
+  LIVE_VOLATILE_TOOLS,
+  askNeedsReview,
+  isWeakAskAnswer,
+} from './ai-training.service';
 import { AiUsageService, UsageIncrements, utcDay } from './ai-usage.service';
 import { AI_LANGUAGES, AI_QUESTION_MAX_LENGTH, AiStatusDto, AskDto, AskResultDto, SuggestionsResultDto } from './dto/ask.dto';
+import { directKnowledgeAnswer, planAskTools } from './llm/mock-llm.provider';
 import { LlmProvider, LlmProviderError } from './llm/llm.types';
 import { validateLlmBaseUrl } from './llm/openai-compatible.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
@@ -52,6 +58,7 @@ const DAY_TTL_SECONDS = 2 * 24 * 3600;
 export class AiService {
   private readonly logger = new Logger(AiService.name);
   private readonly gateway: AiGateway | null;
+  private readonly tools: AiToolRegistry;
   private readonly matches: MatchesService;
   private inFlight = 0;
 
@@ -69,14 +76,14 @@ export class AiService {
     @Optional() @Inject(LLM_PROVIDER) private readonly provider: LlmProvider | null,
   ) {
     this.matches = matches;
-    const tools = new AiToolRegistry([
+    this.tools = new AiToolRegistry([
       ...createLiveTools(matches, details, feeds),
       requiredRateTool,
       ...createPredictionTools(matches, feeds, config.aiHistoryEnabled ? { history, identity } : {}),
       ...createFantasyTools(matches, feeds, config.aiHistoryEnabled ? history : undefined),
       ...(config.aiHistoryEnabled ? createHistoryTools(history, identity, matches) : []),
     ]);
-    this.gateway = provider ? new AiGateway(provider, tools, intentClassifier) : null;
+    this.gateway = provider ? new AiGateway(provider, this.tools, intentClassifier) : null;
   }
 
   readiness(): AiReadiness {
@@ -178,6 +185,71 @@ export class AiService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.aiRequestTimeoutMs);
     try {
+      // Replay auto-learned answer for the same (normalized) question.
+      const learned = await this.training.findLearned(dto.question);
+      if (learned?.fixedAnswer && !isWeakAskAnswer(learned.fixedAnswer)) {
+        await this.training.bumpLearnedHit(learned.id);
+        await this.usage.record(this.providerName, this.modelName, { ...base, answered: 1, latencyMsTotal: Date.now() - started });
+        await this.training.logAsk({
+          question: dto.question,
+          language,
+          matchId: dto.matchId,
+          outcome: 'answered',
+          toolsUsed: ['learned_ask'],
+          answer: learned.fixedAnswer,
+        });
+        logEvent(this.logger, 'log', 'ai-ask', {
+          outcome: 'answered',
+          provider: this.providerName,
+          language,
+          learned: true,
+          latencyMs: Date.now() - started,
+        });
+        return {
+          answer: learned.fixedAnswer,
+          language,
+          sources: ['Learned ask'],
+          mocked: this.provider.mocked,
+          disclaimer: AI_DISCLAIMER[language],
+          generatedAt: new Date().toISOString(),
+        };
+      }
+      if (learned?.toolPlan?.length && this.gateway) {
+        const result = await this.gateway.answerWithForcedTools(
+          {
+            question: dto.question,
+            language,
+            matchId: dto.matchId ?? null,
+            maxOutputTokens: this.config.llmMaxOutputTokens,
+            signal: controller.signal,
+          },
+          learned.toolPlan,
+        );
+        await this.training.bumpLearnedHit(learned.id);
+        await this.usage.record(this.providerName, this.modelName, {
+          ...base,
+          answered: 1,
+          toolCalls: result.toolCalls,
+          latencyMsTotal: Date.now() - started,
+        });
+        await this.training.logAsk({
+          question: dto.question,
+          language,
+          matchId: dto.matchId,
+          outcome: 'answered',
+          toolsUsed: [...result.toolsUsed, 'learned_ask'],
+          answer: result.answer,
+        });
+        return {
+          answer: result.answer,
+          language,
+          sources: result.sources,
+          mocked: this.provider.mocked,
+          disclaimer: AI_DISCLAIMER[language],
+          generatedAt: new Date().toISOString(),
+        };
+      }
+
       const result = await this.gateway.answer({
         question: dto.question,
         language,
@@ -208,6 +280,10 @@ export class AiService {
         toolsUsed: result.toolsUsed,
         answer: result.answer,
       });
+      // Weak / Needs-review → try auto-learn a durable answer for the next repeat.
+      if (askNeedsReview({ outcome: 'answered', toolsUsed: result.toolsUsed, answer: result.answer })) {
+        void this.queueAutoLearn(dto.question, language, dto.matchId ?? null, result.answer);
+      }
       logEvent(this.logger, 'log', 'ai-ask', {
         outcome: 'answered',
         provider: this.providerName,
@@ -263,6 +339,48 @@ export class AiService {
 
   async tokensUsedToday(): Promise<number | null> {
     return this.usage.tokensUsedToday().catch(() => null);
+  }
+
+  /** Background: turn a Needs-review ask into a cached answer for the next identical fingerprint. */
+  private queueAutoLearn(
+    question: string,
+    language: 'en' | 'hi',
+    matchId: string | null,
+    previousAnswer: string,
+  ): void {
+    if (!this.gateway) return;
+    const gateway = this.gateway;
+    const available = new Set(this.tools.definitions().map((t) => t.name));
+    void this.training.tryAutoLearn({
+      question,
+      language,
+      matchId,
+      previousAnswer,
+      composeBetter: async () => {
+        const knowledge = directKnowledgeAnswer(question, language);
+        if (knowledge) return { answer: knowledge, toolsUsed: [], toolPlan: [] };
+
+        const tryPlan = (mid: string | null) => planAskTools(question, mid, available, { strict: true });
+        let plan = tryPlan(matchId);
+        if (!plan.length || plan.some((c) => LIVE_VOLATILE_TOOLS.has(c.name))) {
+          plan = tryPlan(null);
+        }
+        if (!plan.length || plan.some((c) => LIVE_VOLATILE_TOOLS.has(c.name))) return null;
+
+        const result = await gateway.answerWithForcedTools(
+          {
+            question,
+            language,
+            matchId: null,
+            maxOutputTokens: this.config.llmMaxOutputTokens,
+            signal: AbortSignal.timeout(Math.min(this.config.aiRequestTimeoutMs, 20_000)),
+          },
+          plan,
+        );
+        if (isWeakAskAnswer(result.answer)) return null;
+        return { answer: result.answer, toolsUsed: result.toolsUsed, toolPlan: plan };
+      },
+    });
   }
 
   /** Keyed hash so neither Redis nor logs ever see a raw device id or IP address. */

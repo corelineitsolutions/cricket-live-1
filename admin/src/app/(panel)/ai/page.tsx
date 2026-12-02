@@ -76,9 +76,27 @@ interface TrainingQuestion {
 
 interface TrainingList {
   loggingEnabled: boolean;
+  autoLearnEnabled?: boolean;
   total: number;
   needsReview: number;
+  learnedCount?: number;
   items: TrainingQuestion[];
+}
+
+interface LearnedAsk {
+  id: string;
+  fingerprint: string;
+  sampleQuestion: string;
+  language: string;
+  fixedAnswer: string | null;
+  source: string;
+  hitCount: number;
+  updatedAt: string;
+}
+
+interface LearnedList {
+  autoLearnEnabled: boolean;
+  items: LearnedAsk[];
 }
 
 const refused = (c: UsageCounters) => c.refusedDisabled + c.refusedQuota + c.refusedBudget + c.refusedBusy;
@@ -127,6 +145,7 @@ const TRAINING_COLUMNS: Column<TrainingQuestion>[] = [
 export default function AiPage() {
   const { data, error, loading, refreshing, reload } = useApi<AiOverview>('/admin/ai/overview', { pollMs: REFRESH_MS });
   const training = useApi<TrainingList>('/admin/ai/training-questions?limit=100', { pollMs: REFRESH_MS });
+  const learned = useApi<LearnedList>('/admin/ai/learned-asks?limit=50', { pollMs: REFRESH_MS });
 
   if (loading) return <LoadingState label="Loading AI assistant…" />;
   if (!data) {
@@ -266,12 +285,12 @@ export default function AiPage() {
       <div className="mt-6">
         <Panel
           title="Training questions"
-          description="Hinglish / routing drills. Requires AI_LOG_QUESTIONS=true and the ai_training_questions migration."
+          description="Hinglish / routing drills. Requires AI_LOG_QUESTIONS=true. Needs-review rows can auto-learn into the cache below when AI_AUTO_LEARN=true."
         >
           {!status.logQuestions ? (
             <EmptyState
               title="Logging is off"
-              description="Set AI_LOG_QUESTIONS=true on the API, run the migration, and restart. Then every Ask is listed here."
+              description="Set AI_LOG_QUESTIONS=true on the API, run migrations, and restart. Then every Ask is listed here."
             />
           ) : training.error && !training.data ? (
             <ErrorState title="Could not load training questions" error={training.error} onRetry={training.reload} />
@@ -284,6 +303,45 @@ export default function AiPage() {
             />
           ) : (
             <EmptyState title="No questions yet" description="Ask from the app or admin match AI. Weak or unmatched answers are flagged Needs review." />
+          )}
+        </Panel>
+      </div>
+
+      <div className="mt-6">
+        <Panel
+          title="Auto-learned answers"
+          description={
+            training.data?.autoLearnEnabled
+              ? `Repeat fingerprints replay a saved answer (${formatNumber(training.data.learnedCount ?? learned.data?.items.length ?? 0)} learned). Live score tools are never frozen.`
+              : 'Enable AI_LOG_QUESTIONS=true (and AI_AUTO_LEARN=true) so Needs-review asks can auto-save a better answer for next time.'
+          }
+        >
+          {!status.logQuestions ? (
+            <EmptyState title="Logging is off" description="Auto-learn needs AI_LOG_QUESTIONS=true." />
+          ) : learned.error && !learned.data ? (
+            <ErrorState title="Could not load learned asks" error={learned.error} onRetry={learned.reload} />
+          ) : learned.data && learned.data.items.length > 0 ? (
+            <DataTable
+              columns={[
+                { key: 'updatedAt', header: 'Updated', render: (r: LearnedAsk) => new Date(r.updatedAt).toLocaleString() },
+                { key: 'sampleQuestion', header: 'Sample question', render: (r: LearnedAsk) => r.sampleQuestion },
+                { key: 'source', header: 'Source', render: (r: LearnedAsk) => r.source },
+                { key: 'hitCount', header: 'Hits', render: (r: LearnedAsk) => formatNumber(r.hitCount), className: 'text-right' },
+                {
+                  key: 'fixedAnswer',
+                  header: 'Saved answer',
+                  render: (r: LearnedAsk) => (r.fixedAnswer ? r.fixedAnswer.slice(0, 160) : '—'),
+                },
+              ]}
+              rows={learned.data.items}
+              rowKey={(r) => r.id}
+              busy={learned.refreshing}
+            />
+          ) : (
+            <EmptyState
+              title="Nothing learned yet"
+              description="When a user ask is flagged Needs review, the API retries offline knowledge / stable tools and stores a good answer for the next identical question."
+            />
           )}
         </Panel>
       </div>

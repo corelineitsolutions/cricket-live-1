@@ -176,6 +176,8 @@ export class FakeDb {
     fcmDevice: [] as Row[],
     matchPushAlert: [] as Row[],
     aiUsageDaily: [] as Row[],
+    aiTrainingQuestion: [] as Row[],
+    aiLearnedAsk: [] as Row[],
     identityPlayerMap: [] as Row[],
     identityTeamMap: [] as Row[],
     identityVenueMap: [] as Row[],
@@ -192,6 +194,8 @@ export class FakeDb {
   };
 
   readonly aiUsageDaily = table(this.rows.aiUsageDaily);
+  readonly aiTrainingQuestion = table(this.rows.aiTrainingQuestion);
+  readonly aiLearnedAsk = table(this.rows.aiLearnedAsk);
   readonly identityPlayerMap = table(this.rows.identityPlayerMap);
   readonly identityTeamMap = table(this.rows.identityTeamMap);
   readonly identityVenueMap = table(this.rows.identityVenueMap);

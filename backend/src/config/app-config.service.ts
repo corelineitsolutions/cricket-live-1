@@ -205,6 +205,13 @@ export class AppConfigService {
     return value === true || value === 'true';
   }
 
+  /** Auto-learn strong answers for Needs-review asks (requires AI_LOG_QUESTIONS). */
+  get aiAutoLearn(): boolean {
+    const value = this.config.get<boolean | string>('AI_AUTO_LEARN');
+    if (value === undefined || value === null || value === '') return true;
+    return value === true || value === 'true';
+  }
+
   /** Local Qwen/llama.cpp intent classifier (not used for cricket facts). */
   get aiIntentClassifierEnabled(): boolean {
     return (this.config.get<string>('AI_INTENT_CLASSIFIER') ?? 'off') === 'local';
