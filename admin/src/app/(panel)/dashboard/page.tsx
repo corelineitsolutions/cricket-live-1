@@ -73,14 +73,12 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Live matches" value={formatNumber(data.matches.liveCount)} hint={data.matches.liveCount === null ? 'Live store unavailable' : 'In the live feed now'} />
         <MetricCard
-          label="Active devices"
-          value={formatNumber(data.devices.active)}
-          hint={`of ${formatNumber(data.devices.registered)} registered`}
+          label="Registered devices"
+          value={formatNumber(data.devices.registered)}
         />
         <MetricCard
-          label="WebSocket connections"
+          label="Live users"
           value={formatNumber(data.realtime.connectedClients)}
-          hint={`${formatNumber(data.realtime.activeMatchRooms)} match rooms · ${formatNumber(data.realtime.subscriptions)} subscriptions`}
           footer={`${data.realtime.instances} API instance${data.realtime.instances === 1 ? '' : 's'} reporting`}
         />
         <MetricCard
