@@ -548,12 +548,14 @@ describe('planAskTools', () => {
       'virat kohli ke international run',
       'rohit Sharma ke international run',
       'rohit Sharma all international hundred',
+      'virat kohli all international run',
     ]) {
       const calls = planAskTools(q, null, available, { strict: true });
       expect(calls[0]?.name, q).toBe('get_player_history');
       const args = JSON.parse(calls[0]!.arguments);
       expect(args.event, q).toBeUndefined();
-      expect(args.name, q).toMatch(/Kohli|Sharma|Rohit|Virat/i);
+      expect(args.name, q).toMatch(/^(Virat Kohli|Rohit Sharma)$/);
+      expect(args.name, q).not.toMatch(/\bAll\b/i);
     }
   });
 
