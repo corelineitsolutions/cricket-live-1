@@ -532,6 +532,54 @@ describe('prediction tools', () => {
     });
   });
 
+  it('resolves team1/team2 from live list and names the toss winner', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'liveMatchList') {
+          return {
+            endpoint,
+            data: [
+              {
+                match_id: 9001,
+                team_a: 'Dubai Capitals',
+                team_b: 'MI Emirates',
+                team_a_short: 'DCP',
+                team_b_short: 'MIE',
+                toss: 'Dubai Capitals have won the toss and have opted to bat',
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const matches = {
+      getMatch: vi.fn(async () => ({
+        ...match,
+        id: '9001',
+        localTeam: { ...match.localTeam, name: 'Dubai Capitals', shortName: 'DCP', sportmonksId: 11 },
+        visitorTeam: { ...match.visitorTeam, name: 'MI Emirates', shortName: 'MIE', sportmonksId: 12 },
+      })),
+    } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const toss = await registry.execute(
+      'get_toss_prediction',
+      JSON.stringify({ team1: 'DCP', team2: 'MIE' }),
+    );
+    expect(toss.ok).toBe(true);
+    expect(toss.data).toMatchObject({
+      available: true,
+      tossComplete: true,
+      tossWinner: 'Dubai Capitals',
+      tossDecision: 'bat',
+      rawShape: 'list_toss',
+    });
+    expect(toss.label).toContain('DCP');
+  });
+
   it('blends history signals into project_next_overs when identity maps exist', async () => {
     const liveMatch = {
       ...match,

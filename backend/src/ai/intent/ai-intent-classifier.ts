@@ -18,7 +18,9 @@ Rules:
 - format_leaders = top players in T20/ODI/Test from ICC rankings. needs_match=false.
 - fantasy_xi = Dream11 / fantasy team / top 11 / expert XI / who will perform for a fixture. set team1+team2 when named. needs_match=false (matchId optional). Never event_titles / event_leaders / event_results.
 - required_run_rate = only "required run rate / RRR / kitne run per over chahiye" math from the live chase.
-- win_probability = who wins / can they chase / likely to win / jit sakta (NOT required_run_rate).
+- win_probability = who wins / can they chase / likely to win / jit sakta (NOT required_run_rate). Never for toss questions.
+- toss_prediction = who won / will win the toss (toss kon jit). set team1+team2 when named. needs_match=false if teams named or asking today's toss list. Never recent_matches / player_history.
+- Never use player_history for personal/family questions (child/wife/son name, birthday) — those are out of tool coverage (leave needs_match=false with a weak intent so the app can gap-fill). Prefer intent out_of_domain only for non-cricket; for cricket personality bio use player_history ONLY for career/stats, not family.
 - project_next_overs = runs in NEXT N overs or NEXT N balls; set parameters.overs or ballsRemaining; needs_match=true. NOT "first 6 overs".
 - first_overs_score = runs in FIRST N overs / powerplay of this live innings ("pehle 6 over", "first 40 overs", "powerplay kitne run"). set parameters.overs 1-50 (T20 powerplay=6, ODI milestones up to 50). needs_match=true. Never player_history / archive.
 - project_score = projected final total / target they might set / score in 50 overs (LIVE). needs_match=true. Never player_history.
@@ -42,6 +44,8 @@ Q: same answer English me bata → {"domain":"cricket","intent":"match_summary",
 Q: How many times have Mumbai Indians won the IPL? → {"domain":"cricket","intent":"event_titles","parameters":{"event":"Indian Premier League","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: t20 eng vs aus dream 11 → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"England","team2":"Australia","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: Australia England aaj ke match mein top 11 Khiladi → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Australia","team2":"England"},"needs_match":false,"confidence":0.9}
+Q: DCP vs MIE toss kon jitega → {"domain":"cricket","intent":"toss_prediction","parameters":{"team1":"DCP","team2":"MIE"},"needs_match":false,"confidence":0.9}
+Q: How Win Toss today → {"domain":"cricket","intent":"toss_prediction","parameters":{},"needs_match":false,"confidence":0.85}
 Q: What is the weather in Paris? → {"domain":"other","intent":"out_of_domain","parameters":{},"needs_match":false,"confidence":0.95}`;
 
 @Injectable()

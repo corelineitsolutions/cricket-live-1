@@ -69,6 +69,19 @@ describe('intentToToolCalls', () => {
     expect(intentToToolCalls(base('head_to_head'), 'h2h', '55', ALL)[0]?.name).toBe('get_head_to_head');
   });
 
+  it('maps toss_prediction from matchId, team pair, or live list', () => {
+    expect(intentToToolCalls(base('toss_prediction'), 'toss?', '99', ALL)[0]?.name).toBe('get_toss_prediction');
+    const pair = intentToToolCalls(
+      base('toss_prediction', { parameters: { team1: 'DCP', team2: 'MIE' } }),
+      'toss?',
+      null,
+      ALL,
+    );
+    expect(pair[0]?.name).toBe('get_toss_prediction');
+    expect(JSON.parse(pair[0]!.arguments)).toEqual({ team1: 'DCP', team2: 'MIE' });
+    expect(intentToToolCalls(base('toss_prediction'), 'toss today?', null, ALL)[0]?.name).toBe('get_live_matches');
+  });
+
   it('maps calculate_required_rate only with validated numbers', () => {
     expect(intentToToolCalls(base('calculate_required_rate'), 'rate?', null, ALL)).toEqual([]);
     const calls = intentToToolCalls(

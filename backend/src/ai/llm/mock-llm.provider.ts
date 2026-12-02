@@ -107,6 +107,9 @@ const TESTER_META_ASK =
   /^ask\s+(?:for|the|a|about)\b|^ask\s+the\s+same\s+question|^give\s+a\s+player'?s\s+best\s+and\s+worst|^compare\s+a\s+player'?s\s+performance\s+against/i;
 const EVENT_PHASE_WORDS =
   /powerplay|death[\s-]?overs?|middle[\s-]?overs?|phase|best\s+(?:batting|bowling)\s+performance|which\s+(?:team|batter|bowler)\s+had\s+the\s+best/i;
+/** Family / personal bio — not cricket archive stats; leave for DeepSeek gap-fill. */
+const PERSONAL_BIO_WORDS =
+  /\b(?:child|children|son|daughter|wife|husband|spouse|birthday|born|age|family|baccha|bachcha|beta|beti|patni|pati|बीवी|बेटा|बेटी|बच्चे|पत्नी|शादी)\b|child(?:ren)?\s*(?:ka|ke|ki)?\s*naam|wife(?:'?s)?\s*name|son(?:'?s)?\s*name/i;
 const TOSS_WORDS =
   /\btoss\b|टॉस|toss\s+kon|kon\s+.*\btoss|toss\s+jit|jit\s+.*\btoss|who\s+(?:will\s+)?win\s+the\s+toss|toss\s+kon\s+jit/i;
 const WIN_PROB_WORDS =
@@ -186,6 +189,12 @@ const TEAM_CODE_EXPAND: Record<string, string> = {
   ban: 'Bangladesh',
   afg: 'Afghanistan',
   wi: 'West Indies',
+  dcp: 'Dubai Capitals',
+  mie: 'MI Emirates',
+  dv: 'Desert Vipers',
+  adkr: 'Abu Dhabi Knight Riders',
+  gg: 'Gulf Giants',
+  sw: 'Sharjah Warriors',
 };
 
 function expandAskTeam(raw: string): string {
@@ -215,6 +224,14 @@ function guessTeamPair(question: string): [string, string] | null {
     if (!found.some((f) => f.toLowerCase() === exp.toLowerCase())) found.push(exp);
   }
   return found.length === 2 ? [found[0]!, found[1]!] : null;
+}
+
+export function wantsPersonalBio(question: string): boolean {
+  return PERSONAL_BIO_WORDS.test(normalizeAskQuestion(question));
+}
+
+export function wantsTossAsk(question: string): boolean {
+  return TOSS_WORDS.test(normalizeAskQuestion(question));
 }
 
 /** True for Dream11 / expert XI style asks (not pure fantasy rules). */
@@ -595,6 +612,7 @@ function wantsLiveRequiredRate(question: string): boolean {
 }
 
 function wantsPlayerHistory(question: string): boolean {
+  if (wantsPersonalBio(question)) return false;
   if (wantsLiveRequiredRate(question)) return false;
   if (NEXT_WICKET_WORDS.test(question)) return false;
   if (WIN_PROB_WORDS.test(question) || TOSS_WORDS.test(question) || CHASE_POSSIBLE_WORDS.test(question)) return false;
@@ -954,10 +972,7 @@ export function planAskTools(
     }
     return calls;
   }
-  // Toss / who-wins before history (phrases share "jit" / "wicket"-adjacent Hinglish).
-  if (p.matchId && TOSS_WORDS.test(p.question) && available.has('get_toss_prediction')) {
-    return [{ id: 'mock_1', name: 'get_toss_prediction', arguments: JSON.stringify({ matchId: p.matchId }) }];
-  }
+  // Toss handled earlier (with or without matchId).
   // Win% + match state together so empty feed still gets a score/RRR narrative.
   if (
     p.matchId &&
@@ -1059,6 +1074,29 @@ export function planAskTools(
   if (p.matchId && TARGET_WORDS.test(p.question) && available.has('get_match')) {
     return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
   }
+  // Personal/family bio (child/wife name) — not archive stats; empty plan → DeepSeek gap-fill.
+  if (wantsPersonalBio(p.question)) {
+    return [];
+  }
+  // Toss without needing an open match: resolve via matchId or named teams (never recent-results).
+  if (TOSS_WORDS.test(p.question) && available.has('get_toss_prediction')) {
+    if (p.matchId) {
+      return [{ id: 'mock_1', name: 'get_toss_prediction', arguments: JSON.stringify({ matchId: p.matchId }) }];
+    }
+    const pair = guessTeamPair(p.question);
+    if (pair) {
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_toss_prediction',
+          arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
+        },
+      ];
+    }
+    if (available.has('get_live_matches')) {
+      return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
+    }
+  }
   // Upcoming before live — "Indian upcoming ODI" must never fall through to the live Test board.
   if (UPCOMING_MATCHES_WORDS.test(p.question) && available.has('get_upcoming_matches')) {
     const team = guessUpcomingTeam(p.question);
@@ -1082,7 +1120,7 @@ export function planAskTools(
     return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
   }
   // Finished fixture asks: "kal SL vs Pak", "how win SL vs pak match" — never event_titles / needs_match.
-  if (available.has('get_recent_matches')) {
+  if (available.has('get_recent_matches') && !TOSS_WORDS.test(p.question)) {
     const pair = guessTeamPair(p.question);
     const wantsRecent =
       RECENT_MATCH_WORDS.test(p.question) ||
@@ -1435,6 +1473,17 @@ function bulletAnswer(points: Array<{ label: string; text: string }>): string {
     .filter((p) => p.label && p.text)
     .map((p) => `• ${p.label}: ${p.text}`)
     .join('\n');
+}
+
+function extractTossWinnerFromText(note: string): string | null {
+  if (!note) return null;
+  const m =
+    /^(.+?)\s+have won the toss/i.exec(note) ||
+    /^(.+?)\s+won the toss/i.exec(note) ||
+    /toss[:\s]+([^.(]+?)(?:\s+won|\s+opted|\(|$)/i.exec(note);
+  if (!m) return null;
+  const name = m[1].trim().replace(/\s+/g, ' ');
+  return name.length >= 2 ? name : null;
 }
 
 function formatUpcomingWhen(date: unknown, time: unknown): string {
@@ -2347,13 +2396,29 @@ function compose(p: Parsed): string {
       }
     } else if (name === 'get_toss_prediction') {
       if (data.tossComplete && data.tossWinner) {
+        const decision =
+          data.tossDecision === 'bat' || /bat/i.test(str(data.tossDecision))
+            ? lang === 'hi'
+              ? ' — बैटिंग चुनी'
+              : ' — chose to bat'
+            : data.tossDecision === 'bowl' || /bowl|field/i.test(str(data.tossDecision))
+              ? lang === 'hi'
+                ? ' — बॉलिंग/फील्डिंग चुनी'
+                : ' — chose to bowl/field'
+              : data.tossDecision
+                ? ` (${str(data.tossDecision)})`
+                : '';
         lines.push(
           lang === 'hi'
-            ? `टॉस: ${str(data.tossWinner)} जीता${data.tossDecision ? ` (${str(data.tossDecision)})` : ''}.`
-            : `Toss: ${str(data.tossWinner)} won${data.tossDecision ? ` (${str(data.tossDecision)})` : ''}.`,
+            ? `टॉस जीता: ${str(data.tossWinner)}${decision}.`
+            : `Toss won by ${str(data.tossWinner)}${decision}.`,
         );
       } else if (!data.available) {
-        lines.push(lang === 'hi' ? 'टॉस अनुमान उपलब्ध नहीं — सिक्का किसी का भी हो सकता है।' : 'No toss outlook — coin toss could go either way.');
+        lines.push(
+          lang === 'hi'
+            ? str(data.note) || 'टॉस अनुमान उपलब्ध नहीं — सिक्का किसी का भी हो सकता है।'
+            : str(data.note) || 'No toss outlook — coin toss could go either way.',
+        );
       } else {
         lines.push(
           lang === 'hi'
@@ -2524,8 +2589,36 @@ function compose(p: Parsed): string {
       }
     } else if (name === 'get_live_matches') {
       const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
-      if (matches.length === 0) lines.push(lang === 'hi' ? 'अभी कोई मैच लाइव नहीं है।' : 'No matches are live right now.');
-      else {
+      if (matches.length === 0) {
+        lines.push(lang === 'hi' ? 'अभी कोई मैच लाइव नहीं है।' : 'No matches are live right now.');
+      } else if (TOSS_WORDS.test(p.question)) {
+        const tossLines: string[] = [];
+        for (const m of matches.slice(0, 8)) {
+          const teams = (m.teams as unknown[] | undefined)?.map(str).filter(Boolean) ?? [];
+          const vs = teams.join(' vs ') || 'Match';
+          const note = str(m.note) || str(m.statusDetail);
+          const tossWin = extractTossWinnerFromText(note);
+          if (tossWin) {
+            tossLines.push(
+              lang === 'hi'
+                ? `${vs}: टॉस ${tossWin} ने जीता${/bat/i.test(note) ? ' (बैटिंग)' : /bowl|field/i.test(note) ? ' (बॉलिंग/फील्डिंग)' : ''}.`
+                : `${vs}: toss won by ${tossWin}${/bat/i.test(note) ? ' (bat)' : /bowl|field/i.test(note) ? ' (bowl/field)' : ''}.`,
+            );
+          } else if (/toss/i.test(note)) {
+            tossLines.push(`${vs}: ${note}`);
+          }
+        }
+        if (tossLines.length) {
+          lines.push(lang === 'hi' ? 'आज लाइव मैचों का टॉस:' : "Today's live toss results:");
+          lines.push(...tossLines.map((l) => `• ${l}`));
+        } else {
+          lines.push(
+            lang === 'hi'
+              ? 'लाइव मैचों में टॉस विजेता अभी फीड में साफ़ नहीं मिला।'
+              : 'Toss winners are not clear in the live feed yet.',
+          );
+        }
+      } else {
         lines.push(lang === 'hi' ? `अभी ${matches.length} मैच लाइव हैं:` : `${matches.length} match(es) live now:`);
         for (const m of matches.slice(0, 5)) lines.push(`- ${describeMatch(m, lang)}`);
       }

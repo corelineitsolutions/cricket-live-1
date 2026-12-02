@@ -9,6 +9,7 @@ import {
   normalizeAskQuestion,
   planAskTools,
   wantsLanguageSwitch,
+  wantsPersonalBio,
 } from './llm/mock-llm.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
 
@@ -242,24 +243,27 @@ export class AiGateway {
           toolsUsed: [],
         };
       }
-      const cricketShaped =
-        /cricket|match|score|ipl|t20|odi|\btest\b|wicket|runs?|overs?|bat|bowl|dream|fantasy|team|vs\.?|player|world\s*cup|toss|मैच|रन|विकेट|टीम|खिलाड़|कप्तान|\baus\b|\beng\b|\bind\b/i.test(
-          effective.question,
-        );
-      if (cricketShaped) {
-        if (effective.matchId && available.has('get_match')) {
-          planned = [{ id: 'fallback_1', name: 'get_match', arguments: JSON.stringify({ matchId: effective.matchId }) }];
-        } else if (available.has('get_live_matches')) {
-          planned = [{ id: 'fallback_1', name: 'get_live_matches', arguments: '{}' }];
-        } else {
-          return {
-            answer: cricketCoverageGuide(language),
-            sources: [],
-            usage: { promptTokens: 0, completionTokens: 0 },
-            modelCalls: 0,
-            toolCalls: 0,
-            toolsUsed: [],
-          };
+      // Personal/family bio is intentionally tool-empty → DeepSeek gap-fill (do not force live board).
+      if (!wantsPersonalBio(effective.question)) {
+        const cricketShaped =
+          /cricket|match|score|ipl|t20|odi|\btest\b|wicket|runs?|overs?|bat|bowl|dream|fantasy|team|vs\.?|player|world\s*cup|toss|मैच|रन|विकेट|टीम|खिलाड़|कप्तान|\baus\b|\beng\b|\bind\b/i.test(
+            effective.question,
+          );
+        if (cricketShaped) {
+          if (effective.matchId && available.has('get_match')) {
+            planned = [{ id: 'fallback_1', name: 'get_match', arguments: JSON.stringify({ matchId: effective.matchId }) }];
+          } else if (available.has('get_live_matches')) {
+            planned = [{ id: 'fallback_1', name: 'get_live_matches', arguments: '{}' }];
+          } else {
+            return {
+              answer: cricketCoverageGuide(language),
+              sources: [],
+              usage: { promptTokens: 0, completionTokens: 0 },
+              modelCalls: 0,
+              toolCalls: 0,
+              toolsUsed: [],
+            };
+          }
         }
       }
     }

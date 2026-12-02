@@ -38,6 +38,12 @@ describe('shouldPreferIntentClassifier', () => {
     expect(shouldPreferIntentClassifier('rohit sharma odi hundred')).toBe(false);
     expect(shouldPreferIntentClassifier('विराट कोहली ने IPL में कितने शतक लगाए?')).toBe(false);
   });
+
+  it('skips classifier for toss and personal/family bio asks', () => {
+    expect(shouldPreferIntentClassifier('How Win Toss today')).toBe(false);
+    expect(shouldPreferIntentClassifier('DCP vs MIE toss kon jitega')).toBe(false);
+    expect(shouldPreferIntentClassifier('Rohit Sharma child name')).toBe(false);
+  });
 });
 
 describe('resolveAskPlan', () => {

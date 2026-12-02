@@ -5,6 +5,8 @@ import {
   normalizeAskQuestion,
   planAskTools,
   wantsFantasyXi,
+  wantsPersonalBio,
+  wantsTossAsk,
 } from '../llm/mock-llm.provider';
 import { AiIntentClassifier } from './ai-intent-classifier';
 import { intentToToolCalls } from './intent-to-tools';
@@ -58,6 +60,9 @@ export function shouldPreferIntentClassifier(question: string): boolean {
   if (/\d{1,3}(?:\.\d)?\s*(?:overs?|balls?|ओवर|गेंद).{0,24}\d{1,4}\s*(?:runs?|रन)/i.test(q)) return false;
   // Clear live projection / target / next-overs with a match open — skip classifier.
   if (isLiveMatchQuestion(q)) return false;
+
+  // Personal bio → empty deterministic plan → DeepSeek; toss → get_toss_prediction / live list.
+  if (wantsPersonalBio(q) || wantsTossAsk(q)) return false;
 
   // Clear archive tournament winner / leaders / fixtures / fantasy XI — keep deterministic.
   if (wantsFantasyXi(q)) return false;
@@ -127,7 +132,7 @@ export async function resolveAskPlan(input: {
     return { calls: deterministic, source: 'arithmetic' };
   }
 
-  // Fixture boards (live / upcoming / recent) never need an open match — skip classifier.
+  // Fixture boards / toss / fantasy never need an open match — skip classifier.
   if (
     deterministic.length > 0 &&
     deterministic.every((c) =>
@@ -135,7 +140,8 @@ export async function resolveAskPlan(input: {
       c.name === 'get_upcoming_matches' ||
       c.name === 'get_recent_matches' ||
       c.name === 'get_icc_rankings' ||
-      c.name === 'suggest_fantasy_xi',
+      c.name === 'suggest_fantasy_xi' ||
+      c.name === 'get_toss_prediction',
     )
   ) {
     return { calls: deterministic, source: 'deterministic' };

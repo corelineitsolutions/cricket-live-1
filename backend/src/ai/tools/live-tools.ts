@@ -254,6 +254,18 @@ export function expandTeamAlias(team: string): string[] {
     afghanistan: ['afghanistan', 'afg'],
     wi: ['west indies', 'wi'],
     'west indies': ['west indies', 'wi'],
+    dcp: ['dubai capitals', 'dcp'],
+    'dubai capitals': ['dubai capitals', 'dcp'],
+    mie: ['mi emirates', 'mie'],
+    'mi emirates': ['mi emirates', 'mie'],
+    dv: ['desert vipers', 'dv'],
+    'desert vipers': ['desert vipers', 'dv'],
+    adkr: ['abu dhabi knight riders', 'adkr'],
+    'abu dhabi knight riders': ['abu dhabi knight riders', 'adkr'],
+    gg: ['gulf giants', 'gg'],
+    'gulf giants': ['gulf giants', 'gg'],
+    sw: ['sharjah warriors', 'sw'],
+    'sharjah warriors': ['sharjah warriors', 'sw'],
   };
   return map[t] ?? [t];
 }

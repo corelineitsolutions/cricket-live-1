@@ -72,8 +72,14 @@ export function intentToToolCalls(
       return matchId && has('get_match') ? [call('intent_1', 'get_match', { matchId })] : [];
     case 'win_probability':
       return matchId && has('get_win_probability') ? [call('intent_1', 'get_win_probability', { matchId })] : [];
-    case 'toss_prediction':
-      return matchId && has('get_toss_prediction') ? [call('intent_1', 'get_toss_prediction', { matchId })] : [];
+    case 'toss_prediction': {
+      if (!has('get_toss_prediction')) return [];
+      if (matchId) return [call('intent_1', 'get_toss_prediction', { matchId })];
+      if (p.team1 && p.team2) {
+        return [call('intent_1', 'get_toss_prediction', { team1: p.team1, team2: p.team2 })];
+      }
+      return has('get_live_matches') ? [call('intent_1', 'get_live_matches', {})] : [];
+    }
     case 'next_wicket': {
       if (!matchId || !has('get_match')) return [];
       const calls = [call('intent_1', 'get_match', { matchId })];
