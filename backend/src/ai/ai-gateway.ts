@@ -1,3 +1,4 @@
+import { isWeakAskAnswer } from './ai-training.service';
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { resolveAskPlan } from './intent/resolve-ask-plan';
 import { AiLanguage, LlmMessage, LlmProvider, LlmProviderError, LlmToolCall, LlmUsage } from './llm/llm.types';
@@ -90,6 +91,11 @@ function looksLikeEmptyOrRefuse(content: string | null): boolean {
   const text = (content ?? '').trim();
   if (!text) return true;
   return /could not|can'?t help|cannot help|no information|don'?t have|do not have|unable to|try again|माफ़|नहीं\s*मिला/i.test(text);
+}
+
+/** DeepSeek/Groq only after Latiyal + history tools fail (same idea as upcoming empty → gap fill). */
+function shouldEscalateToLlm(answer: string): boolean {
+  return isWeakAskAnswer(answer) || looksLikeEmptyOrRefuse(answer);
 }
 
 function isProviderSoftFailure(error: unknown): boolean {
@@ -264,12 +270,32 @@ export class AiGateway {
       }
     }
 
-    // Tools + composer path (mock or offline). Local Qwen is only used for intent, not facts.
+    // Step 1–2: Latiyal / live / history tools + local composer (never invents scores).
+    // DeepSeek/Groq only when that answer is weak/empty — same pattern as upcoming gap-fill.
     if (planned.length > 0 && planned.every((c) => OFFLINE_TOOLS.has(c.name))) {
-      return this.answerFromPlan(effective, planned);
+      const offline = await this.answerFromPlan(effective, planned);
+      if (!shouldEscalateToLlm(offline.answer) || this.provider.mocked) {
+        return offline;
+      }
+      try {
+        return await this.answerWithModel(effective, available);
+      } catch (error) {
+        if (!isProviderSoftFailure(error)) throw error;
+        return offline;
+      }
     }
 
-    // No offline plan: optional real chat LLM (Groq/Ollama). Not used when LLM_PROVIDER=mock.
+    // No tool plan: real LLM only if configured; mock stays offline guide.
+    if (this.provider.mocked) {
+      return {
+        answer: cricketCoverageGuide(language),
+        sources: [],
+        usage: { promptTokens: 0, completionTokens: 0 },
+        modelCalls: 0,
+        toolCalls: 0,
+        toolsUsed: [],
+      };
+    }
     try {
       return await this.answerWithModel(effective, available);
     } catch (error) {
