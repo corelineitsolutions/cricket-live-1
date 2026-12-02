@@ -19,8 +19,8 @@ function mergePlayerArgs(question: string, params: AiIntentParameters): Record<s
   const args: Record<string, unknown> = { name };
   const cleaned = sanitizeArchiveEvent(params.event ?? guessEvent(question), params.format ?? guessFormat(question));
   const year = params.year ?? guessYear(question);
-  const gender =
-    params.gender ?? guessGender(question) ?? (cleaned.event && /icc|men/i.test(question) ? 'male' : null);
+  // Prefer men's / senior internationals unless the ask names women.
+  const gender = params.gender ?? guessGender(question) ?? 'male';
   if (cleaned.format) args.format = cleaned.format;
   if (cleaned.event) args.event = cleaned.event;
   if (gender) args.gender = gender;
@@ -182,7 +182,13 @@ export function intentToToolCalls(
           : /\baustralia\b|\baus\b/i.test(question)
             ? 'Australia'
             : null;
-      return [call('intent_1', 'get_upcoming_matches', team ? { team } : {})];
+      // Default men's senior internationals unless the ask names women/महिला.
+      const gender = p.gender ?? guessGender(question) ?? 'male';
+      const args: Record<string, unknown> = { seniorOnly: true, gender };
+      if (team) args.team = team;
+      const format = p.format ?? guessFormat(question);
+      if (format) args.format = format;
+      return [call('intent_1', 'get_upcoming_matches', args)];
     }
     case 'recent_matches': {
       if (!has('get_recent_matches')) return [];

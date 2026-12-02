@@ -273,13 +273,32 @@ describe('planAskTools', () => {
     expect(planAskTools('अभी कौन से मैच लाइव हैं?', null, tools, { strict: true })[0]?.name).toBe('get_live_matches');
     const upcoming = planAskTools('upcoming india match', null, tools, { strict: true });
     expect(upcoming[0]?.name).toBe('get_upcoming_matches');
-    expect(JSON.parse(upcoming[0]!.arguments)).toMatchObject({ team: 'India', seniorOnly: true });
+    expect(JSON.parse(upcoming[0]!.arguments)).toMatchObject({
+      team: 'India',
+      seniorOnly: true,
+      gender: 'male',
+    });
+    const upcomingHi = planAskTools('भारत के upcoming मैच कौन से हैं?', null, tools, { strict: true });
+    expect(upcomingHi[0]?.name).toBe('get_upcoming_matches');
+    expect(JSON.parse(upcomingHi[0]!.arguments)).toMatchObject({
+      team: 'India',
+      seniorOnly: true,
+      gender: 'male',
+    });
+    const upcomingWomen = planAskTools('भारत महिला upcoming मैच', null, tools, { strict: true });
+    expect(upcomingWomen[0]?.name).toBe('get_upcoming_matches');
+    expect(JSON.parse(upcomingWomen[0]!.arguments)).toMatchObject({
+      team: 'India',
+      gender: 'female',
+      seniorOnly: true,
+    });
     const upcomingOdi = planAskTools('Indian upcoming odi match', null, tools, { strict: true });
     expect(upcomingOdi[0]?.name).toBe('get_upcoming_matches');
     expect(JSON.parse(upcomingOdi[0]!.arguments)).toMatchObject({
       team: 'India',
       format: 'ODI',
       seniorOnly: true,
+      gender: 'male',
     });
     const mensOdi = planAskTools('Indian Mens upcoming odi match', null, tools, { strict: true });
     expect(mensOdi[0]?.name).toBe('get_upcoming_matches');

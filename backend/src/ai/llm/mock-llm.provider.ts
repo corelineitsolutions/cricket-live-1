@@ -876,11 +876,11 @@ function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
       const args: Record<string, unknown> = { name };
       const cleaned = sanitizeArchiveEvent(guessEvent(p.question), guessFormat(p.question));
       const year = guessYear(p.question);
-      const gender =
-        guessGender(p.question) ?? (cleaned.event && /icc|men/i.test(p.question) ? 'male' : null);
+      // Default men's internationals unless the ask names women.
+      const gender = guessGender(p.question) ?? 'male';
       if (cleaned.format) args.format = cleaned.format;
       if (cleaned.event) args.event = cleaned.event;
-      if (gender) args.gender = gender;
+      args.gender = gender;
       if (year) args.year = year;
       return call('get_player_history', args);
     }
@@ -1070,13 +1070,11 @@ export function planAskTools(
         : /\btests?\b/i.test(p.question)
           ? 'Test'
           : null;
-    const gender = guessGender(p.question);
-    const args: Record<string, unknown> = { seniorOnly: true };
+    // Default men's senior internationals — "भारत के upcoming मैच" must not lead with Women.
+    const gender = guessGender(p.question) ?? 'male';
+    const args: Record<string, unknown> = { seniorOnly: true, gender };
     if (team) args.team = team;
     if (format) args.format = format;
-    // "Indian Mens upcoming ODI" → men's only (never women).
-    if (gender) args.gender = gender;
-    else if (/\bmens?\b|पुरुष/i.test(p.question) && !/women|महिला/i.test(p.question)) args.gender = 'male';
     return [{ id: 'mock_1', name: 'get_upcoming_matches', arguments: JSON.stringify(args) }];
   }
   // Live / recent lists — no open match required (home chips + "kal SL vs Pak").

@@ -23,19 +23,26 @@ function isYouthOrATeamBlob(text: string): boolean {
   return false;
 }
 
-function classifyIndiaSide(name: string): UpcomingTier {
+const SENIOR_MEN_NAME =
+  /^(ind|india|bharat|aus|australia|eng|england|pak|pakistan|nz|new zealand|sa|south africa|wi|west indies|ban|bangladesh|afg|afghanistan|sl|sri lanka|ire|ireland|zim|zimbabwe|ned|netherlands|sco|scotland)$/i;
+const SENIOR_MEN_PREFIX =
+  /^(india|australia|england|pakistan|new zealand|south africa|west indies|bangladesh|afghanistan|sri lanka|ireland|zimbabwe)\b/i;
+
+/** Classify a side as senior men / women / youth — used to keep Ask on internationals. */
+function classifySide(name: string): UpcomingTier {
   const n = name.toLowerCase().trim();
   if (isYouthOrATeamBlob(n)) return /u-?19|under|youth/.test(n) ? 'u19' : 'other';
-  if (/women|woman|महिला|\bwomen\b|ind-?w\b|inda-?w/.test(n)) return 'women';
-  if (/^(ind|india|bharat)$/.test(n) || (/^india\b/.test(n) && !/women|a\b|u-?19/.test(n))) return 'senior_men';
+  if (/women|woman|महिला|ind-?w\b|inda-?w|-w\b/.test(n)) return 'women';
+  if (SENIOR_MEN_NAME.test(n)) return 'senior_men';
+  if (SENIOR_MEN_PREFIX.test(n) && !/women|\ba\b|u-?19|under/.test(n)) return 'senior_men';
   return 'other';
 }
 
 function upcomingTier(teams: [string, string], series: string | null): UpcomingTier {
   const blob = [...teams, series ?? ''].join(' ');
   if (isYouthOrATeamBlob(blob)) return /u-?19|under|youth/i.test(blob) ? 'u19' : 'other';
-  if (teams.some((s) => classifyIndiaSide(s) === 'women') || /india\s+women/i.test(blob)) return 'women';
-  if (teams.some((s) => classifyIndiaSide(s) === 'senior_men')) return 'senior_men';
+  if (teams.some((s) => classifySide(s) === 'women') || /\bwomen\b|महिला/i.test(blob)) return 'women';
+  if (teams.some((s) => classifySide(s) === 'senior_men')) return 'senior_men';
   return 'other';
 }
 
@@ -299,13 +306,13 @@ export function createLiveTools(
     team: string | null;
     format: 'T20' | 'ODI' | 'Test' | null;
     seniorOnly: boolean;
-    gender: 'male' | 'female' | null;
+    gender: 'male' | 'female';
   }> = {
     definition: {
       name: 'get_upcoming_matches',
       description:
         'Upcoming scheduled matches (not live). Optional team (e.g. India), format (ODI/T20/Test), gender (male/female). ' +
-        'By default returns main senior internationals only (excludes U19 and A-team).',
+        'Defaults to men\'s senior internationals only (excludes women, U19 and A-team). Pass gender=female for women\'s.',
       parameters: {
         type: 'object',
         properties: {
@@ -318,7 +325,7 @@ export function createLiveTools(
           gender: {
             type: 'string',
             enum: ['male', 'female'],
-            description: 'male = men\'s senior only; female = women\'s senior only.',
+            description: 'Defaults to male (men\'s senior). Pass female for women\'s senior only.',
           },
         },
         additionalProperties: false,
@@ -338,7 +345,8 @@ export function createLiveTools(
         format = raw.format;
       }
       const seniorOnly = raw.seniorOnly === undefined || raw.seniorOnly === null ? true : Boolean(raw.seniorOnly);
-      let gender: 'male' | 'female' | null = null;
+      // Bare "India upcoming" → men's internationals (never lead with Women).
+      let gender: 'male' | 'female' = 'male';
       if (raw.gender !== undefined && raw.gender !== null && raw.gender !== '') {
         if (raw.gender !== 'male' && raw.gender !== 'female') return 'gender must be male or female';
         gender = raw.gender;
@@ -385,17 +393,13 @@ export function createLiveTools(
         })
         .filter((m) => matchesFormatFilter(m.matchType, format))
         .filter((m) => (seniorOnly ? isMainInternationalFixture(m.teams, m.series, m.matchType) : true))
-        .filter((m) => {
-          if (gender === 'male') return m.tier === 'senior_men';
-          if (gender === 'female') return m.tier === 'women';
-          return true;
-        });
+        .filter((m) => (gender === 'female' ? m.tier === 'women' : m.tier === 'senior_men'));
       mapped.sort((a, b) => a.sortKey - b.sortKey);
       const matchesOut = mapped.slice(0, MAX_UPCOMING);
       const nextSenior = matchesOut.find((m) => m.tier === 'senior_men') ?? null;
       const nextWomen = matchesOut.find((m) => m.tier === 'women') ?? null;
       const nextAny = matchesOut[0] ?? null;
-      const sideLabel = gender === 'male' ? ' men\'s' : gender === 'female' ? ' women\'s' : '';
+      const sideLabel = gender === 'female' ? " women's" : " men's";
       return {
         count: matchesOut.length,
         team,
@@ -416,7 +420,7 @@ export function createLiveTools(
       };
     },
     label: ({ team, format, gender }) =>
-      `Upcoming${gender === 'male' ? ' men' : gender === 'female' ? ' women' : ''}${format ? ` ${format}` : ''}${team ? `: ${team}` : ''}`,
+      `Upcoming${gender === 'female' ? ' women' : ' men'}${format ? ` ${format}` : ''}${team ? `: ${team}` : ''}`,
   };
 
   const getRecentMatches: AiTool<{
