@@ -4,11 +4,14 @@ import type { LiveMatchesDto, MatchDto } from '../../matches/dto/match.dto';
 import type { ScorecardDto } from '../../matches/dto/scorecard.dto';
 import type { MatchDetailService } from '../../matches/match-detail.service';
 import type { MatchesService } from '../../matches/matches.service';
+import type { LatiyalMatch } from '../../latiyal/latiyal.types';
 import { parseMatchList } from '../../latiyal/latiyal.validation';
 import { AiTool, parseIntInRange, parseMatchId } from './ai-tool.types';
+import { indiaMensUpcomingFromAnnounced, isIndiaTeamFilter } from './india-mens-schedule';
 
 const MAX_LIVE_MATCHES = 10;
-const MAX_UPCOMING = 12;
+const MAX_UPCOMING = 18;
+const MAX_SERIES_LOOKUPS = 8;
 const MAX_COMMENTARY = 30;
 
 type UpcomingTier = 'senior_men' | 'women' | 'u19' | 'other';
@@ -286,6 +289,113 @@ function matchesPairFilter(raw: Record<string, unknown>, team1: string, team2: s
   return sideMatchesAliases(raw, expandTeamAlias(team1)) && sideMatchesAliases(raw, expandTeamAlias(team2));
 }
 
+function pushParsedMatches(into: Map<number, LatiyalMatch>, data: unknown): void {
+  const parsed = parseMatchList(data);
+  if (!parsed) return;
+  for (const m of parsed.matches) {
+    if (!into.has(m.id)) into.set(m.id, m);
+  }
+}
+
+/** homeList may nest live/upcoming/recent arrays — harvest every array-shaped bucket. */
+function harvestMatchBuckets(data: unknown, into: Map<number, LatiyalMatch>): void {
+  pushParsedMatches(into, data);
+  if (!data || typeof data !== 'object') return;
+  for (const value of Object.values(data as Record<string, unknown>)) {
+    if (Array.isArray(value)) pushParsedMatches(into, value);
+    else if (value && typeof value === 'object') {
+      const nested = Object.values(value as Record<string, unknown>).find(Array.isArray);
+      if (nested) pushParsedMatches(into, nested);
+    }
+  }
+}
+
+function seriesRows(data: unknown): Record<string, unknown>[] {
+  if (Array.isArray(data)) {
+    return data.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r));
+  }
+  if (!data || typeof data !== 'object') return [];
+  const record = data as Record<string, unknown>;
+  const nested = Object.values(record).find(Array.isArray);
+  const list = Array.isArray(nested) ? nested : Object.values(record);
+  return list.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r));
+}
+
+function seriesIdOf(row: Record<string, unknown>): string | null {
+  const raw = row.series_id ?? row.seriesId ?? row.id;
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0) return String(raw);
+  if (typeof raw === 'string' && /^\d{1,10}$/.test(raw.trim())) return String(Number(raw.trim()));
+  return null;
+}
+
+function seriesTitleOf(row: Record<string, unknown>): string {
+  for (const key of ['series', 'series_name', 'seriesName', 'name', 'title', 'tour']) {
+    const v = row[key];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return Object.values(row)
+    .filter((v): v is string => typeof v === 'string')
+    .join(' ');
+}
+
+function seriesMatchesTeam(title: string, team: string | null, gender: 'male' | 'female'): boolean {
+  const blob = title.toLowerCase();
+  if (gender === 'male' && /women|woman|महिला|u-?19|under[\s-]?19/.test(blob)) return false;
+  if (gender === 'female' && !/women|woman|महिला/.test(blob)) return false;
+  if (!team) return gender === 'female' ? /women|महिला/.test(blob) : !/women|महिला/.test(blob);
+  const aliases = expandTeamAlias(team);
+  return aliases.some((a) => blob.includes(a) || new RegExp(`\\b${a.replace(/\s+/g, '\\s+')}\\b`, 'i').test(blob));
+}
+
+async function collectUpcomingFromFeeds(
+  feeds: FeedsService,
+  team: string | null,
+  gender: 'male' | 'female',
+): Promise<{ matches: LatiyalMatch[]; stale: boolean }> {
+  const byId = new Map<number, LatiyalMatch>();
+  let stale = false;
+
+  const safeGet = async (endpoint: string, params: Record<string, string> = {}) => {
+    try {
+      const feed = await feeds.get(endpoint, params);
+      stale = stale || feed.stale;
+      return feed.data;
+    } catch {
+      return null;
+    }
+  };
+
+  const [upcomingData, homeData, seriesData, allSeriesData] = await Promise.all([
+    safeGet('upcomingMatches'),
+    safeGet('homeList'),
+    safeGet('seriesList'),
+    safeGet('allSeriesList'),
+  ]);
+  pushParsedMatches(byId, upcomingData);
+  harvestMatchBuckets(homeData, byId);
+
+  const seriesCandidates = [...seriesRows(seriesData), ...seriesRows(allSeriesData)];
+  const seenSeries = new Set<string>();
+  const seriesIds: string[] = [];
+  for (const row of seriesCandidates) {
+    const id = seriesIdOf(row);
+    if (!id || seenSeries.has(id)) continue;
+    if (!seriesMatchesTeam(seriesTitleOf(row), team, gender)) continue;
+    seenSeries.add(id);
+    seriesIds.push(id);
+    if (seriesIds.length >= MAX_SERIES_LOOKUPS) break;
+  }
+
+  if (seriesIds.length > 0) {
+    const seriesFeeds = await Promise.all(
+      seriesIds.map((series_id) => safeGet('upcomingMatchesBySeriesId', { series_id })),
+    );
+    for (const data of seriesFeeds) pushParsedMatches(byId, data);
+  }
+
+  return { matches: [...byId.values()], stale };
+}
+
 export function createLiveTools(
   matches: MatchesService,
   details: MatchDetailService,
@@ -365,11 +475,26 @@ export function createLiveTools(
           note: 'Upcoming fixtures feed is not available on this server.',
         };
       }
-      const feed = await feeds.get('upcomingMatches', {});
-      const parsed = parseMatchList(feed.data);
-      const all = parsed?.matches ?? [];
+      const collected = await collectUpcomingFromFeeds(feeds, team, gender);
+      const all = collected.matches;
       const filtered = team ? all.filter((m) => matchesTeamFilter(m.raw, team)) : all;
-      const mapped = filtered
+      type UpcomingRow = {
+        matchId: number | null;
+        teams: [string, string];
+        opponent: string;
+        matchType: string | null;
+        series: string | null;
+        date: string | null;
+        time: string | null;
+        venue: string | null;
+        statusDetail: string;
+        tier: UpcomingTier;
+        sortKey: number;
+        source: 'latiyal' | 'announced_schedule';
+        labelHi?: string;
+        labelEn?: string;
+      };
+      const mapped: UpcomingRow[] = filtered
         .map((m) => {
           const teams: [string, string] = [teamText(m.raw, 'a'), teamText(m.raw, 'b')];
           const series = typeof m.raw.series === 'string' ? m.raw.series : null;
@@ -389,13 +514,25 @@ export function createLiveTools(
             statusDetail: typeof m.raw.match_status === 'string' ? m.raw.match_status : 'Upcoming',
             tier,
             sortKey: upcomingSortKey(date, time),
+            source: 'latiyal' as const,
           };
         })
         .filter((m) => matchesFormatFilter(m.matchType, format))
         .filter((m) => (seniorOnly ? isMainInternationalFixture(m.teams, m.series, m.matchType) : true))
         .filter((m) => (gender === 'female' ? m.tier === 'women' : m.tier === 'senior_men'));
       mapped.sort((a, b) => a.sortKey - b.sortKey);
-      const matchesOut = mapped.slice(0, MAX_UPCOMING);
+
+      // Latiyal flat upcoming often lags BCCI announcements — India men's schedule fallback.
+      let matchesOut: UpcomingRow[] = mapped.slice(0, MAX_UPCOMING);
+      let source: 'latiyal' | 'announced_schedule' | 'mixed' = 'latiyal';
+      if (matchesOut.length === 0 && gender === 'male' && (!team || isIndiaTeamFilter(team))) {
+        const announced = indiaMensUpcomingFromAnnounced(Date.now(), format).slice(0, MAX_UPCOMING);
+        if (announced.length > 0) {
+          matchesOut = announced;
+          source = 'announced_schedule';
+        }
+      }
+
       const nextSenior = matchesOut.find((m) => m.tier === 'senior_men') ?? null;
       const nextWomen = matchesOut.find((m) => m.tier === 'women') ?? null;
       const nextAny = matchesOut[0] ?? null;
@@ -406,7 +543,8 @@ export function createLiveTools(
         format,
         seniorOnly,
         gender,
-        stale: feed.stale,
+        stale: collected.stale,
+        source,
         matches: matchesOut,
         nextSenior,
         nextWomen,
@@ -416,7 +554,9 @@ export function createLiveTools(
             ? team
               ? `No upcoming${sideLabel}${format ? ` ${format}` : ''} senior international matches found for ${team}.`
               : `No upcoming${sideLabel}${format ? ` ${format}` : ''} senior international matches in the feed.`
-            : undefined,
+            : source === 'announced_schedule'
+              ? 'From BCCI-announced India men\'s schedule (Latiyal upcoming feed had no senior men rows yet).'
+              : undefined,
       };
     },
     label: ({ team, format, gender }) =>

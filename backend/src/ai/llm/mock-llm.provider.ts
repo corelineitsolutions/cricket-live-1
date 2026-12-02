@@ -1437,14 +1437,6 @@ function bulletAnswer(points: Array<{ label: string; text: string }>): string {
     .join('\n');
 }
 
-/** Soft AllCric-style outlook — never invents an exact over for the next wicket. */
-function tierLabel(tier: string, hi: boolean): string {
-  if (tier === 'senior_men') return hi ? 'भारत पुरुष टीम' : "India's men's team";
-  if (tier === 'women') return hi ? 'भारत महिला टीम' : "India's women's team";
-  if (tier === 'u19') return hi ? 'भारत U19' : 'India U19';
-  return hi ? 'भारत' : 'India';
-}
-
 function formatUpcomingWhen(date: unknown, time: unknown): string {
   return [str(date), str(time)].filter(Boolean).join(', ');
 }
@@ -1505,7 +1497,7 @@ function describeRecentMatches(data: Record<string, unknown>, lang: Lang): strin
   return lines;
 }
 
-/** AllCric-style short paragraphs — senior international only (no U19 / A-team). */
+/** Full upcoming board — list fixtures (grouped by series), not only the next one. */
 function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): string[] {
   const hi = lang === 'hi';
   const gender = str(data.gender);
@@ -1515,7 +1507,7 @@ function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): str
     if (gender === 'female') return tier === 'women';
     return tier === 'senior_men' || tier === 'women';
   });
-  const team = str(data.team) || (hi ? 'टीम' : 'team');
+  const team = str(data.team) || (hi ? 'भारत' : 'India');
   const format = str(data.format);
   const sideHi = gender === 'male' ? 'पुरुष ' : gender === 'female' ? 'महिला ' : '';
   const sideEn = gender === 'male' ? "men's " : gender === 'female' ? "women's " : '';
@@ -1528,50 +1520,50 @@ function describeUpcomingMatches(data: Record<string, unknown>, lang: Lang): str
     ];
   }
 
-  const nextSenior =
-    (data.nextSenior as Record<string, unknown> | null | undefined) ??
-    matches.find((m) => str(m.tier) === 'senior_men') ??
-    null;
-  const nextWomen =
-    gender === 'male'
-      ? null
-      : ((data.nextWomen as Record<string, unknown> | null | undefined) ??
-        matches.find((m) => str(m.tier) === 'women') ??
-        null);
+  const oppName = (m: Record<string, unknown>) =>
+    str(m.opponent) || (Array.isArray(m.teams) ? str((m.teams as string[])[1]) : 'TBD');
+
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const m of matches) {
+    const key = str(m.series) || `${team} vs ${oppName(m)}`;
+    const list = groups.get(key) ?? [];
+    list.push(m);
+    groups.set(key, list);
+  }
+
   const lines: string[] = [];
-
-  const describeOne = (m: Record<string, unknown>, asPrimary: boolean): string => {
-    const tier = str(m.tier) || 'other';
-    const who = tierLabel(tier, hi);
-    const opp = str(m.opponent) || (Array.isArray(m.teams) ? str((m.teams as string[])[1]) : 'TBD');
-    const when = formatUpcomingWhen(m.date, m.time);
-    const fmt = str(m.matchType);
-    const series = str(m.series);
-    if (hi) {
-      return (
-        (asPrimary ? `${who} का अगला मैच ` : `${who} का मैच `) +
-        `${opp} के खिलाफ है` +
-        (when ? ` — ${when}` : '') +
-        (fmt ? ` (${fmt})` : '') +
-        (series ? `. सीरीज़: ${series}` : '.')
-      );
-    }
-    return (
-      (asPrimary ? `${who}: next match vs ` : `${who}: next up vs `) +
-      `${opp}` +
-      (when ? ` — ${when}` : '') +
-      (fmt ? ` (${fmt})` : '') +
-      (series ? `. Series: ${series}.` : '.')
-    );
-  };
-
-  if (nextSenior) {
-    lines.push(describeOne(nextSenior, true));
-    if (nextWomen && nextWomen !== nextSenior) lines.push(describeOne(nextWomen, false));
-  } else if (nextWomen) {
-    lines.push(describeOne(nextWomen, true));
+  if (hi) {
+    lines.push(`${team} ${sideHi ? `(${sideHi.trim()}) ` : ''}के upcoming सीनियर इंटरनेशनल मैच:`);
   } else {
-    lines.push(describeOne(matches[0]!, true));
+    lines.push(`${team} ${sideEn}upcoming senior internationals:`);
+  }
+
+  for (const [series, rows] of groups) {
+    const opp = oppName(rows[0]!);
+    if (hi) {
+      lines.push(`\n${team} बनाम ${opp}${series ? ` — ${series}` : ''}`);
+    } else {
+      lines.push(`\n${team} vs ${opp}${series ? ` — ${series}` : ''}`);
+    }
+    for (const m of rows) {
+      const when = formatUpcomingWhen(m.date, m.time);
+      const venue = str(m.venue);
+      const label = hi ? str(m.labelHi) || str(m.matchType) : str(m.labelEn) || str(m.matchType);
+      const fmt = str(m.matchType);
+      if (hi) {
+        lines.push(
+          `• ${when || 'तारीख जल्द'}${label ? `: ${label}` : ''}` +
+            (venue ? ` — ${venue}` : '') +
+            (fmt && !label.includes(fmt) ? ` (${fmt})` : ''),
+        );
+      } else {
+        lines.push(
+          `• ${when || 'TBD'}${label ? `: ${label}` : ''}` +
+            (venue ? ` — ${venue}` : '') +
+            (fmt && !label.includes(fmt) ? ` (${fmt})` : ''),
+        );
+      }
+    }
   }
 
   return lines;
