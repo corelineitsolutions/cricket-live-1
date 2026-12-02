@@ -1,4 +1,3 @@
-import { isWeakAskAnswer } from './ai-training.service';
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
 import { resolveAskPlan } from './intent/resolve-ask-plan';
 import { AiLanguage, LlmMessage, LlmProvider, LlmProviderError, LlmToolCall, LlmUsage } from './llm/llm.types';
@@ -91,11 +90,6 @@ function looksLikeEmptyOrRefuse(content: string | null): boolean {
   const text = (content ?? '').trim();
   if (!text) return true;
   return /could not|can'?t help|cannot help|no information|don'?t have|do not have|unable to|try again|माफ़|नहीं\s*मिला/i.test(text);
-}
-
-/** DeepSeek/Groq only after Latiyal + history tools fail (same idea as upcoming empty → gap fill). */
-function shouldEscalateToLlm(answer: string): boolean {
-  return isWeakAskAnswer(answer) || looksLikeEmptyOrRefuse(answer);
 }
 
 function isProviderSoftFailure(error: unknown): boolean {
@@ -270,19 +264,10 @@ export class AiGateway {
       }
     }
 
-    // Step 1–2: Latiyal / live / history tools + local composer (never invents scores).
-    // DeepSeek/Groq only when that answer is weak/empty — same pattern as upcoming gap-fill.
+    // Step 1-2: always answer from Latiyal/live/history tools when planned.
+    // DeepSeek only if there is no tool plan (true gap) — never burn tokens on "not available yet".
     if (planned.length > 0 && planned.every((c) => OFFLINE_TOOLS.has(c.name))) {
-      const offline = await this.answerFromPlan(effective, planned);
-      if (!shouldEscalateToLlm(offline.answer) || this.provider.mocked) {
-        return offline;
-      }
-      try {
-        return await this.answerWithModel(effective, available);
-      } catch (error) {
-        if (!isProviderSoftFailure(error)) throw error;
-        return offline;
-      }
+      return this.answerFromPlan(effective, planned);
     }
 
     // No tool plan: real LLM only if configured; mock stays offline guide.
@@ -385,7 +370,11 @@ export class AiGateway {
       }
 
       if (!allowTools || modelToolCalls.length === 0) {
-        const text = (response.content ?? '').trim();
+        let text = (response.content ?? '').trim();
+        // DeepSeek sometimes dumps raw tool-call markup instead of an answer.
+        if (/DSML|invoke name=|<\|.*\|calls>|<\|.*\|invoke/i.test(text)) {
+          text = '';
+        }
         if (text) {
           return {
             answer: text.slice(0, MAX_ANSWER_CHARS),

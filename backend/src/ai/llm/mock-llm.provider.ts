@@ -146,7 +146,7 @@ const FANTASY_RULES_WORDS =
   /wicketkeepers?\s+should|points?\s+(?:does|for)\s+a\s+wicket|players?\s+from\s+one\s+team|captain\s+and\s+vice|how\s+do\s+fantasy\s+.*points|fantasy\s+cricket\s+points/i;
 /** Match fantasy XI / Dream11 / expert team / who will perform — use suggest_fantasy_xi. */
 const FANTASY_XI_WORDS =
-  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़ी|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)/i;
+  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)|kisko\s+captan|kis(?:ko)?\s+captain|captan\s*bnaye|captain\s*bnaye|कप्तान|उप[\s-]*कप्तान|vice\s*captain|voice\s*captain|c\s*\/?\s*vc|fantasy\s*mein\s*captan|grand\s*league|grandly|ग्रैंडली|ग्रेन?ड\s*लीग/i;
 /** Fantasy / Dream11 style — never treat as a player name. */
 const FANTASY_WORDS = new RegExp(
   `(?:${FANTASY_RULES_WORDS.source})|(?:${FANTASY_XI_WORDS.source})|\\bfantasy\\b`,
