@@ -105,10 +105,12 @@ export function extractHomeListMessages(raw: Record<string, unknown>): HomeListM
   const need = clean(raw.need_run_ball);
   const result = clean(raw.result);
   const vs = `${teamA} vs ${teamB}`;
-  const matchStart = isFirstBallDone(raw) ? `${vs} — match started (first ball bowled).` : null;
   let chase: string | null = null;
   if (isChaseNeedText(need)) chase = need;
   else if (isSecondInningsStarted(raw)) chase = `${vs} — 2nd innings started.`;
+  // Chase / 2nd innings implies first ball already happened (homeList often omits overs mid-chase).
+  const matchStart =
+    isFirstBallDone(raw) || chase ? `${vs} — 1st innings started.` : null;
 
   return {
     matchId,
@@ -144,7 +146,8 @@ export function nextPushEvents(
   if (messages.toss && !handled.tossHandled) {
     out.push({ event: 'toss', body: messages.toss });
   }
-  if (messages.matchStart && !handled.matchStartHandled) {
+  // Never backfill "match started" once 2nd innings is already visible.
+  if (messages.matchStart && !handled.matchStartHandled && !messages.chase) {
     out.push({ event: 'match_start', body: messages.matchStart });
   }
   if (messages.chase && !handled.chaseHandled) {

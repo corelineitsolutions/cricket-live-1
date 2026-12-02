@@ -1224,7 +1224,7 @@ export function createPredictionTools(
       if (resolvedMatchId) {
         try {
           match = await matches.getMatch(resolvedMatchId);
-          teams = [match.localTeam.name, match.visitorTeam.name];
+          teams = [match.localTeam.name ?? 'Team A', match.visitorTeam.name ?? 'Team B'];
         } catch {
           match = null;
         }

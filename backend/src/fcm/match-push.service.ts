@@ -204,6 +204,9 @@ export class MatchPushService {
               patch.chaseHandled = true;
               patch.lastChaseText = ev.body;
               alert.chaseHandled = true;
+              // 2nd innings implies first ball already happened — heal late match_start rows.
+              patch.matchStartHandled = true;
+              alert.matchStartHandled = true;
             } else if (ev.event === 'result') {
               patch.resultHandled = true;
               patch.lastResultText = ev.body;

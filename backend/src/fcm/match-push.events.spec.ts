@@ -17,7 +17,7 @@ describe('match-push.events', () => {
     expect(isChaseNeedText('')).toBe(false);
   });
 
-  it('baselines mid-chase enable so toss/chase are not backfilled', () => {
+  it('baselines mid-chase enable so toss/match-start/chase are not backfilled', () => {
     const messages = extractHomeListMessages({
       match_id: 15731,
       team_a_short: 'RSA',
@@ -29,8 +29,30 @@ describe('match-push.events', () => {
     });
     expect(messages).not.toBeNull();
     const handled = baselineHandled(messages!);
-    expect(handled).toEqual({ tossHandled: true, matchStartHandled: false, chaseHandled: true, resultHandled: false });
+    expect(handled).toEqual({ tossHandled: true, matchStartHandled: true, chaseHandled: true, resultHandled: false });
     expect(nextPushEvents(messages!, handled)).toEqual([]);
+  });
+
+  it('does not emit late match_start once 2nd innings is already visible', () => {
+    // Old row: chase already sent, but matchStartHandled stayed false (overs missing at enable).
+    const midChase = extractHomeListMessages({
+      match_id: 42,
+      team_a_short: 'DCP',
+      team_b_short: 'MIE',
+      toss: 'DCP won the toss',
+      team_a_over: '20',
+      team_b_over: '5.2',
+      need_run_ball: 'MIE NEED 140 RUNS IN 14.4 OVERS TO WIN',
+      result: '',
+    })!;
+    expect(
+      nextPushEvents(midChase, {
+        tossHandled: true,
+        matchStartHandled: false,
+        chaseHandled: true,
+        resultHandled: false,
+      }),
+    ).toEqual([]);
   });
 
   it('emits only future result after mid-chase baseline', () => {
@@ -132,7 +154,7 @@ describe('match-push.events', () => {
       result: '',
     })!;
     expect(nextPushEvents(firstBall, handled)).toEqual([
-      { event: 'match_start', body: 'IND vs SL — match started (first ball bowled).' },
+      { event: 'match_start', body: 'IND vs SL — 1st innings started.' },
     ]);
     handled = { ...handled, matchStartHandled: true };
 
