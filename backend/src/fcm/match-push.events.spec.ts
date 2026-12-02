@@ -29,7 +29,7 @@ describe('match-push.events', () => {
     });
     expect(messages).not.toBeNull();
     const handled = baselineHandled(messages!);
-    expect(handled).toEqual({ tossHandled: true, chaseHandled: true, resultHandled: false });
+    expect(handled).toEqual({ tossHandled: true, matchStartHandled: false, chaseHandled: true, resultHandled: false });
     expect(nextPushEvents(messages!, handled)).toEqual([]);
   });
 
@@ -66,7 +66,7 @@ describe('match-push.events', () => {
       result: '',
     })!;
     let handled = baselineHandled(pre);
-    expect(handled).toEqual({ tossHandled: false, chaseHandled: false, resultHandled: false });
+    expect(handled).toEqual({ tossHandled: false, matchStartHandled: false, chaseHandled: false, resultHandled: false });
 
     const afterToss = extractHomeListMessages({
       match_id: 2,
@@ -91,6 +91,63 @@ describe('match-push.events', () => {
     })!;
     expect(nextPushEvents(afterChase, handled)).toEqual([
       { event: 'chase', body: 'Australia NEED 285 RUNS IN 50 OVERS TO WIN' },
+    ]);
+  });
+
+
+  it('emits match start on first ball then 2nd innings', () => {
+    const pre = extractHomeListMessages({
+      match_id: 9,
+      team_a_short: 'IND',
+      team_b_short: 'SL',
+      toss: '',
+      team_a_over: '0',
+      team_b_over: '0',
+      need_run_ball: '',
+      result: '',
+    })!;
+    let handled = baselineHandled(pre);
+
+    const tossed = extractHomeListMessages({
+      match_id: 9,
+      team_a_short: 'IND',
+      team_b_short: 'SL',
+      toss: 'India won the toss and opted to bat',
+      team_a_over: '0',
+      team_b_over: '0',
+      need_run_ball: '',
+      result: '',
+    })!;
+    expect(nextPushEvents(tossed, handled).map((e) => e.event)).toEqual(['toss']);
+    handled = { ...handled, tossHandled: true };
+
+    const firstBall = extractHomeListMessages({
+      match_id: 9,
+      team_a_short: 'IND',
+      team_b_short: 'SL',
+      toss: 'India won the toss and opted to bat',
+      team_a_over: '0.1',
+      team_b_over: '0',
+      need_run_ball: '',
+      result: '',
+    })!;
+    expect(nextPushEvents(firstBall, handled)).toEqual([
+      { event: 'match_start', body: 'IND vs SL — match started (first ball bowled).' },
+    ]);
+    handled = { ...handled, matchStartHandled: true };
+
+    const second = extractHomeListMessages({
+      match_id: 9,
+      team_a_short: 'IND',
+      team_b_short: 'SL',
+      toss: 'India won the toss and opted to bat',
+      team_a_over: '20',
+      team_b_over: '0.1',
+      need_run_ball: 'Sri Lanka NEED 180 RUNS IN 20 OVERS TO WIN',
+      result: '',
+    })!;
+    expect(nextPushEvents(second, handled)).toEqual([
+      { event: 'chase', body: 'Sri Lanka NEED 180 RUNS IN 20 OVERS TO WIN' },
     ]);
   });
 

@@ -181,9 +181,10 @@ model MatchPushAlert {
   id              String    @id @default(cuid())
   matchId         Int       @unique @map("match_id")
   enabled         Boolean   @default(false)
-  tossHandled     Boolean   @default(false) @map("toss_handled")
-  chaseHandled    Boolean   @default(false) @map("chase_handled")
-  resultHandled   Boolean   @default(false) @map("result_handled")
+  tossHandled            Boolean   @default(false) @map("toss_handled")
+  matchStartHandled      Boolean   @default(false) @map("match_start_handled")
+  chaseHandled           Boolean   @default(false) @map("chase_handled")
+  resultHandled          Boolean   @default(false) @map("result_handled")
   /** Keys like "fifty:9002:i1", "hundred:9002:i1", "fivefer:7002:i1". */
   milestonesSent  Json      @default("[]") @map("milestones_sent")
   lastTossText    String?   @map("last_toss_text") @db.VarChar(500)

@@ -38,7 +38,7 @@ export class AdminNotificationsController {
   @ApiOperation({
     summary: 'List homeList matches with auto-notification toggles',
     description:
-      'Live / upcoming / finished rows from homeList. Turning ON baselines existing toss/chase/result and already-reached fifties/centuries/5-fors so only future milestones are pushed.',
+      'Live / upcoming / finished rows from homeList. Turning ON baselines existing toss/match-start/2nd-innings/result and already-reached fifties/centuries/5-fors so only future milestones are pushed.',
   })
   @ApiOkResponse({ type: [MatchPushListItemDto] })
   @ApiUnauthorizedResponse({ type: ErrorResponseDto })
@@ -51,7 +51,7 @@ export class AdminNotificationsController {
   @ApiOperation({
     summary: 'Enable or disable auto notifications for one match',
     description:
-      'When enabling mid-match, already-visible toss / chase / result and scorecard fifties / centuries / 5-wicket hauls are marked handled (no catch-up push).',
+      'When enabling mid-match, already-visible toss / match-start / 2nd-innings / result and scorecard fifties / centuries / 5-wicket hauls are marked handled (no catch-up push).',
   })
   @ApiOkResponse({ type: MatchPushListItemDto })
   @ApiBadRequestResponse({ type: ErrorResponseDto })

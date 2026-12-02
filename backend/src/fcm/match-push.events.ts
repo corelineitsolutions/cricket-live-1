@@ -1,5 +1,5 @@
 /** Milestone events we auto-push (once each per match / player while enabled). */
-export type MatchPushEvent = 'toss' | 'chase' | 'result' | 'fifty' | 'hundred' | 'fivefer';
+export type MatchPushEvent = 'toss' | 'match_start' | 'chase' | 'result' | 'fifty' | 'hundred' | 'fivefer';
 
 export type HomeListMatchMessages = {
   matchId: number;
@@ -8,13 +8,16 @@ export type HomeListMatchMessages = {
   matchStatus: string | null;
   series: string | null;
   toss: string | null;
-  /** First chase line from need_run_ball (not "Match Finished"). */
+  /** First ball bowled — match underway. */
+  matchStart: string | null;
+  /** 2nd innings started (need_run_ball chase line, or both sides have faced balls). */
   chase: string | null;
   result: string | null;
 };
 
 export type MatchPushHandled = {
   tossHandled: boolean;
+  matchStartHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
 };
@@ -57,23 +60,64 @@ export function isChaseNeedText(text: string | null | undefined): boolean {
   return /\bneed\b/i.test(t) && /\bruns?\b/i.test(t);
 }
 
+
+function parseOvers(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const n = Number(value.trim());
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+/** True once at least one legal ball has been bowled in the match. */
+export function isFirstBallDone(raw: Record<string, unknown>): boolean {
+  const a = parseOvers(raw.team_a_over);
+  const b = parseOvers(raw.team_b_over);
+  if (a > 0 || b > 0) return true;
+  // Some feeds keep overs as "0.1" strings already covered; also accept ball counters.
+  for (const key of ['team_a_ball', 'team_b_ball', 'balls', 'ball']) {
+    const n = Number(raw[key]);
+    if (Number.isFinite(n) && n > 0) return true;
+  }
+  return false;
+}
+
+/** 2nd innings underway: chase need line, current inning >= 2, or both sides have overs. */
+export function isSecondInningsStarted(raw: Record<string, unknown>): boolean {
+  if (isChaseNeedText(clean(raw.need_run_ball))) return true;
+  const inn = Number(raw.current_inning ?? raw.currentInning ?? raw.inning ?? 0);
+  if (Number.isFinite(inn) && inn >= 2) return true;
+  const a = parseOvers(raw.team_a_over);
+  const b = parseOvers(raw.team_b_over);
+  return a > 0 && b > 0;
+}
+
+
 export function extractHomeListMessages(raw: Record<string, unknown>): HomeListMatchMessages | null {
   const matchIdRaw = raw.match_id ?? raw.matchId;
   const matchId = typeof matchIdRaw === 'number' ? matchIdRaw : Number(matchIdRaw);
   if (!Number.isInteger(matchId) || matchId <= 0) return null;
 
+  const teamA = clean(raw.team_a_short) || clean(raw.team_a) || 'Team A';
+  const teamB = clean(raw.team_b_short) || clean(raw.team_b) || 'Team B';
   const toss = clean(raw.toss);
   const need = clean(raw.need_run_ball);
   const result = clean(raw.result);
-  const chase = isChaseNeedText(need) ? need : null;
+  const vs = `${teamA} vs ${teamB}`;
+  const matchStart = isFirstBallDone(raw) ? `${vs} — match started (first ball bowled).` : null;
+  let chase: string | null = null;
+  if (isChaseNeedText(need)) chase = need;
+  else if (isSecondInningsStarted(raw)) chase = `${vs} — 2nd innings started.`;
 
   return {
     matchId,
-    teamA: clean(raw.team_a_short) || clean(raw.team_a) || 'Team A',
-    teamB: clean(raw.team_b_short) || clean(raw.team_b) || 'Team B',
+    teamA,
+    teamB,
     matchStatus: clean(raw.match_status),
     series: clean(raw.series),
     toss,
+    matchStart,
     chase,
     result,
   };
@@ -86,6 +130,7 @@ export function extractHomeListMessages(raw: Record<string, unknown>): HomeListM
 export function baselineHandled(messages: HomeListMatchMessages): MatchPushHandled {
   return {
     tossHandled: Boolean(messages.toss),
+    matchStartHandled: Boolean(messages.matchStart),
     chaseHandled: Boolean(messages.chase),
     resultHandled: Boolean(messages.result),
   };
@@ -99,6 +144,9 @@ export function nextPushEvents(
   if (messages.toss && !handled.tossHandled) {
     out.push({ event: 'toss', body: messages.toss });
   }
+  if (messages.matchStart && !handled.matchStartHandled) {
+    out.push({ event: 'match_start', body: messages.matchStart });
+  }
   if (messages.chase && !handled.chaseHandled) {
     out.push({ event: 'chase', body: messages.chase });
   }
@@ -111,7 +159,8 @@ export function nextPushEvents(
 export function pushTitle(messages: HomeListMatchMessages, event: MatchPushEvent): string {
   const vs = `${messages.teamA} vs ${messages.teamB}`;
   if (event === 'toss') return `Toss — ${vs}`;
-  if (event === 'chase') return `Chase — ${vs}`;
+  if (event === 'match_start') return `Match started — ${vs}`;
+  if (event === 'chase') return `2nd innings — ${vs}`;
   if (event === 'result') return `Result — ${vs}`;
   if (event === 'fifty') return `Fifty — ${vs}`;
   if (event === 'hundred') return `Century — ${vs}`;

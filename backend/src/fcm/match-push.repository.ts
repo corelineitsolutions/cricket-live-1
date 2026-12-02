@@ -8,6 +8,7 @@ export type MatchPushAlertRow = {
   matchId: number;
   enabled: boolean;
   tossHandled: boolean;
+  matchStartHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
   milestonesSent: string[];
@@ -45,6 +46,7 @@ export class MatchPushRepository {
     matchId: number;
     enabled: boolean;
     tossHandled: boolean;
+    matchStartHandled: boolean;
     chaseHandled: boolean;
     resultHandled: boolean;
     milestonesSent: string[];
@@ -61,6 +63,7 @@ export class MatchPushRepository {
       matchId: input.matchId,
       enabled: input.enabled,
       tossHandled: input.tossHandled,
+      matchStartHandled: input.matchStartHandled,
       chaseHandled: input.chaseHandled,
       resultHandled: input.resultHandled,
       milestonesSent: input.milestonesSent,
@@ -80,6 +83,7 @@ export class MatchPushRepository {
         update: {
           enabled: input.enabled,
           tossHandled: input.tossHandled,
+          matchStartHandled: input.matchStartHandled,
           chaseHandled: input.chaseHandled,
           resultHandled: input.resultHandled,
           milestonesSent: input.milestonesSent,
@@ -100,6 +104,7 @@ export class MatchPushRepository {
     matchId: number,
     patch: Partial<{
       tossHandled: boolean;
+      matchStartHandled: boolean;
       chaseHandled: boolean;
       resultHandled: boolean;
       milestonesSent: string[];
@@ -125,6 +130,7 @@ export class MatchPushRepository {
     matchId: number;
     enabled: boolean;
     tossHandled: boolean;
+    matchStartHandled: boolean;
     chaseHandled: boolean;
     resultHandled: boolean;
     milestonesSent: unknown;

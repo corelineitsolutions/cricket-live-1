@@ -29,6 +29,7 @@ export type MatchPushListItem = {
   result: string | null;
   notificationsEnabled: boolean;
   tossHandled: boolean;
+  matchStartHandled: boolean;
   chaseHandled: boolean;
   resultHandled: boolean;
   milestonesSent: string[];
@@ -76,6 +77,7 @@ export class MatchPushService {
         result: alert.lastResultText,
         notificationsEnabled: alert.enabled,
         tossHandled: alert.tossHandled,
+        matchStartHandled: alert.matchStartHandled,
         chaseHandled: alert.chaseHandled,
         resultHandled: alert.resultHandled,
         milestonesSent: alert.milestonesSent,
@@ -101,17 +103,21 @@ export class MatchPushService {
       matchStatus: null,
       series: null,
       toss: null,
+      matchStart: null,
       chase: null,
       result: null,
     };
 
-    const handled = enabled ? baselineHandled(snapshot) : { tossHandled: false, chaseHandled: false, resultHandled: false };
+    const handled = enabled
+      ? baselineHandled(snapshot)
+      : { tossHandled: false, matchStartHandled: false, chaseHandled: false, resultHandled: false };
     // Seed now when scorecard is available; otherwise first tick seeds without catch-up pushes.
     const milestonesSent = enabled ? await this.baselinePlayerMilestones(matchId) : [];
     const row = await this.repo.upsertEnable({
       matchId,
       enabled,
       tossHandled: handled.tossHandled,
+      matchStartHandled: handled.matchStartHandled,
       chaseHandled: handled.chaseHandled,
       resultHandled: handled.resultHandled,
       milestonesSent,
@@ -129,6 +135,7 @@ export class MatchPushService {
       matchId,
       enabled,
       tossHandled: row.tossHandled,
+      matchStartHandled: row.matchStartHandled,
       chaseHandled: row.chaseHandled,
       resultHandled: row.resultHandled,
       milestonesBaselined: row.milestonesSent.length,
@@ -156,6 +163,7 @@ export class MatchPushService {
           matchStatus: alert.matchStatus,
           series: alert.series,
           toss: alert.lastTossText,
+          matchStart: null,
           chase: alert.lastChaseText,
           result: alert.lastResultText,
         };
@@ -163,6 +171,7 @@ export class MatchPushService {
         if (byId.has(alert.matchId)) {
           const events = nextPushEvents(messages, {
             tossHandled: alert.tossHandled,
+            matchStartHandled: alert.matchStartHandled,
             chaseHandled: alert.chaseHandled,
             resultHandled: alert.resultHandled,
           });
@@ -188,11 +197,14 @@ export class MatchPushService {
               patch.tossHandled = true;
               patch.lastTossText = ev.body;
               alert.tossHandled = true;
+            } else if (ev.event === 'match_start') {
+              patch.matchStartHandled = true;
+              alert.matchStartHandled = true;
             } else if (ev.event === 'chase') {
               patch.chaseHandled = true;
               patch.lastChaseText = ev.body;
               alert.chaseHandled = true;
-            } else {
+            } else if (ev.event === 'result') {
               patch.resultHandled = true;
               patch.lastResultText = ev.body;
               alert.resultHandled = true;
@@ -304,6 +316,7 @@ export class MatchPushService {
       | {
           enabled: boolean;
           tossHandled: boolean;
+          matchStartHandled: boolean;
           chaseHandled: boolean;
           resultHandled: boolean;
           milestonesSent?: unknown;
@@ -322,6 +335,7 @@ export class MatchPushService {
       result: messages.result,
       notificationsEnabled: alert?.enabled ?? false,
       tossHandled: alert?.tossHandled ?? false,
+      matchStartHandled: alert?.matchStartHandled ?? false,
       chaseHandled: alert?.chaseHandled ?? false,
       resultHandled: alert?.resultHandled ?? false,
       milestonesSent: parseMilestonesSent(alert?.milestonesSent),

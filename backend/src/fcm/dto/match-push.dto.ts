@@ -51,7 +51,10 @@ export class MatchPushListItemDto {
   @ApiProperty({ description: 'Toss already sent or baseline-suppressed.' })
   tossHandled!: boolean;
 
-  @ApiProperty({ description: 'Chase already sent or baseline-suppressed.' })
+  @ApiProperty({ description: 'Match-start (first ball) already sent or baseline-suppressed.' })
+  matchStartHandled!: boolean;
+
+  @ApiProperty({ description: '2nd innings / chase already sent or baseline-suppressed.' })
   chaseHandled!: boolean;
 
   @ApiProperty({ description: 'Result already sent or baseline-suppressed.' })
