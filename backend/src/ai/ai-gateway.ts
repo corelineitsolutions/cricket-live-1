@@ -184,11 +184,33 @@ export class AiGateway {
     });
 
     if (plan.refuse === 'out_of_domain') {
-      // Language-switch / short cricket follow-ups must never look like weather/politics.
-      const clarify = directClarifyAnswer(effective.question, language);
-      if (clarify) {
+      // Cricket personality/family asks are gap-filled by the model — never hard-refuse them.
+      if (!wantsPersonalBio(effective.question)) {
+        // Language-switch / short cricket follow-ups must never look like weather/politics.
+        const clarify = directClarifyAnswer(effective.question, language);
+        if (clarify) {
+          return {
+            answer: clarify,
+            sources: [],
+            usage: { promptTokens: 0, completionTokens: 0 },
+            modelCalls: 0,
+            toolCalls: 0,
+            toolsUsed: [],
+          };
+        }
+        const knowledgeRetry = directKnowledgeAnswer(effective.question, language);
+        if (knowledgeRetry) {
+          return {
+            answer: knowledgeRetry,
+            sources: [],
+            usage: { promptTokens: 0, completionTokens: 0 },
+            modelCalls: 0,
+            toolCalls: 0,
+            toolsUsed: [],
+          };
+        }
         return {
-          answer: clarify,
+          answer: OUT_OF_DOMAIN[language],
           sources: [],
           usage: { promptTokens: 0, completionTokens: 0 },
           modelCalls: 0,
@@ -196,25 +218,7 @@ export class AiGateway {
           toolsUsed: [],
         };
       }
-      const knowledgeRetry = directKnowledgeAnswer(effective.question, language);
-      if (knowledgeRetry) {
-        return {
-          answer: knowledgeRetry,
-          sources: [],
-          usage: { promptTokens: 0, completionTokens: 0 },
-          modelCalls: 0,
-          toolCalls: 0,
-          toolsUsed: [],
-        };
-      }
-      return {
-        answer: OUT_OF_DOMAIN[language],
-        sources: [],
-        usage: { promptTokens: 0, completionTokens: 0 },
-        modelCalls: 0,
-        toolCalls: 0,
-        toolsUsed: [],
-      };
+      // Personal bio: fall through with empty plan → DeepSeek gap-fill.
     }
     if (plan.refuse === 'needs_match') {
       return {

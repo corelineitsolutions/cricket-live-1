@@ -496,6 +496,8 @@ describe('planAskTools', () => {
     expect(normalizeAskQuestion('विराट कोहली ने IPL में कितने शतक लगाए?')).toMatch(/Virat Kohli/i);
     expect(normalizeAskQuestion('IPL 2026 में ऑरेंज कैप में कौन आगे है?')).toMatch(/orange cap/i);
     expect(sanitizeArchiveEvent('ODI', null)).toEqual({ event: null, format: 'ODI' });
+    expect(sanitizeArchiveEvent('International', null)).toEqual({ event: null, format: null });
+    expect(sanitizeArchiveEvent('internationals', 'ODI')).toEqual({ event: null, format: 'ODI' });
 
     const kohli = planAskTools('विराट कोहली ने IPL में कितने शतक लगाए?', null, available, { strict: true });
     expect(kohli[0]?.name).toBe('get_player_history');
@@ -539,6 +541,20 @@ describe('planAskTools', () => {
     expect(planAskTools('How Win Toss today', null, available, { strict: true })[0]?.name).toBe('get_live_matches');
     expect(planAskTools('Rohit Sharma child name', null, available, { strict: true })).toEqual([]);
     expect(planAskTools('virat kohli ke child ka naam', null, available, { strict: true })).toEqual([]);
+  });
+
+  it('routes international runs/hundreds to career player_history without event=International', () => {
+    for (const q of [
+      'virat kohli ke international run',
+      'rohit Sharma ke international run',
+      'rohit Sharma all international hundred',
+    ]) {
+      const calls = planAskTools(q, null, available, { strict: true });
+      expect(calls[0]?.name, q).toBe('get_player_history');
+      const args = JSON.parse(calls[0]!.arguments);
+      expect(args.event, q).toBeUndefined();
+      expect(args.name, q).toMatch(/Kohli|Sharma|Rohit|Virat/i);
+    }
   });
 
   it('routes next-wicket Hinglish to live match, not player history', () => {

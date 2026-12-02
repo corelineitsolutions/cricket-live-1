@@ -46,6 +46,32 @@ describe('shouldPreferIntentClassifier', () => {
   });
 });
 
+describe('resolveAskPlan personal bio', () => {
+  it('returns empty plan without calling classifier for child-name asks', async () => {
+    const classify = vi.fn(async () => ({
+      ok: true,
+      latencyMs: 1,
+      result: {
+        domain: 'other' as const,
+        intent: 'out_of_domain' as const,
+        parameters: {},
+        needsMatch: false,
+        confidence: 0.9,
+      },
+    }));
+    const plan = await resolveAskPlan({
+      question: 'virat kohli ke child ka naam',
+      language: 'hi',
+      matchId: null,
+      available,
+      signal: signal(),
+      classifier: mockClassifier(classify),
+    });
+    expect(classify).not.toHaveBeenCalled();
+    expect(plan).toEqual({ calls: [], source: 'none' });
+  });
+});
+
 describe('resolveAskPlan', () => {
   it('keeps exact arithmetic deterministic without calling the classifier', async () => {
     const classify = vi.fn();

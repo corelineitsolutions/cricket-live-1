@@ -132,6 +132,11 @@ export async function resolveAskPlan(input: {
     return { calls: deterministic, source: 'arithmetic' };
   }
 
+  // Personal/family bio: empty plan on purpose → DeepSeek. Never let classifier mark out_of_domain.
+  if (wantsPersonalBio(question)) {
+    return { calls: [], source: 'none' };
+  }
+
   // Fixture boards / toss / fantasy never need an open match — skip classifier.
   if (
     deterministic.length > 0 &&

@@ -58,11 +58,84 @@ export function nameParts(name: string): NameParts | null {
   };
 }
 
-/** "Rohit Sharma" and "RG Sharma" are compatible (same surname, initials agree); "RS Sharma" is not. */
+export function givenNameOf(parts: NameParts): string {
+  if (!parts.surname) return parts.full;
+  if (parts.full === parts.surname) return '';
+  if (parts.full.endsWith(parts.surname)) {
+    return parts.full.slice(0, parts.full.length - parts.surname.length).trim();
+  }
+  return parts.full;
+}
+
+/** True for Cricsheet short given forms: "v", "rg", "ms", "sa", "kl" — not "virat" / "vivek". */
+export function isInitialsOnlyGiven(given: string): boolean {
+  if (!given) return true;
+  return given.split(/\s+/).every((t) => t.length > 0 && t.length <= 2);
+}
+
+/** "Rohit Sharma" and "RG Sharma" are compatible (same surname, initials agree); "RS Sharma" is not.
+ *  "Virat Kohli" matches "V Kohli", but not "Vivek Kohli" (different full given names, same initial). */
 export function compareNames(a: NameParts, b: NameParts): MatchMethod | null {
   if (a.full === b.full) return 'exact_name';
   if (a.surname !== b.surname || !a.initials || !b.initials) return null;
-  return a.initials.startsWith(b.initials) || b.initials.startsWith(a.initials) ? 'initials_surname' : null;
+  if (!(a.initials.startsWith(b.initials) || b.initials.startsWith(a.initials))) return null;
+
+  const ga = givenNameOf(a);
+  const gb = givenNameOf(b);
+  // Two different full first names that only share a letter must not collide (Virat vs Vivek).
+  if (
+    !isInitialsOnlyGiven(ga) &&
+    !isInitialsOnlyGiven(gb) &&
+    ga !== gb &&
+    !ga.startsWith(gb) &&
+    !gb.startsWith(ga)
+  ) {
+    return null;
+  }
+  return 'initials_surname';
+}
+
+/**
+ * Narrow archive people for a user query (any player — not star-specific).
+ * Drops incompatible full given names, then prefers exact / initials-form hits.
+ */
+export function selectPeopleForQuery<T extends { name: string }>(query: string, people: T[]): T[] {
+  if (people.length <= 1) return people;
+  const wanted = nameParts(query);
+  if (!wanted) return people;
+
+  let matched = people.filter((p) => {
+    const parts = nameParts(p.name);
+    return parts != null && compareNames(wanted, parts) != null;
+  });
+  if (matched.length === 0) matched = people;
+  if (matched.length <= 1) return matched;
+
+  const exact = matched.filter((p) => nameParts(p.name)?.full === wanted.full);
+  if (exact.length === 1) return exact;
+  if (exact.length > 1) matched = exact;
+
+  const queryGiven = givenNameOf(wanted);
+  if (!isInitialsOnlyGiven(queryGiven)) {
+    const compatible = matched.filter((p) => {
+      const parts = nameParts(p.name);
+      if (!parts) return false;
+      const g = givenNameOf(parts);
+      return isInitialsOnlyGiven(g) || g === queryGiven || queryGiven.startsWith(g) || g.startsWith(queryGiven);
+    });
+    if (compatible.length > 0) matched = compatible;
+    if (matched.length <= 1) return matched;
+
+    // Prefer Cricsheet initials form ("V Kohli", "RG Sharma") over another full given name.
+    const initialsForms = matched.filter((p) => {
+      const parts = nameParts(p.name);
+      return parts != null && isInitialsOnlyGiven(givenNameOf(parts));
+    });
+    if (initialsForms.length === 1) return initialsForms;
+    if (initialsForms.length > 1) matched = initialsForms;
+  }
+
+  return matched;
 }
 
 export interface LatiyalPlayer {

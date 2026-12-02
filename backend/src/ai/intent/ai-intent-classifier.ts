@@ -26,7 +26,7 @@ Rules:
 - project_score = projected final total / target they might set / score in 50 overs (LIVE). needs_match=true. Never player_history.
 - When match_selected=yes, prefer live intents; do not use player_history for projected score, target, first overs, or "reach in N overs".
 - next_wicket = when next wicket might fall (agla wicket / kb hogi).
-- player_history = named player career / World Cup / IPL / hundreds. Put playerName + event/year/format. needs_match=false.
+- player_history = named player career / World Cup / IPL / hundreds. Put playerName + event/year/format. needs_match=false. For "international runs/hundreds" do NOT set event=International — leave event empty (career Test/ODI/T20I).
 - head_to_head = head to head / h2h between teams.
 - Do NOT invent match ids, player ids, scores, or statistics.
 - parameters may include only: playerName, event, year, format (T20|ODI|Test), gender (male|female), leaderKind, team1, team2, overs (1-50), runsNeeded, oversRemaining, ballsRemaining.

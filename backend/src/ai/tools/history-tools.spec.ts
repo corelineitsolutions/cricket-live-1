@@ -76,6 +76,38 @@ describe('AI history tools', () => {
     expect(res.data.bowling[0]).toMatchObject({ overs: '24.2', economy: 8.38, average: 51, best: '1/13' });
   });
 
+  it('resolves a full given name to the initials form, not another same-initial player', async () => {
+    db.rows.histPerson.push({ id: 'vvvvvvvv', name: 'Vivek Kohli' });
+    db.rows.histPersonName.push({ personId: 'vvvvvvvv', name: 'Vivek Kohli' });
+    const bat = {
+      gender: 'male',
+      fours: 1,
+      sixes: 0,
+      highestNotOut: false,
+      fifties: 0,
+      hundreds: 0,
+      ducks: 0,
+      firstMatchDate: D('2015-01-01'),
+      lastMatchDate: D('2016-01-01'),
+    };
+    db.rows.histAggPlayerBatting.push({
+      ...bat,
+      personId: 'vvvvvvvv',
+      matchType: 'T20',
+      teamType: 'club',
+      matches: 5,
+      innings: 5,
+      notOuts: 0,
+      runs: 40,
+      ballsFaced: 50,
+      highest: 18,
+    });
+    const kohli = await run('get_player_history', { name: 'Virat Kohli' });
+    expect(kohli.data.found).not.toBe(false);
+    expect(kohli.data.candidates).toBeUndefined();
+    expect(kohli.data.player).toBe('V Kohli');
+  });
+
   it('lists candidates instead of guessing between players', async () => {
     const res = await run('get_player_history', { name: 'Rahul Sharma' });
     expect(res.data.found).toBe(false);

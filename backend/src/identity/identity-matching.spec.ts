@@ -1,6 +1,37 @@
-import { nameParts, normalizeText, proposePlayers, proposeTeams, proposeVenues, splitTeamGender, venueParts } from './identity-matching';
+import {
+  compareNames,
+  nameParts,
+  normalizeText,
+  proposePlayers,
+  proposeTeams,
+  proposeVenues,
+  selectPeopleForQuery,
+  splitTeamGender,
+  venueParts,
+} from './identity-matching';
 
 describe('identity matching', () => {
+  it('matches full given→initials form but not a different full given (any player)', () => {
+    expect(compareNames(nameParts('Virat Kohli')!, nameParts('V Kohli')!)).toBe('initials_surname');
+    expect(compareNames(nameParts('Virat Kohli')!, nameParts('Vivek Kohli')!)).toBeNull();
+    expect(compareNames(nameParts('Rohit Sharma')!, nameParts('RG Sharma')!)).toBe('initials_surname');
+    expect(compareNames(nameParts('Rahul Sharma')!, nameParts('Rohit Sharma')!)).toBeNull();
+  });
+
+  it('selectPeopleForQuery prefers initials form over wrong same-initial full names', () => {
+    const people = [
+      { personId: '1', name: 'Vivek Kohli' },
+      { personId: '2', name: 'V Kohli' },
+      { personId: '3', name: 'Vinay Kohli' },
+    ];
+    expect(selectPeopleForQuery('Virat Kohli', people)).toEqual([{ personId: '2', name: 'V Kohli' }]);
+    expect(selectPeopleForQuery('Rohit Sharma', [
+      { personId: 'a', name: 'R Sharma' },
+      { personId: 'b', name: 'RG Sharma' },
+      { personId: 'c', name: 'Rahul Sharma' },
+    ]).map((p) => p.name)).toEqual(['R Sharma', 'RG Sharma']);
+  });
+
   it('splits names into initials and surname, keeping particles', () => {
     expect(nameParts('RG Sharma')).toEqual({ full: 'rg sharma', surname: 'sharma', initials: 'rg' });
     expect(nameParts('Rohit Sharma')).toMatchObject({ surname: 'sharma', initials: 'r' });

@@ -1,5 +1,5 @@
 import { HISTORY_COVERAGE_NOTE, HISTORY_FORMATS, HistoryFormat, HistoryQueryService, HistTeamSide } from '../../history/history-query.service';
-import { splitTeamGender } from '../../identity/identity-matching';
+import { selectPeopleForQuery, splitTeamGender } from '../../identity/identity-matching';
 import type { IdentityService } from '../../identity/identity.service';
 import type { MatchDto } from '../../matches/dto/match.dto';
 import type { MatchesService } from '../../matches/matches.service';
@@ -150,12 +150,15 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
       if (raw.event !== undefined && (!event || !/^[A-Za-z0-9][A-Za-z0-9 '&./-]{1,79}$/.test(event))) {
         return 'event must be 2-80 characters (letters, digits, spaces)';
       }
-      // "ODI" / "T20" are formats, not Cricsheet event_name filters.
+      // "ODI" / "T20" / "International" are scopes, not Cricsheet event_name filters.
       let resolvedFormat = format;
       if (event && /^(odi|t20|t20i|it20|tests?|one[\s-]?day)$/i.test(event)) {
         if (!resolvedFormat) {
           resolvedFormat = /^t20/i.test(event) ? 'T20' : /^test/i.test(event) ? 'Test' : 'ODI';
         }
+        event = null;
+      }
+      if (event && /^internationals?$/i.test(event)) {
         event = null;
       }
       const gender = parseGender(raw.gender);
@@ -176,14 +179,16 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
         const addPeople = async (q: string) => {
           for (const p of await history.findPeople(q)) byId.set(p.personId, p);
         };
+        const fallbacks = cricsheetNameFallbacks(query);
         await addPeople(query);
         if (query !== name) await addPeople(name!);
-        for (const alt of cricsheetNameFallbacks(query)) await addPeople(alt);
-        const people = [...byId.values()];
+        for (const alt of fallbacks) await addPeople(alt);
+        let people = selectPeopleForQuery(query, [...byId.values()]);
         if (people.length === 0) return unavailable(`"${name}"`);
         if (people.length > 1) {
           // Ambiguous surnames (e.g. many "Sharma"): pick the clear archive leader for this event / format.
-          const eventFormat = event ? defaultEventFormat(event, format) : format ?? 'T20';
+          // When format is omitted ("all international runs"), score across all formats — not T20-only.
+          const eventFormat = event ? defaultEventFormat(event, format) : format;
           const shortlist = people.slice(0, 5);
           const scored = await Promise.all(
             shortlist.map(async (p) => {

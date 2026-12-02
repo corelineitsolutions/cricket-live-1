@@ -46,6 +46,9 @@ export function sanitizeArchiveEvent(
   if (/^(odi|one[\s-]?day|one[\s-]?dayers?)$/i.test(e)) return { event: null, format: f ?? 'ODI' };
   if (/^(t20|t20i|it20)$/i.test(e)) return { event: null, format: f ?? 'T20' };
   if (/^(tests?)$/i.test(e)) return { event: null, format: f ?? 'Test' };
+  // "International" is a career scope (Test/ODI/T20I), not a Cricsheet event name
+  // (event LIKE '%International%' wrongly hits "Carlton Mid One-Day International Tri-Series").
+  if (/^internationals?$/i.test(e)) return { event: null, format: f };
   return { event: e, format: f };
 }
 
@@ -67,7 +70,7 @@ const VENUE_WORDS = /venue|ground|stadium|pitch|मैदान|पिच|स्
 const REQUIRED_RATE_LIVE =
   /runs?\s*per\s*over|required\s*(?:run\s*)?rate|\brrr\b|need(?:s)?\s+(?:to\s+)?(?:score|get|make|win)|how\s+many\s+runs?.{0,40}\bneed(?:s)?(?:\s+to\s+win)?|runs?.{0,24}need(?:s)?\s+to\s+win|kitn[ae]\s+runs?.{0,24}(?:chahiye|jeet)|कितने\s*रन\s*प्रति\s*ओवर|जीतने\s*के\s*लिए\s*कितने|कितने\s*रन\s*(?:चाहिए|बाकी)/i;
 const PLAYER_HISTORY_WORDS =
-  /career|record|stats|statistics|average|strike rate|centur(?:y|ies)|hundreds?|\b100s?\b|\b50s?\b|fifties|wickets?|bowling|economy|how many|करियर|रिकॉर्ड|आंकड़े|औसत|शतक|विकेट|गेंदबाज/i;
+  /career|record|stats|statistics|average|strike rate|centur(?:y|ies)|hundreds?|\b100s?\b|\b50s?\b|fifties|wickets?|bowling|economy|how many|\bruns?\b|internationals?|करियर|रिकॉर्ड|आंकड़े|औसत|शतक|विकेट|गेंदबाज|\bरन\b/i;
 /** Tournament fragments (Latin + Hindi + common typos like "word cup"). */
 const EVENT_WORDS =
   /t20\s*wor[ld]d?\s*cup|t20\s*word\s*cup|world\s*t20|world\s*cup|word\s*cup|\bwc\b|asia\s*cup|champions\s*trophy|ashes|\bipl\b|\bip\b(?=\s*\d{4})|आयपीएल|आईपीएल|आई\s*पी\s*एल|विश्व\s*कप|टी\s*20\s*विश्व|टी20\s*विश्व/i;
@@ -1892,33 +1895,68 @@ function describeHistory(name: string, data: Record<string, unknown>, lang: Lang
     } else {
       const batting = (data.batting as Array<Record<string, unknown>> | undefined) ?? [];
       const bowling = (data.bowling as Array<Record<string, unknown>> | undefined) ?? [];
-      const bat =
-        batting.find((b) => b.teamType === 'international' && (b.matchType === 'ODI' || b.matchType === 'IT20' || b.matchType === 'Test')) ?? batting[0];
-      const bowl =
-        bowling.find((b) => b.teamType === 'international' && (b.matchType === 'ODI' || b.matchType === 'IT20' || b.matchType === 'Test')) ?? bowling[0];
+      const intlTypes = new Set(['ODI', 'IT20', 'Test']);
+      const intlBat = batting.filter(
+        (b) => b.teamType === 'international' && intlTypes.has(String(b.matchType ?? '')),
+      );
+      const intlBowl = bowling.filter(
+        (b) => b.teamType === 'international' && intlTypes.has(String(b.matchType ?? '')),
+      );
+      const wantsIntlCareer = /internationals?|इंटरनेशनल/i.test(question);
+      const batRows = wantsIntlCareer || intlBat.length > 0 ? (intlBat.length ? intlBat : batting) : batting;
+      const bowlRows = wantsIntlCareer || intlBowl.length > 0 ? (intlBowl.length ? intlBowl : bowling) : bowling;
+
       if (wantsBowlingStats(question) && !wantsHundredStats(question)) {
-        if (bowl && Number(bowl.wickets) > 0) {
+        const wickets = bowlRows.reduce((s, r) => s + (Number(r.wickets) || 0), 0);
+        if (wickets > 0) {
           lines.push(
             hi
-              ? `${str(data.player)} गेंदबाजी (${str(bowl.matchType)}, ${str(bowl.teamType)}): ${str(bowl.wickets)} विकेट, इकॉनमी ${str(bowl.economy)}, सर्वश्रेष्ठ ${str(bowl.best)}.`
-              : `${str(data.player)} bowling (${str(bowl.matchType)}, ${str(bowl.teamType)}): ${str(bowl.wickets)} wickets, economy ${str(bowl.economy)}, best ${str(bowl.best)}.`,
+              ? `${str(data.player)} अंतरराष्ट्रीय गेंदबाजी: ${wickets} विकेट.`
+              : `${str(data.player)} international bowling: ${wickets} wickets.`,
           );
+          for (const bowl of bowlRows.slice(0, 4)) {
+            if (!(Number(bowl.wickets) > 0)) continue;
+            lines.push(
+              hi
+                ? `- ${str(bowl.matchType)}: ${str(bowl.wickets)} विकेट, इकॉनमी ${str(bowl.economy)}, सर्वश्रेष्ठ ${str(bowl.best)}.`
+                : `- ${str(bowl.matchType)}: ${str(bowl.wickets)} wickets, economy ${str(bowl.economy)}, best ${str(bowl.best)}.`,
+            );
+          }
         } else {
           lines.push(hi ? `${str(data.player)} के गेंदबाजी आंकड़े संग्रह में नहीं मिले।` : `No bowling figures found in the archive for ${str(data.player)}.`);
         }
       } else {
-        if (bat) {
-          lines.push(
-            hi
-              ? `${str(data.player)} (${str(bat.matchType)}, ${str(bat.teamType)}): ${str(bat.innings)} पारियों में ${str(bat.runs)} रन, ${str(bat.hundreds)} शतक, औसत ${str(bat.average ?? '-')}, सर्वोच्च ${str(bat.highest)}.`
-              : `${str(data.player)} (${str(bat.matchType)}, ${str(bat.teamType)}): ${str(bat.runs)} runs in ${str(bat.innings)} innings, ${str(bat.hundreds)} hundreds, average ${str(bat.average ?? '-')}, highest ${str(bat.highest)}.`,
-          );
+        const runs = batRows.reduce((s, r) => s + (Number(r.runs) || 0), 0);
+        const hundreds = batRows.reduce((s, r) => s + (Number(r.hundreds) || 0), 0);
+        const innings = batRows.reduce((s, r) => s + (Number(r.innings) || 0), 0);
+        if (batRows.length > 0) {
+          if (wantsHundredStats(question)) {
+            lines.push(
+              hi
+                ? `${str(data.player)} के अंतरराष्ट्रीय करियर में ${hundreds} शतक हैं (${runs} रन).`
+                : `${str(data.player)} has ${hundreds} international hundred(s) (${runs} runs).`,
+            );
+          } else {
+            lines.push(
+              hi
+                ? `${str(data.player)} — अंतरराष्ट्रीय: ${runs} रन, ${hundreds} शतक (${innings} पारी).`
+                : `${str(data.player)} — international: ${runs} runs, ${hundreds} hundreds (${innings} innings).`,
+            );
+          }
+          for (const bat of batRows.slice(0, 4)) {
+            lines.push(
+              hi
+                ? `- ${str(bat.matchType)}: ${str(bat.runs)} रन, ${str(bat.hundreds)} शतक, सर्वोच्च ${str(bat.highest)} (${str(bat.innings)} पारी).`
+                : `- ${str(bat.matchType)}: ${str(bat.runs)} runs, ${str(bat.hundreds)} hundreds, highest ${str(bat.highest)} (${str(bat.innings)} innings).`,
+            );
+          }
         }
-        if (bowl && Number(bowl.wickets) > 0) {
+        const wickets = bowlRows.reduce((s, r) => s + (Number(r.wickets) || 0), 0);
+        if (wickets > 0 && !wantsHundredStats(question)) {
           lines.push(
             hi
-              ? `गेंदबाजी (${str(bowl.matchType)}): ${str(bowl.wickets)} विकेट, इकॉनमी ${str(bowl.economy)}, सर्वश्रेष्ठ ${str(bowl.best)}.`
-              : `Bowling (${str(bowl.matchType)}): ${str(bowl.wickets)} wickets, economy ${str(bowl.economy)}, best ${str(bowl.best)}.`,
+              ? `गेंदबाजी (अंतरराष्ट्रीय): ${wickets} विकेट.`
+              : `Bowling (international): ${wickets} wickets.`,
           );
         }
       }
