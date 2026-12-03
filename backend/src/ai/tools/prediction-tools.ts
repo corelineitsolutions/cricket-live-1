@@ -328,8 +328,8 @@ export function sumFirstOversRuns(
   perOver: Array<{ over: number; runs: number }>;
   note: string | null;
 } {
-  // ODI can ask first 40/50; keep a hard ceiling at a full ODI innings.
-  const oversRequested = Math.max(1, Math.min(50, Math.floor(toOver)));
+  // ODI 50 / Test day milestones (e.g. first 90) — hard ceiling matches Ask max.
+  const oversRequested = Math.max(1, Math.min(150, Math.floor(toOver)));
   const rows = listOverHistoryRows(data);
   const byOver = new Map<number, number>();
   const cumulativeByOver = new Map<number, number>();
@@ -339,7 +339,7 @@ export function sumFirstOversRuns(
     const runs = overRunsOf(row);
     const cumulative = overCumulativeOf(row);
     const key =
-      overNo !== null && overNo >= 1 && overNo <= 50
+      overNo !== null && overNo >= 1 && overNo <= 150
         ? overNo
         : runs !== null || cumulative !== null
           ? ((sequential += 1), sequential)
@@ -1561,8 +1561,9 @@ export function createPredictionTools(
           overs: {
             type: 'integer',
             minimum: 1,
-            maximum: 50,
-            description: 'First N overs (T20 powerplay=6, ODI powerplay=10, ODI milestones 20/30/40/50). Default 6.',
+            maximum: 150,
+            description:
+              'First N overs (T20 powerplay=6, ODI powerplay=10, ODI 20–50, Test day milestones e.g. 90). Default 6.',
           },
           teamHint: {
             type: 'string',
@@ -1576,8 +1577,8 @@ export function createPredictionTools(
     parse: (raw) => {
       const matchId = parseMatchId(raw.matchId);
       if (!matchId) return 'matchId must be a numeric id';
-      const overs = raw.overs === undefined ? 6 : parseIntInRange(raw.overs, 1, 50);
-      if (overs === null) return 'overs must be an integer from 1 to 50';
+      const overs = raw.overs === undefined ? 6 : parseIntInRange(raw.overs, 1, 150);
+      if (overs === null) return 'overs must be an integer from 1 to 150';
       const teamHint =
         typeof raw.teamHint === 'string' && /^[a-z]{2,3}$/i.test(raw.teamHint.trim())
           ? raw.teamHint.trim().toLowerCase()
@@ -1705,8 +1706,66 @@ export function createPredictionTools(
           actual = scoreNum;
           actualSource = 'innings_total';
         }
-        // Exact first-N unknown (common when Latiyal drops over history after the innings) — still answer.
+        // Exact first-N unknown (Latiyal often drops over history) — calculator from live RR / overs ratio.
         if (actual == null && scoreNum != null) {
+          const curOv = oversNum ?? (ballsBowled > 0 ? ballsBowled / 6 : null);
+          // Still essentially at the asked milestone (e.g. 89.4 of 90) → current score ± small band.
+          if (curOv != null && curOv > 0 && Math.abs(curOv - overs) <= 1.01) {
+            const band = ensureRunBand(scoreNum, scoreNum - 3, scoreNum + 4);
+            return {
+              matchId,
+              matchType: match.matchType,
+              isLive: match.isLive,
+              team,
+              oversRequested: overs,
+              currentScore: scoreNum,
+              currentOvers: match.overs ?? oversNum,
+              wickets: wicketsNum ?? match.wickets,
+              phaseDone: true,
+              phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
+              mode: 'rr_at_milestone',
+              available: true,
+              runsSoFar: scoreNum,
+              estimatedPhaseTotalMid: band.mid,
+              estimatedPhaseTotalLow: band.low,
+              estimatedPhaseTotalHigh: band.high,
+              rangeText: `${band.low}-${band.high}`,
+              projectionMethod: 'live_rr',
+              perOver: summed.perOver,
+              latiyalProjectedScore: latiyalProjected,
+              stale,
+              note: `Over-by-over history missing — using live score at ~${curOv} ov as first-${overs} estimate (RR calculator).`,
+            };
+          }
+          // Past the milestone without history — scale score by overs ratio (same as RR × N).
+          if (curOv != null && curOv > overs) {
+            const mid = Math.round(scoreNum * (overs / curOv));
+            const band = ensureRunBand(mid, mid - 4, mid + 4);
+            return {
+              matchId,
+              matchType: match.matchType,
+              isLive: match.isLive,
+              team,
+              oversRequested: overs,
+              currentScore: scoreNum,
+              currentOvers: match.overs ?? oversNum,
+              wickets: wicketsNum ?? match.wickets,
+              phaseDone: true,
+              phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
+              mode: 'rr_scaled_split',
+              available: true,
+              runsSoFar: null,
+              estimatedPhaseTotalMid: band.mid,
+              estimatedPhaseTotalLow: band.low,
+              estimatedPhaseTotalHigh: band.high,
+              rangeText: `${band.low}-${band.high}`,
+              projectionMethod: 'live_rr',
+              perOver: summed.perOver,
+              latiyalProjectedScore: latiyalProjected,
+              stale,
+              note: `No over-by-over history — estimated first ${overs} from live RR/score (${scoreNum} in ${curOv} ov → ~${band.mid} at ${overs}).`,
+            };
+          }
           return {
             matchId,
             matchType: match.matchType,

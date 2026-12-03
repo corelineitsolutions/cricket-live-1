@@ -22,7 +22,7 @@ Rules:
 - toss_prediction = who won / will win the toss (toss kon jit). set team1+team2 when named. needs_match=false if teams named or asking today's toss list. Never recent_matches / player_history.
 - Never use player_history for personal/family questions (child/wife/son name, birthday) — those are out of tool coverage (leave needs_match=false with a weak intent so the app can gap-fill). Prefer intent out_of_domain only for non-cricket; for cricket personality bio use player_history ONLY for career/stats, not family.
 - project_next_overs = runs in NEXT N overs or NEXT N balls; set parameters.overs or ballsRemaining; needs_match=true. NOT "first 6 overs".
-- first_overs_score = runs in FIRST N overs / powerplay of this live innings ("pehle 6 over", "first 40 overs", "powerplay kitne run"). set parameters.overs 1-50 (T20 powerplay=6, ODI milestones up to 50). needs_match=true. Never player_history / archive.
+- first_overs_score = runs in FIRST N overs / powerplay of this live innings ("pehle 6 over", "first 40 overs", "pehle 90 over", "powerplay kitne run"). set parameters.overs 1-150 (T20 powerplay=6, ODI up to 50, Test day milestones e.g. 90). needs_match=true. Never player_history / archive.
 - project_score = projected final total / target they might set / score in 50 overs (LIVE). needs_match=true. Never player_history.
 - When match_selected=yes, prefer live intents; do not use player_history for projected score, target, first overs, or "reach in N overs".
 - next_wicket = when next wicket might fall (agla wicket / kb hogi).

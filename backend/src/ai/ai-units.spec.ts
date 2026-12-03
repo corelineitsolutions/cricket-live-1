@@ -627,6 +627,9 @@ describe('planAskTools', () => {
     const thirty = planAskTools('पहले 30 ओवर में कितने रन?', '15136', tools, { strict: true });
     expect(thirty[0]?.name).toBe('get_first_overs_score');
     expect(JSON.parse(thirty[0]!.arguments).overs).toBe(30);
+    const ninety = planAskTools('पहले 90 ओवर में कितने रन?', '15136', tools, { strict: true });
+    expect(ninety[0]?.name).toBe('get_first_overs_score');
+    expect(JSON.parse(ninety[0]!.arguments).overs).toBe(90);
     const indFirst = planAskTools('ind pahale 6 overs me kitane run bana sakata', '15136', tools, { strict: true });
     expect(indFirst[0]?.name).toBe('get_first_overs_score');
     expect(JSON.parse(indFirst[0]!.arguments)).toMatchObject({ overs: 6, teamHint: 'ind' });

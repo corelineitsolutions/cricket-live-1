@@ -284,13 +284,51 @@ describe('prediction helpers', () => {
     const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
     const result = await registry.execute('get_first_overs_score', JSON.stringify({ matchId: '61521', overs: 40 }));
     expect(result.ok).toBe(true);
+    // 240 in 50 ov → scale to first 40 (~192) when over history is missing.
     expect(result.data).toMatchObject({
       available: true,
       phaseDone: true,
-      mode: 'phase_complete_no_split',
+      mode: 'rr_scaled_split',
       oversRequested: 40,
       currentScore: 240,
+      estimatedPhaseTotalMid: 192,
     });
+  });
+
+  it('estimates first-90 in a Test via live RR when prediction/over history is missing', async () => {
+    const testLive = {
+      ...match,
+      matchType: 'Test',
+      isLive: true,
+      isFinished: false,
+      score: 362,
+      wickets: 8,
+      overs: 89.4,
+      runRate: 4.05,
+      currentInning: 1,
+      target: null,
+      innings: [],
+    } as unknown as MatchDto;
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'matchOverHistory' || endpoint === 'liveMatch' || endpoint === 'matchProbHistory') {
+          return { data: {}, stale: false, message: null, updatedAt: '', endpoint, params: {} };
+        }
+        return { data: {}, stale: false, message: null, updatedAt: '', endpoint, params: {} };
+      }),
+    } as unknown as FeedsService;
+    const matches = { getMatch: vi.fn(async () => testLive) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const result = await registry.execute('get_first_overs_score', JSON.stringify({ matchId: '61521', overs: 90 }));
+    expect(result.ok).toBe(true);
+    expect(result.data).toMatchObject({
+      available: true,
+      oversRequested: 90,
+      currentScore: 362,
+    });
+    const mid = (result.data as { estimatedPhaseTotalMid?: number }).estimatedPhaseTotalMid;
+    expect(mid).toBeGreaterThan(360);
+    expect(mid).toBeLessThan(380);
   });
 
   it('widens identical projected_score points into a ~5-run band and blends ~72/28 with RR', () => {

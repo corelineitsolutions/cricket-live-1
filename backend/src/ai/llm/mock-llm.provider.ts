@@ -738,19 +738,19 @@ function guessNextBalls(question: string): number | null {
   return n >= 1 && n <= 120 ? n : null;
 }
 
-/** Max first-N ask (ODI full innings). Chips go to 40/50; never silently fall back to 6. */
-export const MAX_FIRST_OVERS_ASK = 50;
+/** Max first-N ask (ODI 50; Tests often ask day milestones like first 90). */
+export const MAX_FIRST_OVERS_ASK = 150;
 
 /** First N overs / powerplay length for THIS innings. */
 export function guessFirstOvers(question: string): number | null {
   if (!FIRST_OVERS_WORDS.test(question)) return null;
   const numbered =
-    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,2})\s*overs?|(\d{1,2})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run)|पहले\s*(\d{1,2})/i.exec(
+    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,3})\s*overs?|(\d{1,3})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run)|पहले\s*(\d{1,3})/i.exec(
       question,
     );
   if (numbered) {
     const n = Number(numbered[1] || numbered[2] || numbered[3]);
-    // ODI chips ask 30/40/50 — old cap of 20 made "first 40" silently become 6.
+    // ODI chips ask 30/40/50; Tests ask ~90 — never silently fall back to 6.
     if (Number.isFinite(n) && n >= 1) return Math.min(MAX_FIRST_OVERS_ASK, Math.floor(n));
   }
   // Bare "powerplay" / "first power play" → T20 default 6 (tool may refine via match type).
@@ -2567,6 +2567,16 @@ function compose(p: Parsed): string {
                 ? ` Other innings: ${str(data.firstInningsScore)} — target about ${str(data.estimatedChaseTarget ?? Number(data.firstInningsScore) + 1)}.`
                 : '') +
               ` A live powerplay estimate will be available once they bat.`,
+        );
+      } else if (
+        data.mode === 'rr_at_milestone' ||
+        data.mode === 'rr_scaled_split' ||
+        (data.projectionMethod === 'live_rr' && data.phaseDone && data.rangeText)
+      ) {
+        lines.push(
+          lang === 'hi'
+            ? `Pehle ${str(data.oversRequested)} overs ka RR/score se estimate ~${str(data.rangeText)} runs (mid ${str(data.estimatedPhaseTotalMid)}). Abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov). Over history/prediction missing thi — calculator estimate.`
+            : `First ${str(data.oversRequested)} overs estimate from live RR/score: about ${str(data.rangeText)} (mid ${str(data.estimatedPhaseTotalMid)}). Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.currentOvers)} ov). Over history/prediction missing — calculator estimate.`,
         );
       } else if (data.mode === 'phase_complete_no_split') {
         lines.push(
