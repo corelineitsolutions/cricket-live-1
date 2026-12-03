@@ -28,6 +28,16 @@ const ASK_ALIASES: Array<[RegExp, string]> = [
 export function normalizeAskQuestion(question: string): string {
   let out = question;
   for (const [re, rep] of ASK_ALIASES) out = out.replace(re, rep);
+  // Dotted Hinglish: "3.december.ka.top.plaer" → spaces; keep decimal overs (6.4).
+  out = out.replace(/(\d)\.([A-Za-z])/g, '$1 $2').replace(/([A-Za-z])\.(\d)/g, '$1 $2').replace(/([A-Za-z])\.([A-Za-z])/g, '$1 $2');
+  out = out.replace(/\bplaer\b/gi, 'player').replace(/\bteem\b/gi, 'team').replace(/\bbanam\b/gi, 'vs');
+  // WBBL-style codes users type with spaces/commas: "PS W", "PS,w", "BH-W".
+  out = out
+    .replace(/\bps[\s,\-]*w\b/gi, 'PS-W')
+    .replace(/\bbh[\s,\-]*w\b/gi, 'BH-W')
+    .replace(/\bpc[\s,\-]*w\b/gi, 'PS-W')
+    .replace(/\bpsw\b/gi, 'PS-W')
+    .replace(/\bbhw\b/gi, 'BH-W');
   return out.replace(/\s+/g, ' ').trim();
 }
 
@@ -152,7 +162,10 @@ const FANTASY_RULES_WORDS =
   /wicketkeepers?\s+should|points?\s+(?:does|for)\s+a\s+wicket|players?\s+from\s+one\s+team|captain\s+and\s+vice|how\s+do\s+fantasy\s+.*points|fantasy\s+cricket\s+points/i;
 /** Match fantasy XI / Dream11 / expert team / who will perform — use suggest_fantasy_xi. */
 const FANTASY_XI_WORDS =
-  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)|kisko\s+captan|kis(?:ko)?\s+captain|captan\s*bnaye|captain\s*bnaye|कप्तान|उप[\s-]*कप्तान|vice\s*captain|voice\s*captain|c\s*\/?\s*vc|fantasy\s*mein\s*captan|grand\s*league|grandly|ग्रैंडली|ग्रेन?ड\s*लीग/i;
+  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|\bdt\b|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)|kisko\s+captan|kis(?:ko)?\s+captain|captan\s*bnaye|captain\s*bnaye|कप्तान|उप[\s-]*कप्तान|vice\s*captain|voice\s*captain|c\s*\/?\s*vc|fantasy\s*mein\s*captan|grand\s*league|grandly|ग्रैंडली|ग्रेन?ड\s*लीग|kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|kons[ae]\s+khiladi|behtarin\s+(?:11|khiladi|player)|best\s+11\s+player/i;
+/** Fixture "who will fire / top player" without Dream11 keywords — still fantasy/form when teams named. */
+const FIXTURE_PLAYER_FORM_WORDS =
+  /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega/i;
 /** Fantasy / Dream11 style — never treat as a player name. */
 const FANTASY_WORDS = new RegExp(
   `(?:${FANTASY_RULES_WORDS.source})|(?:${FANTASY_XI_WORDS.source})|\\bfantasy\\b`,
@@ -198,11 +211,21 @@ const TEAM_CODE_EXPAND: Record<string, string> = {
   adkr: 'Abu Dhabi Knight Riders',
   gg: 'Gulf Giants',
   sw: 'Sharjah Warriors',
+  // WBBL women franchises (users type PS-W / PSW / BH W).
+  'ps-w': 'Perth Scorchers Women',
+  psw: 'Perth Scorchers Women',
+  'ps w': 'Perth Scorchers Women',
+  'bh-w': 'Brisbane Heat Women',
+  bhw: 'Brisbane Heat Women',
+  'bh w': 'Brisbane Heat Women',
+  'perth scorchers women': 'Perth Scorchers Women',
+  'brisbane heat women': 'Brisbane Heat Women',
 };
 
 function expandAskTeam(raw: string): string {
-  const key = raw.trim().toLowerCase().replace(/\./g, '');
-  return TEAM_CODE_EXPAND[key] ?? raw.trim();
+  const key = raw.trim().toLowerCase().replace(/\./g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  const compact = key.replace(/[\s-]/g, '');
+  return TEAM_CODE_EXPAND[key] ?? TEAM_CODE_EXPAND[compact] ?? raw.trim();
 }
 
 function guessTeamPair(question: string): [string, string] | null {
@@ -217,9 +240,9 @@ function guessTeamPair(question: string): [string, string] | null {
       }
     }
   }
-  // "Australia England aaj ke match" / "eng aus dream11" without explicit vs.
+  // "Australia England aaj ke match" / "eng aus dream11" / "PS-W BH-W" without explicit vs.
   const known =
-    /\b(australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi)\b/gi;
+    /\b(australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates)\b/gi;
   const found: string[] = [];
   let hit: RegExpExecArray | null;
   while ((hit = known.exec(question)) && found.length < 2) {
@@ -242,7 +265,11 @@ export function wantsFantasyXi(question: string): boolean {
   const q = normalizeAskQuestion(question);
   // Rules meta (WK count / points) must stay on curated knowledge answers.
   if (FANTASY_RULES_WORDS.test(q)) return false;
-  return FANTASY_XI_WORDS.test(q);
+  if (FANTASY_XI_WORDS.test(q)) return true;
+  // "konsa player chalega" / fixture top batters — form XI when a pair (or open match) is in play.
+  // Keep bare "top players in T20" on ICC rankings (no team pair).
+  if (FIXTURE_PLAYER_FORM_WORDS.test(q) && guessTeamPair(q)) return true;
+  return false;
 }
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
@@ -926,7 +953,9 @@ export function planAskTools(
   // Dream11 / fantasy XI / "top 11 khiladi" / who will perform — before event titles / leaders.
   if (wantsFantasyXi(p.question) && available.has('suggest_fantasy_xi')) {
     const pair = guessTeamPair(p.question);
-    const format = guessFormat(p.question);
+    const format =
+      guessFormat(p.question) ??
+      (pair && /women|scorchers|heat|wbbl|wpl/i.test(`${pair[0]} ${pair[1]}`) ? 'T20' : null);
     const args: Record<string, unknown> = {};
     if (p.matchId) args.matchId = p.matchId;
     if (pair) {
@@ -2670,11 +2699,35 @@ function compose(p: Parsed): string {
       const vs = teams.filter(Boolean).join(lang === 'hi' ? ' बनाम ' : ' vs ') || 'this match';
       const xi = (data.suggestedXi as Array<Record<string, unknown>> | undefined) ?? [];
       const source = str(data.source);
+      const formAsk = FIXTURE_PLAYER_FORM_WORDS.test(p.question) || /chalega|top\s+(?:5\s+)?(?:batter|player)/i.test(p.question);
       if (!data.available || xi.length === 0) {
         lines.push(
           lang === 'hi'
             ? `${vs} के लिए Dream11/XI अभी नहीं बन सका — मैच खोलें या दोनों टीमें लिखें। Playing XI आने पर API से दिखेगा।`
             : `Could not build a Dream11/XI for ${vs} yet — open the match or name both teams. When Playing XI is published it will come from the live API.`,
+        );
+      } else if (formAsk) {
+        lines.push(
+          lang === 'hi'
+            ? `${vs} — पुराने स्कोर/फॉर्म से टॉप पिक्स (अनुमान, कैलकुलेशन जैसा):`
+            : `${vs} — top picks from recent archive form (estimate):`,
+        );
+        xi.slice(0, 5).forEach((row, i) => {
+          const why = row.reason ? ` — ${str(row.reason)}` : '';
+          const bit = row.team ? ` (${str(row.team)})` : '';
+          lines.push(`${i + 1}. ${str(row.name)}${bit}${why}`);
+        });
+        if (data.captain) {
+          lines.push(
+            lang === 'hi'
+              ? `कैप्टन lean: ${str(data.captain)}${data.viceCaptain ? ` · VC: ${str(data.viceCaptain)}` : ''} (फॉर्म से).`
+              : `Captain lean: ${str(data.captain)}${data.viceCaptain ? ` · VC: ${str(data.viceCaptain)}` : ''} (from form).`,
+          );
+        }
+        lines.push(
+          lang === 'hi'
+            ? 'पुराने रन/विकेट पर आधारित सुझाव है — गारंटी नहीं।'
+            : 'Based on past runs/wickets — not a guarantee.',
         );
       } else {
         const srcNote =
@@ -2695,8 +2748,9 @@ function compose(p: Parsed): string {
             : `${vs} — suggested fantasy XI (${srcNote}):`,
         );
         xi.slice(0, 11).forEach((row, i) => {
+          const why = row.reason ? ` — ${str(row.reason)}` : '';
           const bit = row.team ? ` (${str(row.team)})` : '';
-          lines.push(`${i + 1}. ${str(row.name)}${bit}`);
+          lines.push(`${i + 1}. ${str(row.name)}${bit}${why}`);
         });
         if (data.captain || data.viceCaptain) {
           lines.push(

@@ -45,6 +45,8 @@ Q: How many times have Mumbai Indians won the IPL? → {"domain":"cricket","inte
 Q: t20 eng vs aus dream 11 → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"England","team2":"Australia","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: Australia England aaj ke match mein top 11 Khiladi → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Australia","team2":"England"},"needs_match":false,"confidence":0.9}
 Q: DCP vs MIE toss kon jitega → {"domain":"cricket","intent":"toss_prediction","parameters":{"team1":"DCP","team2":"MIE"},"needs_match":false,"confidence":0.9}
+Q: PS-W vs BH-W konsa player chalega → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Perth Scorchers Women","team2":"Brisbane Heat Women","format":"T20"},"needs_match":false,"confidence":0.9}
+Q: wbbl psw vs bhw dream team → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Perth Scorchers Women","team2":"Brisbane Heat Women","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: How Win Toss today → {"domain":"cricket","intent":"toss_prediction","parameters":{},"needs_match":false,"confidence":0.85}
 Q: What is the weather in Paris? → {"domain":"other","intent":"out_of_domain","parameters":{},"needs_match":false,"confidence":0.95}`;
 

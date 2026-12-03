@@ -1462,8 +1462,17 @@ export class HistoryQueryService {
       'south africa': ['South Africa'],
       wi: ['West Indies'],
       'west indies': ['West Indies'],
+      'ps-w': ['Perth Scorchers Women', 'Perth Scorchers'],
+      psw: ['Perth Scorchers Women', 'Perth Scorchers'],
+      'perth scorchers women': ['Perth Scorchers Women', 'Perth Scorchers'],
+      'perth scorchers': ['Perth Scorchers', 'Perth Scorchers Women'],
+      'bh-w': ['Brisbane Heat Women', 'Brisbane Heat'],
+      bhw: ['Brisbane Heat Women', 'Brisbane Heat'],
+      'brisbane heat women': ['Brisbane Heat Women', 'Brisbane Heat'],
+      'brisbane heat': ['Brisbane Heat', 'Brisbane Heat Women'],
     };
-    const candidates = [...new Set([trimmed, ...(aliases[trimmed.toLowerCase()] ?? [])])];
+    const key = trimmed.toLowerCase();
+    const candidates = [...new Set([trimmed, ...(aliases[key] ?? [])])];
     for (const candidate of candidates) {
       const exact = await this.prisma.histTeam.findMany({
         where: { name: { equals: candidate } },

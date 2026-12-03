@@ -249,7 +249,17 @@ export function createFantasyTools(
 
       const histFormat: HistoryFormat | null =
         format ??
-        (/t20/i.test(matchType ?? '') ? 'T20' : /odi|one[\s-]?day/i.test(matchType ?? '') ? 'ODI' : /test/i.test(matchType ?? '') ? 'Test' : 'T20');
+        (/t20|wbbl|wpl/i.test(matchType ?? '')
+          ? 'T20'
+          : /odi|one[\s-]?day/i.test(matchType ?? '')
+            ? 'ODI'
+            : /test/i.test(matchType ?? '')
+              ? 'Test'
+              : 'T20');
+      const womenFixture = /women|\bwomen\b|\bwbbl\b|\bwpl\b|scorchers women|heat women|-w\b/i.test(
+        `${teamA ?? ''} ${teamB ?? ''} ${matchType ?? ''}`,
+      );
+      const histGender: 'male' | 'female' = womenFixture ? 'female' : 'male';
 
       // Prefer API XI when we have enough names.
       if (playingXi.length >= 8) {
@@ -297,10 +307,16 @@ export function createFantasyTools(
 
       // History / form fallback (and to rank squad names when present).
       if (history && teamA && teamB) {
-        const [formA, formB] = await Promise.all([
-          history.teamRecentPlayers(teamA, histFormat, { batLimit: 8, bowlLimit: 6 }),
-          history.teamRecentPlayers(teamB, histFormat, { batLimit: 8, bowlLimit: 6 }),
-        ]);
+        const formOpts = { batLimit: 8, bowlLimit: 6, gender: histGender as 'male' | 'female' };
+        const loadForm = async (team: string) => {
+          let form = await history.teamRecentPlayers(team, histFormat, formOpts);
+          // "Perth Scorchers Women" may be stored as "Perth Scorchers" in Cricsheet.
+          if (form.batters.length === 0 && form.bowlers.length === 0 && /women/i.test(team)) {
+            form = await history.teamRecentPlayers(team.replace(/\s*women\s*$/i, '').trim(), histFormat, formOpts);
+          }
+          return form;
+        };
+        const [formA, formB] = await Promise.all([loadForm(teamA), loadForm(teamB)]);
         const built = buildXiFromHistory({ teamA, teamB, a: formA, b: formB });
         if (built.xi.length > 0) {
           return {

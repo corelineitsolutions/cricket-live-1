@@ -266,8 +266,20 @@ export function expandTeamAlias(team: string): string[] {
     'gulf giants': ['gulf giants', 'gg'],
     sw: ['sharjah warriors', 'sw'],
     'sharjah warriors': ['sharjah warriors', 'sw'],
+    'ps-w': ['perth scorchers women', 'perth scorchers', 'ps-w', 'psw'],
+    psw: ['perth scorchers women', 'perth scorchers', 'ps-w', 'psw'],
+    'ps w': ['perth scorchers women', 'perth scorchers', 'ps-w', 'psw'],
+    'perth scorchers women': ['perth scorchers women', 'perth scorchers', 'ps-w', 'psw'],
+    'perth scorchers': ['perth scorchers women', 'perth scorchers', 'ps-w', 'psw'],
+    'bh-w': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
+    bhw: ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
+    'bh w': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
+    'brisbane heat women': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
+    'brisbane heat': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
   };
-  return map[t] ?? [t];
+  const key = t.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  const compact = key.replace(/[\s-]/g, '');
+  return map[key] ?? map[compact] ?? map[t] ?? [t];
 }
 
 function sideMatchesAliases(raw: Record<string, unknown>, aliases: string[]): boolean {

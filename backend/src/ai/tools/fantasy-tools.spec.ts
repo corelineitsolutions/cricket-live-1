@@ -12,6 +12,8 @@ describe('fantasy XI routing', () => {
     expect(wantsFantasyXi('final Expert winning team generate')).toBe(true);
     expect(wantsFantasyXi('final fantasy winning team 11 player confirm')).toBe(true);
     expect(wantsFantasyXi('How many wicketkeepers should I pick in fantasy cricket?')).toBe(false);
+    expect(wantsFantasyXi('PS w vs BH w me konsa player chalega')).toBe(true);
+    expect(wantsFantasyXi('who will be the top 5 batters form ps-w vs bh-w match')).toBe(true);
   });
 
   it('routes fantasy asks to suggest_fantasy_xi not event titles/leaders', () => {
@@ -21,9 +23,17 @@ describe('fantasy XI routing', () => {
       'Australia England aaj ke match mein top 11 Khiladi',
       'Australia England aaj ke match mein kaun performance dega',
       'final fantasy winning team 11 player confirm',
+      'wbbl 2026 PS-W vs BH-W today match best 11 player in dream team',
+      'psw vs bhw 3.december.ka.top.plaer',
+      'PS w vs BH w me konsa player chalega',
     ]) {
       const calls = planAskTools(q, null, tools, { strict: true });
       expect(calls[0]?.name, q).toBe('suggest_fantasy_xi');
+      const args = JSON.parse(calls[0]!.arguments);
+      if (/ps|bh/i.test(q)) {
+        expect(args.team1, q).toMatch(/Perth Scorchers/i);
+        expect(args.team2, q).toMatch(/Brisbane Heat/i);
+      }
     }
     const withMatch = planAskTools('final Expert winning team generate', '15292', tools, { strict: true });
     expect(withMatch[0]?.name).toBe('suggest_fantasy_xi');
