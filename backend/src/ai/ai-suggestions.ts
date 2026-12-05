@@ -50,21 +50,45 @@ export function completedWholeOvers(overs: number | string | null | undefined): 
 }
 
 /**
- * Overs for milestone chips: max of top-level match.overs and current innings.
- * Avoids stuck "first 5" when one field is stale/0 and the other already shows 5+.
+ * Overs for milestone chips.
+ * Ignores exact "0 ov" when runs are already on the board (common Test feed gap),
+ * keeps early 0.x overs, and falls back to crease balls so chips advance
+ * (12 ov complete → first 15, not stuck on first 5).
  */
 export function matchOversCompleted(match: MatchDto): number {
-  const top = match.overs != null ? completedWholeOvers(match.overs) : null;
+  const scoreRaw = match.score;
+  const score = typeof scoreRaw === 'number' ? scoreRaw : scoreRaw != null ? Number(scoreRaw) : NaN;
+  const hasRuns = Number.isFinite(score) && score > 0;
+
+  const meaningful = (ov: number | string | null | undefined): number | null => {
+    if (ov == null || ov === '') return null;
+    const raw = typeof ov === 'number' ? ov : Number(ov);
+    if (!Number.isFinite(raw) || raw < 0) return null;
+    // Exact 0 + runs = missing overs field. Keep 0.1–0.5 as early innings (floor 0).
+    if (raw === 0 && hasRuns) return null;
+    return Math.floor(raw);
+  };
+
+  const candidates: number[] = [];
+  const top = meaningful(match.overs);
+  if (top != null) candidates.push(top);
+
   const innings = match.innings ?? [];
-  let fromInnings: number | null = null;
   if (innings.length > 0) {
     const current =
       (match.currentInning != null ? innings.find((i) => i.inning === match.currentInning) : null) ??
       innings[innings.length - 1];
-    if (current?.overs != null) fromInnings = completedWholeOvers(current.overs);
+    const fromInn = meaningful(current?.overs);
+    if (fromInn != null) candidates.push(fromInn);
   }
-  if (top != null && fromInnings != null) return Math.max(top, fromInnings);
-  return top ?? fromInnings ?? 0;
+
+  const faced = (match.batsmen ?? []).reduce((sum, b) => {
+    const balls = typeof b.balls === 'number' ? b.balls : Number(b.balls);
+    return sum + (Number.isFinite(balls) && balls > 0 ? balls : 0);
+  }, 0);
+  if (faced > 0) candidates.push(Math.floor(faced / 6));
+
+  return candidates.length > 0 ? Math.max(...candidates) : 0;
 }
 
 /**

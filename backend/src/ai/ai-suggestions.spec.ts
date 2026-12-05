@@ -107,6 +107,9 @@ describe('ai-suggestions', () => {
       baseMatch({
         matchType: 'T20',
         overs: 0.2,
+        score: 4,
+        wickets: 0,
+        runRate: 12,
         innings: [{ inning: 1, teamSportmonksId: 1, score: 4, wickets: 0, overs: 0.2 }],
       }),
       'en',
@@ -133,6 +136,7 @@ describe('ai-suggestions', () => {
     expect(nextFirstOversTarget('Test', 4, false)).toBe(5);
     expect(nextFirstOversTarget('Test', 5, false)).toBe(10);
     expect(nextFirstOversTarget('Test', 5.0, false)).toBe(10);
+    expect(nextFirstOversTarget('Test', 12, false)).toBe(15);
 
     for (const overs of [5, 5.0, 5.1, 8.2]) {
       const res = matchSuggestions(
@@ -150,6 +154,44 @@ describe('ai-suggestions', () => {
       expect(text, `overs=${overs}`).toMatch(/पहले 10 ओवर/);
       expect(text, `overs=${overs}`).not.toMatch(/पहले 5 ओवर/);
     }
+  });
+
+  it('Test at 12 overs shows first 15 — even when overs field is stuck at 0', () => {
+    const withOvers = matchSuggestions(
+      baseMatch({
+        matchType: 'Test',
+        overs: 12.2,
+        score: 44,
+        wickets: 0,
+        innings: [{ inning: 3, teamSportmonksId: 1, score: 44, wickets: 0, overs: 12.2 }],
+        currentInning: 3,
+      }),
+      'hi',
+    );
+    const withText = withOvers.questions.map((q) => q.question).join(' ');
+    expect(withText).toMatch(/पहले 15 ओवर/);
+    expect(withText).not.toMatch(/पहले 5 ओवर/);
+
+    // Feed gap: overs stuck at 0 but crease balls imply ~12 overs complete → chip 15 not 5.
+    const stuckMatch = baseMatch({
+      matchType: '5day',
+      overs: 0,
+      score: 44,
+      wickets: 0,
+      runRate: 3.5,
+      innings: [{ inning: 3, teamSportmonksId: 1, score: 44, wickets: 0, overs: 0 }],
+      currentInning: 3,
+      batsmen: [
+        { sportmonksId: 1, name: 'A', imageUrl: null, runs: 24, balls: 40, fours: 2, sixes: 0, strikeRate: 60 },
+        { sportmonksId: 2, name: 'B', imageUrl: null, runs: 18, balls: 35, fours: 1, sixes: 0, strikeRate: 51 },
+      ],
+    });
+    expect(matchOversCompleted(stuckMatch)).toBe(12);
+    const stuckText = matchSuggestions(stuckMatch, 'hi')
+      .questions.map((q) => q.question)
+      .join(' | ');
+    expect(stuckText).toMatch(/पहले 15 ओवर/);
+    expect(stuckText).not.toMatch(/पहले 5 ओवर/);
   });
 
   it('chase chips drop RRR/target/need/next-overs and keep strong position + batter', () => {

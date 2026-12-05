@@ -269,15 +269,15 @@ export function normalizeLatiyalMatch(
   }
   let current = innings[innings.length - 1] ?? null;
 
-  // If the current line has runs but overs stayed 0 (common on some Test feeds),
-  // prefer side/match-level overs, else estimate from batters' balls.
-  if (current && current.overs === 0 && current.score > 0) {
+  // Prefer explicit side/match overs whenever the current line is missing/behind
+  // (common on Test feeds — score moves but over stays 0).
+  if (current) {
     const sideOver =
       (current.teamSportmonksId === localTeam.sportmonksId
         ? pickNumber(raw, ['team_a_over', 'team_a_overs', 'a_over', 'a_overs'])
         : pickNumber(raw, ['team_b_over', 'team_b_overs', 'b_over', 'b_overs'])) ??
       pickNumber(raw, ['over', 'overs', 'curr_over', 'current_over']);
-    if (sideOver != null && sideOver > 0) {
+    if (sideOver != null && sideOver > 0 && (current.overs === 0 || sideOver > current.overs)) {
       current = { ...current, overs: sideOver };
       innings[innings.length - 1] = current;
     }
