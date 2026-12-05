@@ -267,7 +267,21 @@ export function normalizeLatiyalMatch(
       innings.push({ inning: innings.length + 1, teamSportmonksId: teamId(batting)!, score: 0, wickets: 0, overs: 0 });
     }
   }
-  const current = innings[innings.length - 1] ?? null;
+  let current = innings[innings.length - 1] ?? null;
+
+  // If the current line has runs but overs stayed 0 (common on some Test feeds),
+  // prefer side/match-level overs, else estimate from batters' balls.
+  if (current && current.overs === 0 && current.score > 0) {
+    const sideOver =
+      (current.teamSportmonksId === localTeam.sportmonksId
+        ? pickNumber(raw, ['team_a_over', 'team_a_overs', 'a_over', 'a_overs'])
+        : pickNumber(raw, ['team_b_over', 'team_b_overs', 'b_over', 'b_overs'])) ??
+      pickNumber(raw, ['over', 'overs', 'curr_over', 'current_over']);
+    if (sideOver != null && sideOver > 0) {
+      current = { ...current, overs: sideOver };
+      innings[innings.length - 1] = current;
+    }
+  }
 
   const needText = pickText(raw, ['need_run_ball', 'equation', 'status_note']);
   const need = needText ? NEED_RUNS.exec(needText) : null;
@@ -281,28 +295,57 @@ export function normalizeLatiyalMatch(
     const balls = oversToBalls(current.overs);
     runRate = pickNumber(raw, ['curr_rate', 'current_run_rate', 'crr', 'run_rate']) ?? (balls > 0 ? round2((current.score * 6) / balls) : null);
     const previous = innings[innings.length - 2];
-    // Chase fields only make sense from the 2nd innings onward. Latiyal sometimes
-    // sends target / need_run_ball noise during the 1st innings — ignore it.
+    // Chase fields only from the 2nd innings onward. Latiyal sometimes sends target /
+    // need_run_ball noise in the 1st innings — ignore it.
+    // Tests (no oversLimit): never invent target/balls from previous innings; only use
+    // explicit Latiyal target / need equation (typically 4th-innings chase).
     const chasing = current.inning >= 2;
-    if (chasing) {
+    const limitedOvers = oversLimit !== null;
+    const explicitTarget = pickNumber(raw, ['target']);
+    if (chasing && (limitedOvers || explicitTarget != null || need)) {
       target =
-        pickNumber(raw, ['target']) ??
-        (need ? current.score + Number(need[1]) : oversLimit !== null && previous ? previous.score + 1 : null);
+        explicitTarget ??
+        (need ? current.score + Number(need[1]) : limitedOvers && previous ? previous.score + 1 : null);
       runsRequired =
         pickNumber(raw, ['run_need', 'runs_need', 'need_runs']) ??
         (need ? Number(need[1]) : target !== null ? Math.max(0, target - current.score) : null);
       ballsRemaining =
         pickNumber(raw, ['ball_rem', 'balls_rem', 'remaining_balls']) ??
-        (need ? Number(need[2]) : oversLimit !== null && target !== null ? Math.max(0, oversToBalls(oversLimit) - balls) : null);
+        (need
+          ? Number(need[2])
+          : limitedOvers && target !== null
+            ? Math.max(0, oversToBalls(oversLimit) - balls)
+            : null);
       requiredRunRate =
         pickNumber(raw, ['rr_rate', 'required_run_rate', 'rrr']) ??
-        (ballsRemaining !== null && ballsRemaining > 0 && runsRequired !== null ? round2((runsRequired * 6) / ballsRemaining) : null);
+        (ballsRemaining !== null && ballsRemaining > 0 && runsRequired !== null
+          ? round2((runsRequired * 6) / ballsRemaining)
+          : null);
     }
   }
 
   const seriesName = pickText(raw, ['series', 'series_name', 'seriesName']);
   const seriesId = pickNumber(raw, ['series_id', 'seriesId']) ?? (seriesName ? syntheticId(seriesName) : null);
   const venueName = pickText(raw, ['venue', 'venue_name', 'ground']);
+
+  const batsmen = playerRecords(raw, ['batsman', 'batsmen', 'batting', 'batters'])
+    .map(toBatsman)
+    .filter((batsman): batsman is LiveBatsman => batsman !== null)
+    .slice(0, 2);
+  // Still 0 overs with runs — estimate from balls faced so Ask doesn't say "42/0 (0 ov)".
+  if (current && current.overs === 0 && current.score > 0) {
+    const faced = batsmen.reduce((sum, b) => sum + (b.balls ?? 0), 0);
+    if (faced > 0) {
+      const whole = Math.floor(faced / 6);
+      const rem = faced % 6;
+      current = { ...current, overs: whole + rem / 10 };
+      innings[innings.length - 1] = current;
+      const balls = oversToBalls(current.overs);
+      if (runRate == null && balls > 0) {
+        runRate = round2((current.score * 6) / balls);
+      }
+    }
+  }
 
   return {
     matchId: options.matchId ?? null,
@@ -332,10 +375,7 @@ export function normalizeLatiyalMatch(
     runsRequired,
     ballsRemaining,
     requiredRunRate,
-    batsmen: playerRecords(raw, ['batsman', 'batsmen', 'batting', 'batters'])
-      .map(toBatsman)
-      .filter((batsman): batsman is LiveBatsman => batsman !== null)
-      .slice(0, 2),
+    batsmen,
     bowler: (() => {
       const row = pickRecord(raw, ['bolwer', 'bowler', 'bowling', 'current_bowler']);
       return row ? toBowler(row) : null;

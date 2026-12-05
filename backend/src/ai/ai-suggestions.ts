@@ -34,16 +34,33 @@ function battingLabel(match: MatchDto): string | null {
 
 export function classifyFormat(matchType: string | null | undefined): SuggestionFormat {
   const t = (matchType ?? '').toUpperCase();
-  if (/TEST|FC|FIRST.?CLASS/.test(t)) return 'Test';
-  if (/ODI|LIST.?A|ONE.?DAY/.test(t)) return 'ODI';
-  if (/T20|IT20|T20I|BLAST|IPL|HUNDRED/.test(t)) return 'T20';
+  // Latiyal often sends 5day / MDM / Test Match for Tests.
+  if (/TEST|5.?DAY|FC|FIRST.?CLASS|MDM/.test(t)) return 'Test';
+  if (/ODI|LIST.?A|ONE.?DAY|ODM/.test(t)) return 'ODI';
+  if (/T20|IT20|T20I|BLAST|IPL|HUNDRED|T10/.test(t)) return 'T20';
   return 'other';
 }
 
-/** Whole overs completed in the current innings (15.2 → 15). */
-export function completedWholeOvers(overs: number | null | undefined): number {
-  if (overs == null || !Number.isFinite(overs) || overs < 0) return 0;
-  return Math.floor(overs);
+/** Whole overs completed in the current innings (15.2 → 15). Coerces numeric strings. */
+export function completedWholeOvers(overs: number | string | null | undefined): number {
+  if (overs == null || overs === '') return 0;
+  const n = typeof overs === 'number' ? overs : Number(overs);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.floor(n);
+}
+
+/**
+ * Overs for milestone chips: prefer top-level match.overs; if missing, use current innings.
+ * Avoids stuck "first 5" Test chips when live overs only sit on innings[].
+ */
+export function matchOversCompleted(match: MatchDto): number {
+  if (match.overs != null) return completedWholeOvers(match.overs);
+  const innings = match.innings ?? [];
+  if (innings.length === 0) return 0;
+  const current =
+    (match.currentInning != null ? innings.find((i) => i.inning === match.currentInning) : null) ??
+    innings[innings.length - 1];
+  return completedWholeOvers(current?.overs);
 }
 
 /**
@@ -125,7 +142,8 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
   const b = teamLabel(match.visitorTeam);
   const bat = battingLabel(match) ?? a;
   const chase = isChasePhase(match) || phase === 'chase';
-  const oversDone = completedWholeOvers(match.overs);
+  // Test uses 5-over slots (5→10→15…). After 8 overs complete, chip must be first 10 — not stuck on 5.
+  const oversDone = matchOversCompleted(match);
   const firstN = nextFirstOversTarget(format, oversDone, chase);
   const questions: SuggestionItem[] = [];
 

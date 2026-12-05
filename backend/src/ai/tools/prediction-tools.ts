@@ -65,6 +65,267 @@ export function latiyalTeamMatchTypeParam(matchType: string | null): string {
   return '1'; // T20 / IT20 / T10 / default
 }
 
+function firstText(...values: unknown[]): string | null {
+  for (const v of values) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+function walkPitchText(node: unknown, depth = 0): string | null {
+  if (depth > 5 || node == null) return null;
+  if (typeof node === 'string' && node.trim().length >= 8) return node.trim();
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = walkPitchText(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const row = asRecord(node);
+  if (!row) return null;
+  const direct = firstText(
+    row.pitch_report,
+    row.pitchReport,
+    row.pitch_condition,
+    row.pitchCondition,
+    row.pitch_conditions,
+    row.pitch,
+    row.ground_report,
+    row.ground_condition,
+    row.weather_report,
+    row.weather,
+    row.weather_condition,
+    row.conditions,
+    row.pitch_note,
+    row.venue_report,
+  );
+  if (direct) return direct;
+  for (const key of Object.keys(row)) {
+    if (!/pitch|weather|condition|ground|report/i.test(key)) continue;
+    const hit = walkPitchText(row[key], depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Pull venue id + pitch/weather text from matchInfo / liveMatch / venuesDetail. */
+export function parsePitchFeed(data: unknown): {
+  venueId: number | null;
+  venueName: string | null;
+  city: string | null;
+  pitchText: string | null;
+  weatherText: string | null;
+  matchTypeParam: string | null;
+} {
+  const root = asRecord(data);
+  const nested = root
+    ? (asRecord(root.match_info) ??
+        asRecord(root.matchInfo) ??
+        asRecord(root.info) ??
+        asRecord(root.venue) ??
+        asRecord(root.data) ??
+        root)
+    : null;
+  const src = nested ?? root;
+  const venueId =
+    num(src?.venue_id ?? src?.venueId ?? root?.venue_id ?? root?.venueId) ??
+    num(asRecord(src?.venue)?.venue_id ?? asRecord(src?.venue)?.id);
+  const venueName = firstText(
+    src?.venue_name,
+    src?.venueName,
+    src?.ground,
+    src?.name,
+    asRecord(src?.venue)?.name,
+    asRecord(src?.venue)?.venue_name,
+    root?.venue_name,
+  );
+  const city = firstText(src?.city, src?.venue_city, asRecord(src?.venue)?.city, root?.city);
+  const pitchText = walkPitchText(src) ?? walkPitchText(root);
+  const weatherText = firstText(
+    src?.weather_report,
+    src?.weather,
+    src?.weather_condition,
+    src?.weatherCondition,
+    root?.weather_report,
+    root?.weather,
+  );
+  const matchTypeParam =
+    firstText(src?.match_type, src?.matchType, root?.match_type) ??
+    (num(src?.match_type ?? root?.match_type) != null ? String(num(src?.match_type ?? root?.match_type)) : null);
+  return { venueId, venueName, city, pitchText, weatherText, matchTypeParam };
+}
+
+/** Venue scoring pattern → bat-first vs chase lean (estimate). */
+export function parseVenueScoringPattern(data: unknown): {
+  available: boolean;
+  matches: number | null;
+  averageFirstInningsScore: number | null;
+  batFirstWins: number | null;
+  chasingWins: number | null;
+  highestTotal: number | null;
+  lowestTotal: number | null;
+  lean: 'bat_first' | 'chase' | 'even' | null;
+  note: string;
+} {
+  const empty = {
+    available: false,
+    matches: null as number | null,
+    averageFirstInningsScore: null as number | null,
+    batFirstWins: null as number | null,
+    chasingWins: null as number | null,
+    highestTotal: null as number | null,
+    lowestTotal: null as number | null,
+    lean: null as 'bat_first' | 'chase' | 'even' | null,
+    note: 'No venue scoring pattern from Latiyal yet.',
+  };
+  const root = asRecord(data);
+  if (!root && !Array.isArray(data)) return empty;
+  const list = Array.isArray(data)
+    ? data
+    : Array.isArray(root?.data)
+      ? root!.data
+      : Array.isArray(root?.pattern)
+        ? root!.pattern
+        : Array.isArray(root?.scoring_pattern)
+          ? root!.scoring_pattern
+          : root
+            ? [root]
+            : [];
+  let matches = 0;
+  let firstRuns = 0;
+  let firstCount = 0;
+  let batFirstWins = 0;
+  let chasingWins = 0;
+  let highest: number | null = null;
+  let lowest: number | null = null;
+  let saw = false;
+  for (const item of list) {
+    const row = asRecord(item) ?? (typeof item === 'object' ? null : null);
+    if (!row) continue;
+    const m = num(row.matches ?? row.match_count ?? row.total_matches ?? row.played);
+    const avg = num(
+      row.average_first_innings_score ??
+        row.avg_first_innings ??
+        row.avg_score ??
+        row.average_score ??
+        row.first_innings_avg,
+    );
+    const bf = num(row.bat_first_wins ?? row.batting_first_wins ?? row.bat_first ?? row.won_batting_first);
+    const ch = num(row.chasing_wins ?? row.chase_wins ?? row.won_chasing ?? row.bowling_first_wins);
+    const hi = num(row.highest_total ?? row.highest ?? row.max_score);
+    const lo = num(row.lowest_total ?? row.lowest ?? row.min_score ?? row.lowest_all_out);
+    if (m != null) matches += m;
+    if (avg != null && (m ?? 1) > 0) {
+      firstRuns += avg * (m ?? 1);
+      firstCount += m ?? 1;
+    }
+    if (bf != null) batFirstWins += bf;
+    if (ch != null) chasingWins += ch;
+    if (hi != null) highest = highest == null ? hi : Math.max(highest, hi);
+    if (lo != null) lowest = lowest == null ? lo : Math.min(lowest, lo);
+    if (m != null || avg != null || bf != null || ch != null) saw = true;
+  }
+  if (!saw) {
+    // Flat object with totals only.
+    const flat = root ?? asRecord(list[0]);
+    if (flat) {
+      matches = num(flat.matches ?? flat.match_count) ?? 0;
+      batFirstWins = num(flat.bat_first_wins ?? flat.batting_first_wins) ?? 0;
+      chasingWins = num(flat.chasing_wins ?? flat.chase_wins) ?? 0;
+      const avg = num(flat.average_first_innings_score ?? flat.avg_score ?? flat.average_score);
+      if (avg != null) {
+        firstRuns = avg;
+        firstCount = 1;
+      }
+      highest = num(flat.highest_total ?? flat.highest);
+      lowest = num(flat.lowest_total ?? flat.lowest);
+      saw = matches > 0 || batFirstWins > 0 || chasingWins > 0 || avg != null;
+    }
+  }
+  if (!saw) return empty;
+  const averageFirstInningsScore =
+    firstCount > 0 ? Math.round((firstRuns / firstCount) * 10) / 10 : null;
+  let lean: 'bat_first' | 'chase' | 'even' | null = null;
+  if (batFirstWins > 0 || chasingWins > 0) {
+    if (batFirstWins === chasingWins) lean = 'even';
+    else lean = batFirstWins > chasingWins ? 'bat_first' : 'chase';
+  }
+  return {
+    available: true,
+    matches: matches || null,
+    averageFirstInningsScore,
+    batFirstWins: batFirstWins || null,
+    chasingWins: chasingWins || null,
+    highestTotal: highest,
+    lowestTotal: lowest,
+    lean,
+    note: ESTIMATE_NOTE + ' Based on Latiyal venue scoring pattern for this ground/format.',
+  };
+}
+
+/** Who benefits from pitch/venue lean given toss (estimate). */
+export function pitchTeamAdvantage(input: {
+  lean: 'bat_first' | 'chase' | 'even' | null;
+  teamA: string | null;
+  teamB: string | null;
+  tossWinner: string | null;
+  tossDecision: string | null;
+}): { favouredSide: string | null; reason: string } {
+  const { lean, teamA, teamB, tossWinner, tossDecision } = input;
+  if (!lean || lean === 'even') {
+    return {
+      favouredSide: null,
+      reason:
+        lean === 'even'
+          ? 'Venue record is roughly even between batting first and chasing.'
+          : 'Not enough venue win-split data to name a clear side advantage yet.',
+    };
+  }
+  const decision = (tossDecision ?? '').toLowerCase();
+  const choseBat = /bat|batting|strike/.test(decision);
+  const choseBowl = /bowl|field|bowling/.test(decision);
+  if (tossWinner && (choseBat || choseBowl)) {
+    const other =
+      tossWinner === teamA ? teamB : tossWinner === teamB ? teamA : null;
+    if (lean === 'bat_first') {
+      if (choseBat) {
+        return {
+          favouredSide: tossWinner,
+          reason: `${tossWinner} won the toss and chose to bat — aligns with a bat-first venue lean.`,
+        };
+      }
+      if (choseBowl && other) {
+        return {
+          favouredSide: other,
+          reason: `Venue leans bat-first; ${tossWinner} chose to bowl so ${other} bat first.`,
+        };
+      }
+    }
+    if (lean === 'chase') {
+      if (choseBowl) {
+        return {
+          favouredSide: tossWinner,
+          reason: `${tossWinner} won the toss and chose to bowl/chase — aligns with a chase-friendly venue lean.`,
+        };
+      }
+      if (choseBat && other) {
+        return {
+          favouredSide: other,
+          reason: `Venue leans chase; ${tossWinner} bat first so ${other} may benefit chasing.`,
+        };
+      }
+    }
+  }
+  return {
+    favouredSide: null,
+    reason:
+      lean === 'bat_first'
+        ? 'Venue historically favours batting first — advantage depends on who bats first after the toss.'
+        : 'Venue historically favours chasing — advantage depends on who bowls first after the toss.',
+  };
+}
+
 /** Overs limit for limited-overs formats; null for Tests / unknown. */
 export function oversLimitFor(matchType: string | null): number | null {
   const format = formatOf(matchType);
@@ -1393,9 +1654,14 @@ export function createPredictionTools(
       const runRate = num(match.runRate) ?? num(current?.runRate) ?? null;
       const wickets = num(match.wickets) ?? num(current?.wickets) ?? null;
       let limit = oversLimitFor(match.matchType);
-      // Unknown format strings still get a limited-overs projection (prefer 50 unless clearly T20).
+      // Unknown limited-overs strings still get a projection; Tests must NOT become fake 50-over chases.
       if (limit === null) {
-        limit = /t20|it20|t10/i.test(match.matchType ?? '') ? 20 : 50;
+        const fmt = formatOf(match.matchType);
+        if (fmt === 'Test' || /test|5.?day|mdm|first.?class/i.test(match.matchType ?? '')) {
+          limit = null;
+        } else {
+          limit = /t20|it20|t10/i.test(match.matchType ?? '') ? 20 : 50;
+        }
       }
 
       // Named team already finished their limited-overs innings → actual total (live), not archive.
@@ -1407,10 +1673,14 @@ export function createPredictionTools(
         const completedDone =
           completed != null &&
           completedScore != null &&
-          ((completedOvers != null && completedOvers >= limit - 0.05) ||
+          ((limit != null && completedOvers != null && completedOvers >= limit - 0.05) ||
             (completedWkts != null && completedWkts >= 10) ||
             match.isFinished ||
-            (match.currentInning ?? 0) >= 2);
+            // Limited-overs only: once innings flipped, that side's total is final.
+            (limit != null &&
+              match.battingTeamSportmonksId != null &&
+              match.battingTeamSportmonksId !== hinted.sportmonksId &&
+              (match.currentInning ?? 0) >= 2));
         // Still showing as current batters but innings already at limit (common before innings flip).
         const liveDoneForHint =
           match.battingTeamSportmonksId === hinted.sportmonksId &&
@@ -1452,7 +1722,8 @@ export function createPredictionTools(
         oversLimit: limit,
         wickets,
       });
-      const chasing = (match.currentInning ?? 0) >= 2 && match.target != null;
+      // Real chase only (published target). Test 2nd/3rd innings without target are not chases.
+      const chasing = match.target != null && (match.currentInning ?? 0) >= 2;
       const crrProjected =
         projection.available && 'projectedScore' in projection ? Number(projection.projectedScore) : null;
 
@@ -1589,15 +1860,26 @@ export function createPredictionTools(
       const match = await matches.getMatch(matchId);
       const summary = summarizeMatch(match);
       // Coerce — Redis/JSON occasionally yields string scores; typeof === 'number' then fails.
-      const scoreNum = num(match.score);
-      const wicketsNum = num(match.wickets);
-      const oversNum = num(match.overs);
-      const ballsBowled = oversToBalls(match.overs ?? oversNum ?? 0) ?? (oversNum != null ? Math.floor(oversNum) * 6 : 0);
+      const scoreNum = num(match.score) ?? num(match.innings[match.innings.length - 1]?.score);
+      const wicketsNum = num(match.wickets) ?? num(match.innings[match.innings.length - 1]?.wickets);
+      // Prefer live overs; if feed says 0 ov with runs on the board, use current innings overs.
+      let oversNum = num(match.overs);
+      if ((oversNum == null || oversNum === 0) && (scoreNum ?? 0) > 0) {
+        oversNum = num(match.innings[match.innings.length - 1]?.overs) ?? oversNum;
+      }
+      if ((oversNum == null || oversNum === 0) && (scoreNum ?? 0) > 0 && match.batsmen?.length) {
+        const faced = match.batsmen.reduce((sum, b) => sum + (num(b.balls) ?? 0), 0);
+        if (faced > 0) {
+          oversNum = Math.floor(faced / 6) + (faced % 6) / 10;
+        }
+      }
+      const ballsBowled = oversToBalls(oversNum ?? match.overs ?? 0) ?? (oversNum != null ? Math.floor(oversNum) * 6 : 0);
       const phaseBalls = overs * 6;
       const remainingBalls = Math.max(0, phaseBalls - ballsBowled);
       const remainingOvers = Math.round((remainingBalls / 6) * 100) / 100;
       const currentScore = scoreNum ?? 0;
-      const formatLimit = oversLimitFor(match.matchType) ?? 50;
+      const formatLimit = oversLimitFor(match.matchType);
+      const isTest = formatOf(match.matchType) === 'Test' || /test|5.?day|mdm/i.test(match.matchType ?? '');
       const hinted = resolveTeamHint(match, teamHint);
       const battingId = match.battingTeamSportmonksId;
       const team =
@@ -1606,10 +1888,10 @@ export function createPredictionTools(
         hinted != null && battingId != null && hinted.sportmonksId !== battingId;
       const currentPastAsk =
         ballsBowled >= phaseBalls || (oversNum != null && oversNum >= overs);
+      // Do NOT treat Test 2nd/3rd innings as "first innings done" — that is the current batting phase.
       const firstInningsLikelyDone =
-        (match.currentInning ?? 0) >= 2 ||
-        match.target != null ||
-        (oversNum != null && oversNum >= formatLimit - 0.05) ||
+        (!isTest && ((match.currentInning ?? 0) >= 2 || match.target != null)) ||
+        (formatLimit != null && oversNum != null && oversNum >= formatLimit - 0.05) ||
         (match.innings.length >= 1 && (match.isFinished || (askingOtherTeam && currentPastAsk)));
       // "ind pahale 6" while NZ have finished 50 overs → next-innings ask, not NZ's 293 as first-6.
       if (askingOtherTeam && (currentPastAsk || firstInningsLikelyDone)) {
@@ -1719,7 +2001,7 @@ export function createPredictionTools(
               team,
               oversRequested: overs,
               currentScore: scoreNum,
-              currentOvers: match.overs ?? oversNum,
+              currentOvers: oversNum ?? match.overs,
               wickets: wicketsNum ?? match.wickets,
               phaseDone: true,
               phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
@@ -1748,7 +2030,7 @@ export function createPredictionTools(
               team,
               oversRequested: overs,
               currentScore: scoreNum,
-              currentOvers: match.overs ?? oversNum,
+              currentOvers: oversNum ?? match.overs,
               wickets: wicketsNum ?? match.wickets,
               phaseDone: true,
               phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
@@ -1773,7 +2055,7 @@ export function createPredictionTools(
             team,
             oversRequested: overs,
             currentScore: scoreNum,
-            currentOvers: match.overs ?? oversNum,
+            currentOvers: oversNum ?? match.overs,
             wickets: wicketsNum ?? match.wickets,
             phaseDone: true,
             phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
@@ -1804,7 +2086,7 @@ export function createPredictionTools(
           team,
           oversRequested: overs,
           currentScore: scoreNum ?? match.score,
-          currentOvers: match.overs ?? oversNum,
+          currentOvers: oversNum ?? match.overs,
           wickets: wicketsNum ?? match.wickets,
           phaseDone: true,
           phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
@@ -1922,7 +2204,7 @@ export function createPredictionTools(
           team,
           oversRequested: overs,
           currentScore: scoreNum,
-          currentOvers: match.overs ?? oversNum,
+          currentOvers: oversNum ?? match.overs,
           wickets: wicketsNum ?? match.wickets,
           phaseDone: false,
           phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
@@ -1960,7 +2242,7 @@ export function createPredictionTools(
         team,
         oversRequested: overs,
         currentScore: scoreNum ?? match.score,
-        currentOvers: match.overs ?? oversNum,
+        currentOvers: oversNum ?? match.overs,
         wickets: wicketsNum ?? match.wickets,
         phaseDone: false,
         phaseLabel: overs === powerplayOversFor(match.matchType) ? 'powerplay' : `first_${overs}_overs`,
@@ -2079,5 +2361,194 @@ export function createPredictionTools(
       balls != null ? `Next ${balls} balls ${matchId}` : `Next ${overs} overs ${matchId}`,
   };
 
-  return [getWinProbability, getTossPrediction, projectScore, getFirstOversScore, projectNextOversTool] as AiTool[];
+  const getPitchConditions: AiTool<{ matchId: string | null }> = {
+    definition: {
+      name: 'get_pitch_conditions',
+      description:
+        'Pitch / ground / weather conditions for today\'s match, plus which side the venue historically favours ' +
+        '(bat first vs chase) from Latiyal matchInfo, venuesDetail and venueScoringPattern. ' +
+        'Use for "pitch condition", "is pitch good for batting", "weather for today\'s match". Not city weather outside cricket.',
+      parameters: {
+        type: 'object',
+        properties: {
+          matchId: { type: 'string', description: 'Optional numeric match id; uses a live match when omitted.' },
+        },
+        additionalProperties: false,
+      },
+    },
+    parse: (raw) => {
+      if (raw.matchId === undefined || raw.matchId === null || raw.matchId === '') return { matchId: null };
+      const matchId = parseMatchId(raw.matchId);
+      return matchId ? { matchId } : 'matchId must be a numeric id';
+    },
+    run: async ({ matchId }) => {
+      let resolved = matchId;
+      if (!resolved) {
+        try {
+          const live = await matches.getLive();
+          const first = live.matches[0];
+          if (first) resolved = String(first.matchId);
+        } catch {
+          /* optional */
+        }
+      }
+      if (!resolved) {
+        return {
+          available: false,
+          matchId: null,
+          note: 'Open a match (or wait for a live fixture) to read pitch/venue conditions.',
+        };
+      }
+
+      const match = await matches.getMatch(resolved);
+      const teamA = match.localTeam.name ?? match.localTeam.shortName ?? 'Team A';
+      const teamB = match.visitorTeam.name ?? match.visitorTeam.shortName ?? 'Team B';
+      let venueId: number | null = null;
+      let pitchText: string | null = null;
+      let weatherText: string | null = null;
+      let venueName = match.venue?.name ?? null;
+      let city = match.venue?.city ?? null;
+      let matchTypeParam = latiyalTeamMatchTypeParam(match.matchType);
+      let stale = false;
+      const feedNotes: string[] = [];
+
+      for (const endpoint of ['matchInfo', 'liveMatch'] as const) {
+        try {
+          const feed = await feeds.get(endpoint, { match_id: Number(resolved) });
+          stale = stale || feed.stale;
+          const parsed = parsePitchFeed(feed.data);
+          venueId = venueId ?? parsed.venueId;
+          pitchText = pitchText ?? parsed.pitchText;
+          weatherText = weatherText ?? parsed.weatherText;
+          venueName = venueName ?? parsed.venueName;
+          city = city ?? parsed.city;
+          if (parsed.matchTypeParam && /^\d+$/.test(parsed.matchTypeParam)) {
+            matchTypeParam = parsed.matchTypeParam;
+          }
+        } catch (e) {
+          feedNotes.push(`${endpoint}: ${e instanceof Error ? e.message : 'unavailable'}`);
+        }
+      }
+
+      let venueDetail: Record<string, unknown> | null = null;
+      if (venueId != null) {
+        try {
+          const feed = await feeds.get('venuesDetail', { venue_id: venueId });
+          stale = stale || feed.stale;
+          const parsed = parsePitchFeed(feed.data);
+          pitchText = pitchText ?? parsed.pitchText;
+          weatherText = weatherText ?? parsed.weatherText;
+          venueName = venueName ?? parsed.venueName;
+          city = city ?? parsed.city;
+          venueDetail = asRecord(feed.data);
+        } catch (e) {
+          feedNotes.push(`venuesDetail: ${e instanceof Error ? e.message : 'unavailable'}`);
+        }
+      }
+
+      let scoring = parseVenueScoringPattern(null);
+      if (venueId != null) {
+        try {
+          const feed = await feeds.get('venueScoringPattern', {
+            venue_id: venueId,
+            match_type: matchTypeParam,
+          });
+          stale = stale || feed.stale;
+          scoring = parseVenueScoringPattern(feed.data);
+        } catch (e) {
+          feedNotes.push(`venueScoringPattern: ${e instanceof Error ? e.message : 'unavailable'}`);
+        }
+      }
+
+      // Archive venue win-split when Latiyal pattern is thin.
+      if ((!scoring.available || scoring.lean == null) && opts.history && opts.identity && venueName) {
+        try {
+          let ids = await opts.identity.confirmedVenuesFor(venueName, city);
+          if (ids.length === 0) ids = await opts.history.venuesByName(venueName, city);
+          if (ids.length > 0) {
+            const stats = await opts.history.venueStats(ids, formatOf(match.matchType));
+            const formats = (stats as { formats?: Array<Record<string, unknown>> }).formats ?? [];
+            const row = formats[0];
+            if (row) {
+              const bf = num(row.batFirstWins);
+              const ch = num(row.chasingWins);
+              const avg = num(row.averageFirstInningsScore);
+              const m = num(row.matches);
+              let lean: 'bat_first' | 'chase' | 'even' | null = null;
+              if (bf != null && ch != null) {
+                lean = bf === ch ? 'even' : bf > ch ? 'bat_first' : 'chase';
+              }
+              scoring = {
+                available: true,
+                matches: m,
+                averageFirstInningsScore: avg,
+                batFirstWins: bf,
+                chasingWins: ch,
+                highestTotal: num(row.highestTotal),
+                lowestTotal: num(row.lowestAllOutTotal),
+                lean,
+                note: ESTIMATE_NOTE + ' Blended with Cricsheet venue archive when Latiyal pattern was thin.',
+              };
+            }
+          }
+        } catch {
+          /* optional archive */
+        }
+      }
+
+      let tossWinner: string | null = null;
+      let tossDecision: string | null = null;
+      for (const endpoint of ['matchInfo', 'liveMatch'] as const) {
+        try {
+          const feed = await feeds.get(endpoint, { match_id: Number(resolved) });
+          const tossed = parseTossResult(feed.data, match);
+          if (tossed.tossComplete) {
+            tossWinner = tossed.tossWinner;
+            tossDecision = tossed.tossDecision;
+            break;
+          }
+        } catch {
+          /* optional */
+        }
+      }
+
+      const advantage = pitchTeamAdvantage({
+        lean: scoring.lean,
+        teamA,
+        teamB,
+        tossWinner,
+        tossDecision,
+      });
+
+      const available = Boolean(pitchText || weatherText || scoring.available || venueName);
+      return {
+        available,
+        matchId: resolved,
+        teams: [teamA, teamB],
+        venue: { id: venueId, name: venueName, city },
+        matchType: match.matchType,
+        pitchText,
+        weatherText,
+        scoringPattern: scoring,
+        toss: { winner: tossWinner, decision: tossDecision },
+        advantage,
+        note: available
+          ? ESTIMATE_NOTE + ' Pitch/venue lean from Latiyal (plus archive when needed); not a guaranteed match outcome.'
+          : 'Pitch report / venue scoring pattern not published for this match yet.',
+        stale,
+        feedNotes,
+        venueDetailKeys: venueDetail ? Object.keys(venueDetail).slice(0, 20) : [],
+      };
+    },
+    label: ({ matchId }) => (matchId ? `Pitch conditions ${matchId}` : 'Pitch conditions'),
+  };
+
+  return [
+    getWinProbability,
+    getTossPrediction,
+    projectScore,
+    getFirstOversScore,
+    projectNextOversTool,
+    getPitchConditions,
+  ] as AiTool[];
 }

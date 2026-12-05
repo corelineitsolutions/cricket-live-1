@@ -93,6 +93,27 @@ describe('normalizeLatiyalMatch', () => {
     expect(match.ballsRemaining).toBeNull();
   });
 
+  it('does not invent chase target/balls for Test 2nd/3rd innings without an explicit target', () => {
+    const match = normalize({
+      type: '5day',
+      runs: [
+        [1, LOCAL_TEAM_ID, 293, 8, 95.2],
+        [2, VISITOR_TEAM_ID, 249, 10, 88.4],
+        [3, LOCAL_TEAM_ID, 44, 0, 12.3],
+      ],
+    });
+
+    expect(match.matchType).toBe('5day');
+    expect(match.currentInning).toBe(3);
+    expect(match.score).toBe(44);
+    expect(match.overs).toBe(12.3);
+    expect(match.target).toBeNull();
+    expect(match.runsRequired).toBeNull();
+    expect(match.ballsRemaining).toBeNull();
+    expect(match.requiredRunRate).toBeNull();
+    expect(match.innings).toHaveLength(3);
+  });
+
   it('ignores Latiyal target / need noise while the first innings is still in progress', () => {
     const base = latiyalMatch({ runs: [[1, LOCAL_TEAM_ID, 80, 2, 16.4]] });
     const raw = {

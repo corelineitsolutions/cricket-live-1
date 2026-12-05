@@ -73,6 +73,35 @@ export function parseFantasyPlayerFeed(data: unknown): FantasyPlayer[] {
   return out;
 }
 
+/** Rank live scorecard / crease players into a fantasy lean XI. */
+export function buildXiFromLiveForm(input: {
+  teamA: string;
+  teamB: string;
+  batsmen: Array<{ name: string; runs: number; team?: string | null }>;
+  bowlers: Array<{ name: string; wickets: number; team?: string | null }>;
+}): {
+  xi: Array<{ name: string; team: string; reason: string }>;
+  captain: string | null;
+  viceCaptain: string | null;
+} {
+  const picks: Array<{ name: string; team: string; reason: string; score: number }> = [];
+  const used = new Set<string>();
+  const add = (name: string, team: string, reason: string, score: number) => {
+    const key = name.toLowerCase();
+    if (!name || used.has(key)) return;
+    used.add(key);
+    picks.push({ name, team, reason, score });
+  };
+  for (const p of [...input.batsmen].sort((x, y) => y.runs - x.runs)) {
+    add(p.name, p.team || input.teamA, `live batting (~${p.runs} runs)`, p.runs + 50);
+  }
+  for (const p of [...input.bowlers].sort((x, y) => y.wickets - x.wickets)) {
+    add(p.name, p.team || input.teamB, `live bowling (~${p.wickets} wkts)`, p.wickets * 25 + 20);
+  }
+  const xi = picks.slice(0, 11).map(({ name, team, reason }) => ({ name, team, reason }));
+  return { xi, captain: xi[0]?.name ?? null, viceCaptain: xi[1]?.name ?? null };
+}
+
 function buildXiFromHistory(input: {
   teamA: string;
   teamB: string;
@@ -222,6 +251,30 @@ export function createFantasyTools(
         } catch {
           /* optional feeds */
         }
+      } else if (team1 && !team2) {
+        // "INDW-u19 kaun sa player jyada point dega" — resolve the live/upcoming fixture for one side.
+        const findOne = async (
+          endpoint: 'liveMatchList' | 'upcomingMatches' | 'recentMatches',
+        ): Promise<{ id: number; raw: Record<string, unknown> } | null> => {
+          const feed = await feeds.get(endpoint, {});
+          const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => sideMatches(m.raw, team1));
+          return hit ? { id: hit.id, raw: hit.raw } : null;
+        };
+        try {
+          const liveHit = await findOne('liveMatchList');
+          const upHit = liveHit ? null : await findOne('upcomingMatches');
+          const recentHit = liveHit || upHit ? null : await findOne('recentMatches');
+          const hit = liveHit ?? upHit ?? recentHit;
+          if (hit) {
+            resolvedMatchId = String(hit.id);
+            teamA = teamLabel(hit.raw, 'a');
+            teamB = teamLabel(hit.raw, 'b');
+            matchType = typeof hit.raw.match_type === 'string' ? hit.raw.match_type : matchType;
+            matchSource = liveHit ? 'live' : upHit ? 'upcoming' : 'recent';
+          }
+        } catch {
+          /* optional */
+        }
       }
 
       let playingXi: FantasyPlayer[] = [];
@@ -256,9 +309,10 @@ export function createFantasyTools(
             : /test/i.test(matchType ?? '')
               ? 'Test'
               : 'T20');
-      const womenFixture = /women|\bwomen\b|\bwbbl\b|\bwpl\b|scorchers women|heat women|-w\b/i.test(
-        `${teamA ?? ''} ${teamB ?? ''} ${matchType ?? ''}`,
-      );
+      const womenFixture =
+        /women|\bwomen\b|\bwbbl\b|\bwpl\b|scorchers women|heat women|-w\b|u19|inda-?w|enga-?w|indw|engw/i.test(
+          `${teamA ?? ''} ${teamB ?? ''} ${matchType ?? ''} ${team1 ?? ''} ${team2 ?? ''}`,
+        );
       const histGender: 'male' | 'female' = womenFixture ? 'female' : 'male';
 
       // Prefer API XI when we have enough names.
@@ -337,6 +391,80 @@ export function createFantasyTools(
               (playingXi.length || squads.length
                 ? ' API squad/XI incomplete — ranked with archive form.'
                 : ' No fantasy/Playing XI in API — built from Cricsheet archive form.'),
+            feedNotes,
+          };
+        }
+      }
+
+      // Live scorecard / crease fallback (U19 / women's boards often have no Cricsheet form).
+      if (resolvedMatchId && teamA && teamB) {
+        const mid = Number(resolvedMatchId);
+        const batsmen: Array<{ name: string; runs: number; team?: string | null }> = [];
+        const bowlers: Array<{ name: string; wickets: number; team?: string | null }> = [];
+        try {
+          const match = await matches.getMatch(resolvedMatchId);
+          for (const b of match.batsmen ?? []) {
+            if (b.name) batsmen.push({ name: b.name, runs: b.runs ?? 0, team: teamA });
+          }
+          if (match.bowler?.name) {
+            bowlers.push({ name: match.bowler.name, wickets: match.bowler.wickets ?? 0, team: teamB });
+          }
+        } catch {
+          /* optional */
+        }
+        if (Number.isInteger(mid) && mid > 0) {
+          try {
+            const card = await feeds.get('scorecardByMatchId', { match_id: mid });
+            const fromCard = parseFantasyPlayerFeed(card.data);
+            // Prefer numeric runs/wickets when present on nested rows.
+            const walkStats = (node: unknown, depth = 0) => {
+              if (depth > 6 || node == null) return;
+              if (Array.isArray(node)) {
+                for (const item of node) walkStats(item, depth + 1);
+                return;
+              }
+              const row = asRecord(node);
+              if (!row) return;
+              const name = cleanName(
+                row.name ?? row.player_name ?? row.playerName ?? row.player ?? row.full_name,
+              );
+              const runs = typeof row.runs === 'number' ? row.runs : Number(row.runs);
+              const wickets = typeof row.wickets === 'number' ? row.wickets : Number(row.wickets);
+              if (name && Number.isFinite(runs) && runs >= 0 && (row.balls != null || row.strike_rate != null || row.fours != null)) {
+                batsmen.push({ name, runs, team: cleanName(row.team_name ?? row.team) });
+              }
+              if (name && Number.isFinite(wickets) && wickets >= 0 && (row.overs != null || row.economy != null)) {
+                bowlers.push({ name, wickets, team: cleanName(row.team_name ?? row.team) });
+              }
+              for (const v of Object.values(row)) {
+                if (Array.isArray(v) || asRecord(v)) walkStats(v, depth + 1);
+              }
+            };
+            walkStats(card.data);
+            if (batsmen.length === 0 && bowlers.length === 0 && fromCard.length > 0) {
+              for (const p of fromCard.slice(0, 11)) {
+                batsmen.push({ name: p.name, runs: 1, team: p.team });
+              }
+            }
+          } catch (e) {
+            feedNotes.push(`scorecard: ${e instanceof Error ? e.message : 'unavailable'}`);
+          }
+        }
+        const liveBuilt = buildXiFromLiveForm({ teamA, teamB, batsmen, bowlers });
+        if (liveBuilt.xi.length > 0) {
+          return {
+            available: true,
+            source: 'live_scorecard_form',
+            matchId: resolvedMatchId,
+            matchSource,
+            teams: [teamA, teamB],
+            format: histFormat,
+            playingXi,
+            squads: squads.slice(0, 30),
+            suggestedXi: liveBuilt.xi,
+            captain: liveBuilt.captain,
+            viceCaptain: liveBuilt.viceCaptain,
+            note: ESTIMATE_NOTE + ' Built from live scorecard / crease (archive form unavailable).',
             feedNotes,
           };
         }

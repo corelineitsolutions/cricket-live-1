@@ -95,6 +95,10 @@ function teamName(match: MatchDto, sportmonksId: number | null): string | null {
   return null;
 }
 
+function isTestMatchType(matchType: string | null | undefined): boolean {
+  return /TEST|5.?DAY|FC|FIRST.?CLASS|MDM/i.test(matchType ?? '');
+}
+
 /** True when the batting side is chasing (2nd+ innings with a published target). */
 export function isChasePhase(match: MatchDto): boolean {
   const inning = match.currentInning ?? match.innings.length;
@@ -105,7 +109,10 @@ export function isChasePhase(match: MatchDto): boolean {
 export function matchPhase(match: MatchDto): 'pre_match' | 'first_innings' | 'chase' | 'finished' {
   if (match.isFinished) return 'finished';
   if (!match.isLive && match.innings.length === 0) return 'pre_match';
-  if (isChasePhase(match) || (match.currentInning ?? 0) >= 2) return 'chase';
+  // Real chase only when a target is published (Tests: 2nd/3rd innings are NOT auto-chase).
+  if (isChasePhase(match)) return 'chase';
+  // Limited-overs 2nd innings is chase even before target appears; Tests stay "batting" until target.
+  if (!isTestMatchType(match.matchType) && (match.currentInning ?? 0) >= 2) return 'chase';
   if (match.innings.length > 0 || match.isLive) return 'first_innings';
   return 'pre_match';
 }
@@ -276,6 +283,15 @@ export function expandTeamAlias(team: string): string[] {
     'bh w': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
     'brisbane heat women': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
     'brisbane heat': ['brisbane heat women', 'brisbane heat', 'bh-w', 'bhw'],
+    'indw-u19': ['india women u19', 'india w u19', 'indw-u19', 'indwu19', 'ind w u19'],
+    indwu19: ['india women u19', 'india w u19', 'indw-u19', 'indwu19'],
+    'india women u19': ['india women u19', 'india w u19', 'indw-u19', 'indwu19'],
+    'engw-u19': ['england women u19', 'england w u19', 'engw-u19', 'engwu19'],
+    engwu19: ['england women u19', 'england w u19', 'engw-u19', 'engwu19'],
+    'england women u19': ['england women u19', 'england w u19', 'engw-u19', 'engwu19'],
+    'inda-w': ['india a women', 'india women a', 'inda-w', 'inda w'],
+    'india a women': ['india a women', 'india women a', 'inda-w'],
+    'enga-w': ['england a women', 'england women a', 'enga-w', 'enga w'],
   };
   const key = t.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
   const compact = key.replace(/[\s-]/g, '');

@@ -13,10 +13,13 @@ import {
   oversLimitFor,
   parseLatiyalLiveProjections,
   parseLiveMatchPrediction,
+  parsePitchFeed,
+  parseVenueScoringPattern,
   pickProjectedScoreRow,
   parseMatchProbHistory,
   parseTossComparison,
   parseTossResult,
+  pitchTeamAdvantage,
   powerplayOversFor,
   projectInningsScore,
   projectNextOvers,
@@ -24,6 +27,7 @@ import {
   strikeRateToRunRate,
   sumFirstOversRuns,
 } from './prediction-tools';
+import { planAskTools, wantsPitchAsk } from '../llm/mock-llm.provider';
 
 const match = {
   matchId: '61521',
@@ -681,5 +685,115 @@ describe('prediction tools', () => {
     expect(data.context.batterMapped).toBe(true);
     expect(data.context.latiyalWinProbability).toHaveLength(2);
     expect(data.blendedRunRate).not.toBe(10);
+  });
+});
+
+describe('pitch conditions', () => {
+  it('routes pitch asks to get_pitch_conditions (not out_of_domain)', () => {
+    expect(wantsPitchAsk("pitch condition for today's match")).toBe(true);
+    expect(wantsPitchAsk('What is the weather in Paris?')).toBe(false);
+    const tools = new Set(['get_pitch_conditions', 'get_venue_history', 'get_match']);
+    const calls = planAskTools("pitch condition for today's match", '61521', tools, { strict: true });
+    expect(calls[0]?.name).toBe('get_pitch_conditions');
+    expect(JSON.parse(calls[0]!.arguments)).toMatchObject({ matchId: '61521' });
+  });
+
+  it('parses pitch text and venue scoring lean + toss advantage', () => {
+    const feed = parsePitchFeed({
+      venue_id: 9,
+      venue_name: 'Wankhede Stadium',
+      city: 'Mumbai',
+      pitch_report: 'Good batting surface, true bounce',
+      weather: 'Clear, slight dew later',
+    });
+    expect(feed.venueId).toBe(9);
+    expect(feed.pitchText).toMatch(/batting surface/i);
+    expect(feed.weatherText).toMatch(/dew/i);
+
+    const scoring = parseVenueScoringPattern({
+      matches: 40,
+      average_first_innings_score: 165,
+      bat_first_wins: 12,
+      chasing_wins: 28,
+    });
+    expect(scoring.available).toBe(true);
+    expect(scoring.lean).toBe('chase');
+
+    const adv = pitchTeamAdvantage({
+      lean: 'chase',
+      teamA: 'India',
+      teamB: 'England',
+      tossWinner: 'India',
+      tossDecision: 'bowl',
+    });
+    expect(adv.favouredSide).toBe('India');
+  });
+
+  it('runs get_pitch_conditions from matchInfo + venueScoringPattern', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'matchInfo') {
+          return {
+            data: {
+              venue_id: 9,
+              venue_name: 'Wankhede Stadium',
+              city: 'Mumbai',
+              pitch_report: 'Dry pitch, spinners later',
+              toss_winner: 'Delhi Royals',
+              toss_decision: 'bat',
+            },
+            stale: false,
+            message: null,
+            updatedAt: '',
+            endpoint,
+            params: {},
+          };
+        }
+        if (endpoint === 'liveMatch') {
+          return { data: {}, stale: false, message: null, updatedAt: '', endpoint, params: {} };
+        }
+        if (endpoint === 'venuesDetail') {
+          return {
+            data: { venue_id: 9, name: 'Wankhede Stadium', city: 'Mumbai' },
+            stale: false,
+            message: null,
+            updatedAt: '',
+            endpoint,
+            params: {},
+          };
+        }
+        if (endpoint === 'venueScoringPattern') {
+          return {
+            data: { matches: 30, average_first_innings_score: 170, bat_first_wins: 20, chasing_wins: 10 },
+            stale: false,
+            message: null,
+            updatedAt: '',
+            endpoint,
+            params: {},
+          };
+        }
+        throw new Error(`unexpected ${endpoint}`);
+      }),
+    } as unknown as FeedsService;
+    const matches = {
+      getMatch: vi.fn(async () => ({
+        ...match,
+        venue: { name: 'Wankhede Stadium', city: 'Mumbai' },
+      })),
+      getLive: vi.fn(async () => ({ matches: [], updatedAt: null, stale: false })),
+    } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const result = await registry.execute('get_pitch_conditions', JSON.stringify({ matchId: '61521' }));
+    expect(result.ok).toBe(true);
+    const data = result.data as {
+      available: boolean;
+      pitchText: string | null;
+      scoringPattern: { lean: string | null };
+      advantage: { favouredSide: string | null };
+    };
+    expect(data.available).toBe(true);
+    expect(data.pitchText).toMatch(/spinners/i);
+    expect(data.scoringPattern.lean).toBe('bat_first');
+    expect(data.advantage.favouredSide).toBe('Delhi Royals');
   });
 });

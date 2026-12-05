@@ -52,6 +52,17 @@ export function intentToToolCalls(
   available: Set<string>,
 ): LlmToolCall[] {
   if (intent.domain === 'other' || intent.intent === 'out_of_domain') return [];
+  // Pitch can fall back to today's live fixture when no match is open.
+  if (intent.intent === 'pitch_conditions') {
+    if (!available.has('get_pitch_conditions')) {
+      return matchId && available.has('get_venue_history')
+        ? [call('intent_1', 'get_venue_history', { matchId })]
+        : [];
+    }
+    const args: Record<string, unknown> = {};
+    if (matchId) args.matchId = matchId;
+    return [call('intent_1', 'get_pitch_conditions', args)];
+  }
   if (intent.intent === 'needs_match' || (intent.needsMatch && !matchId)) return [];
 
   const p = intent.parameters;
@@ -177,6 +188,9 @@ export function intentToToolCalls(
       return [];
     }
     case 'venue_history':
+      if (matchId && has('get_pitch_conditions') && /pitch|condition|weather|पिच|मौसम/i.test(question)) {
+        return [call('intent_1', 'get_pitch_conditions', { matchId })];
+      }
       return matchId && has('get_venue_history') ? [call('intent_1', 'get_venue_history', { matchId })] : [];
     case 'live_matches':
       return has('get_live_matches') ? [call('intent_1', 'get_live_matches', {})] : [];

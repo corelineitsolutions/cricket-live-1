@@ -23,6 +23,7 @@ export const AI_INTENTS = [
   'event_standings',
   'head_to_head',
   'venue_history',
+  'pitch_conditions',
   'live_matches',
   'upcoming_matches',
   'recent_matches',

@@ -928,11 +928,13 @@ export function createHistoryTools(history: HistoryQueryService, identity: Ident
   ] as AiTool[];
 }
 
-/** Latiyal match types ("T20", "ODI", "Test", "T20I", ...) to an archive format. */
+/** Latiyal match types ("T20", "ODI", "Test", "T20I", "5day", ...) to an archive format. */
 export function formatOf(matchType: string | null): HistoryFormat | null {
   const value = (matchType ?? '').toLowerCase();
-  if (value.includes('test') || value.includes('first class')) return 'Test';
-  if (value.includes('odi') || value.includes('one day') || value.includes('list a')) return 'ODI';
-  if (value.includes('t20')) return 'T20';
+  if (/test|5\s*day|first\s*class|\bfc\b|\bmdm\b/.test(value)) return 'Test';
+  if (value.includes('odi') || value.includes('one day') || value.includes('list a') || /\bodm\b/.test(value)) {
+    return 'ODI';
+  }
+  if (value.includes('t20') || value.includes('t10') || value.includes('hundred')) return 'T20';
   return null;
 }

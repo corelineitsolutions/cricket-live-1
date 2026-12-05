@@ -11,12 +11,13 @@ Schema:
 {"domain":"cricket"|"other","intent":"<name>","parameters":{},"needs_match":true|false,"confidence":0.0-1.0}
 Allowed intent values: ${AI_INTENTS.join(', ')}.
 Rules:
-- domain=other and intent=out_of_domain for non-cricket topics (weather, politics, etc.).
-- needs_match=true for live match questions: RRR, chase chance, win chance, target, next overs, commentary, scorecard, batters, next wicket.
+- domain=other and intent=out_of_domain for non-cricket topics (city weather like "weather in Paris", politics, etc.). Cricket pitch/ground/match weather is NOT out_of_domain.
+- needs_match=true for live match questions: RRR, chase chance, win chance, target, next overs, commentary, scorecard, batters, next wicket, pitch conditions.
 - live_matches = which matches are live now. needs_match=false.
 - upcoming_matches = upcoming fixtures / India's next match. needs_match=false.
 - format_leaders = top players in T20/ODI/Test from ICC rankings. needs_match=false.
-- fantasy_xi = Dream11 / fantasy team / top 11 / expert XI / who will perform for a fixture. set team1+team2 when named. needs_match=false (matchId optional). Never event_titles / event_leaders / event_results.
+- fantasy_xi = Dream11 / fantasy team / top 11 / expert XI / who will perform / "jyada point dega" for a fixture. set team1+team2 when named. needs_match=false (matchId optional). Never event_titles / event_leaders / event_results / player_history.
+- pitch_conditions = pitch/ground/weather for today's cricket match; who gets advantage. needs_match=true when a match is open. Never out_of_domain.
 - required_run_rate = only "required run rate / RRR / kitne run per over chahiye" math from the live chase.
 - win_probability = who wins / can they chase / likely to win / jit sakta (NOT required_run_rate). Never for toss questions.
 - toss_prediction = who won / will win the toss (toss kon jit). set team1+team2 when named. needs_match=false if teams named or asking today's toss list. Never recent_matches / player_history.
@@ -47,7 +48,9 @@ Q: Australia England aaj ke match mein top 11 Khiladi → {"domain":"cricket","i
 Q: DCP vs MIE toss kon jitega → {"domain":"cricket","intent":"toss_prediction","parameters":{"team1":"DCP","team2":"MIE"},"needs_match":false,"confidence":0.9}
 Q: PS-W vs BH-W konsa player chalega → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Perth Scorchers Women","team2":"Brisbane Heat Women","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: wbbl psw vs bhw dream team → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Perth Scorchers Women","team2":"Brisbane Heat Women","format":"T20"},"needs_match":false,"confidence":0.9}
+Q: indw-u19 kaun sa player jyada point dega → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"India Women U19","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: How Win Toss today → {"domain":"cricket","intent":"toss_prediction","parameters":{},"needs_match":false,"confidence":0.85}
+Q: pitch condition for today's match → {"domain":"cricket","intent":"pitch_conditions","parameters":{},"needs_match":true,"confidence":0.9}
 Q: What is the weather in Paris? → {"domain":"other","intent":"out_of_domain","parameters":{},"needs_match":false,"confidence":0.95}`;
 
 @Injectable()

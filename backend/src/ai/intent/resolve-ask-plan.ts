@@ -6,6 +6,7 @@ import {
   planAskTools,
   wantsFantasyXi,
   wantsPersonalBio,
+  wantsPitchAsk,
   wantsTossAsk,
 } from '../llm/mock-llm.provider';
 import { AiIntentClassifier } from './ai-intent-classifier';
@@ -31,6 +32,7 @@ const LIVE_TOOL_NAMES = new Set([
   'get_first_overs_score',
   'get_win_probability',
   'get_toss_prediction',
+  'get_pitch_conditions',
   'get_icc_rankings',
   'suggest_fantasy_xi',
 ]);
@@ -62,7 +64,7 @@ export function shouldPreferIntentClassifier(question: string): boolean {
   if (isLiveMatchQuestion(q)) return false;
 
   // Personal bio → empty deterministic plan → DeepSeek; toss → get_toss_prediction / live list.
-  if (wantsPersonalBio(q) || wantsTossAsk(q)) return false;
+  if (wantsPersonalBio(q) || wantsTossAsk(q) || wantsPitchAsk(q)) return false;
 
   // Clear archive tournament winner / leaders / fixtures / fantasy XI — keep deterministic.
   if (wantsFantasyXi(q)) return false;
@@ -146,7 +148,8 @@ export async function resolveAskPlan(input: {
       c.name === 'get_recent_matches' ||
       c.name === 'get_icc_rankings' ||
       c.name === 'suggest_fantasy_xi' ||
-      c.name === 'get_toss_prediction',
+      c.name === 'get_toss_prediction' ||
+      c.name === 'get_pitch_conditions',
     )
   ) {
     return { calls: deterministic, source: 'deterministic' };

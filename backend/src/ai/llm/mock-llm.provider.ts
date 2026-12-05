@@ -77,6 +77,9 @@ const COMMENTARY_WORDS = /last (?:over|ball)|recent|commentary|just happened|क
 const HEAD_TO_HEAD_WORDS =
   /head[\s\-]?to[\s\-]?head|h2h|record (?:against|vs)|आमने[\s\-]?सामने|हेड[\s\-]*टू[\s\-]*हेड|हेडटूहैड|हेड\s*टू\s*हेड/i;
 const VENUE_WORDS = /venue|ground|stadium|pitch|मैदान|पिच|स्टेडियम/i;
+/** Pitch/weather for THIS match (cricket) — not city weather like "weather in Paris". */
+const PITCH_CONDITION_WORDS =
+  /pitch\s*condition|pitch\s*report|pitch\s*(?:kais[ae]|kaisa|kya)|is\s+(?:the\s+)?pitch|this\s+pitch|on\s+(?:this\s+)?pitch|good\s+for\s+(?:batting|bowling)|batting\s+(?:easy|hard).*pitch|bowling\s+(?:easy|hard).*pitch|weather\s+(?:for|affect|of)\s+(?:today'?s?\s+)?match|weather\s+condition(?:s)?\s+(?:for|of)\s+(?:the\s+|today'?s?\s+)?match|dew\s+(?:factor|help)|पिच\s*(?:कैसी|कैसा|कंडीशन|रिपोर्ट)|मैदान\s*(?:कैसा|कंडीशन)|आज\s*(?:के\s*)?मैच\s*(?:की\s*)?(?:पिच|वेदर|मौसम)/i;
 const REQUIRED_RATE_LIVE =
   /runs?\s*per\s*over|required\s*(?:run\s*)?rate|\brrr\b|need(?:s)?\s+(?:to\s+)?(?:score|get|make|win)|how\s+many\s+runs?.{0,40}\bneed(?:s)?(?:\s+to\s+win)?|runs?.{0,24}need(?:s)?\s+to\s+win|kitn[ae]\s+runs?.{0,24}(?:chahiye|jeet)|कितने\s*रन\s*प्रति\s*ओवर|जीतने\s*के\s*लिए\s*कितने|कितने\s*रन\s*(?:चाहिए|बाकी)/i;
 const PLAYER_HISTORY_WORDS =
@@ -134,7 +137,10 @@ const CHASE_POSSIBLE_WORDS =
 const NEXT_WICKET_WORDS =
   /next\s+wicket|wicket\s+(?:kab|kb)\s+hog|kab\s+(?:wicket|out)|kb\s+(?:wicket|out)|when\s+(?:will\s+)?(?:the\s+)?next\s+wicket|अगला\s*विकेट|विकेट\s*कब/i;
 const PROJECT_SCORE_WORDS =
-  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:\d{1,2})\s*overs?\s*me\s+kitn|(?:kitn[ae]|kya)\s+score|(?:kitn[ae]|kya)\s+run\s+(?:nikal|bana|banaye|score)|(?:nikal|bana)\s*sakat.*(?:\d{1,2})\s*overs?|(?:\d{1,2})\s*overs?.*(?:nikal|bana)\s*sakat|अनुमानित\s*स्कोर|कितना\s*स्कोर|कितने\s*रन\s*(?:निकल|बना)/i;
+  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:kitn[ae]|kya)\s+score|(?:full\s+)?innings\s*me\s*kitn|(?:nikal|bana)\s*sakat.*(?:50|20)\s*overs?|(?:50|20)\s*overs?.*(?:nikal|bana)\s*sakat|अनुमानित\s*स्कोर|कितना\s*स्कोर/i;
+/** "10 over me kitne run banege" / pehle N — first-N of THIS innings (not full innings project_score). */
+const FIRST_N_RUNS_ASK =
+  /(?:first|pehle|pahale|pehla|पहले)\s*\d{1,3}\s*overs?|(?:\d{1,3})\s*overs?\s*me\s*(?:kitn[ae]|kitna|कितने).{0,24}(?:run|रन|bane|bana|banenge|banaye|nikal)|(?:kitn[ae]|kitna|कितने)\s*(?:run|रन).{0,16}(?:first|pehle|पहले|\d{1,3}\s*overs?)/i;
 /** Target / "kitna target" — 1st innings → project_score; chase → get_match. Never invent score+1 as the official target. */
 const TARGET_WORDS =
   /\btarget\b|लक्ष्य|kitn[ae]\s+(?:ka\s+)?target|target\s+kitn|target\s+might|might\s+.+\s+set|set\s+(?:a\s+)?target|mil\s+sakat|de\s+shakt|दे\s*सक|जीतने\s*के\s*लिए|jeetne\s*ke\s*liye/i;
@@ -162,10 +168,10 @@ const FANTASY_RULES_WORDS =
   /wicketkeepers?\s+should|points?\s+(?:does|for)\s+a\s+wicket|players?\s+from\s+one\s+team|captain\s+and\s+vice|how\s+do\s+fantasy\s+.*points|fantasy\s+cricket\s+points/i;
 /** Match fantasy XI / Dream11 / expert team / who will perform — use suggest_fantasy_xi. */
 const FANTASY_XI_WORDS =
-  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|\bdt\b|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)|kisko\s+captan|kis(?:ko)?\s+captain|captan\s*bnaye|captain\s*bnaye|कप्तान|उप[\s-]*कप्तान|vice\s*captain|voice\s*captain|c\s*\/?\s*vc|fantasy\s*mein\s*captan|grand\s*league|grandly|ग्रैंडली|ग्रेन?ड\s*लीग|kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|kons[ae]\s+khiladi|behtarin\s+(?:11|khiladi|player)|best\s+11\s+player/i;
+  /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|\bin\s+dream\s+team\b|\bdt\b|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)|kisko\s+captan|kis(?:ko)?\s+captain|captan\s*bnaye|captain\s*bnaye|कप्तान|उप[\s-]*कप्तान|vice\s*captain|voice\s*captain|c\s*\/?\s*vc|fantasy\s*mein\s*captan|grand\s*league|grandly|ग्रैंडली|ग्रेन?ड\s*लीग|kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|kons[ae]\s+khiladi|behtarin\s+(?:11|khiladi|player)|best\s+11\s+player|jyada\s+point|ज्यादा\s*पॉ?इंट|पॉ?इंट\s*देगा|points?\s*dega|point\s*dega|kaun\s*sa\s+player.{0,24}point|player.{0,16}(?:jyada\s+)?points?/i;
 /** Fixture "who will fire / top player" without Dream11 keywords — still fantasy/form when teams named. */
 const FIXTURE_PLAYER_FORM_WORDS =
-  /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega/i;
+  /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट\s*देगा|ज्यादा\s*पॉ?इंट|kaun\s*sa\s+player.{0,24}point|kaun\s*kaun\s*sa\s+player|कौन[-\s]*कौन\s*sa\s+player|कौन\s*सा\s+प्लेयर/i;
 /** Fantasy / Dream11 style — never treat as a player name. */
 const FANTASY_WORDS = new RegExp(
   `(?:${FANTASY_RULES_WORDS.source})|(?:${FANTASY_XI_WORDS.source})|\\bfantasy\\b`,
@@ -220,6 +226,17 @@ const TEAM_CODE_EXPAND: Record<string, string> = {
   'bh w': 'Brisbane Heat Women',
   'perth scorchers women': 'Perth Scorchers Women',
   'brisbane heat women': 'Brisbane Heat Women',
+  // Youth / A-team short codes from live boards.
+  'indw-u19': 'India Women U19',
+  'ind w u19': 'India Women U19',
+  'indwu19': 'India Women U19',
+  'engw-u19': 'England Women U19',
+  'eng w u19': 'England Women U19',
+  'engwu19': 'England Women U19',
+  'inda-w': 'India A Women',
+  'inda w': 'India A Women',
+  'enga-w': 'England A Women',
+  'enga w': 'England A Women',
 };
 
 function expandAskTeam(raw: string): string {
@@ -241,12 +258,16 @@ function guessTeamPair(question: string): [string, string] | null {
     }
   }
   // "Australia England aaj ke match" / "eng aus dream11" / "PS-W BH-W" without explicit vs.
+  // Prefer longer youth/women codes before bare "ind"/"eng". Avoid bare "sa" (Hinglish "kaun sa").
   const known =
-    /\b(australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates)\b/gi;
+    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates)\b/gi;
   const found: string[] = [];
   let hit: RegExpExecArray | null;
   while ((hit = known.exec(question)) && found.length < 2) {
-    const exp = expandAskTeam(hit[1].replace(/\s+/g, ' '));
+    const raw = hit[1].replace(/\s+/g, ' ');
+    // Bare "sa" removed from the list; keep explicit "south africa" only.
+    if (/^sa$/i.test(raw)) continue;
+    const exp = expandAskTeam(raw);
     if (!found.some((f) => f.toLowerCase() === exp.toLowerCase())) found.push(exp);
   }
   return found.length === 2 ? [found[0]!, found[1]!] : null;
@@ -268,8 +289,35 @@ export function wantsFantasyXi(question: string): boolean {
   if (FANTASY_XI_WORDS.test(q)) return true;
   // "konsa player chalega" / fixture top batters — form XI when a pair (or open match) is in play.
   // Keep bare "top players in T20" on ICC rankings (no team pair).
-  if (FIXTURE_PLAYER_FORM_WORDS.test(q) && guessTeamPair(q)) return true;
+  if (FIXTURE_PLAYER_FORM_WORDS.test(q) && (guessTeamPair(q) || guessFantasyTeam(q))) return true;
   return false;
+}
+
+/** Pitch/ground conditions for a cricket match (not generic city weather). */
+export function wantsPitchAsk(question: string): boolean {
+  const q = normalizeAskQuestion(question);
+  if (PITCH_CONDITION_WORDS.test(q)) return true;
+  // "pitch" / "पिच" with match context, but not coaching "short-pitched bowling".
+  if (VENUE_WORDS.test(q) && /condition|report|today|match|कंडीशन|रिपोर्ट|आज|मैच/i.test(q) && !/short[- ]pitched|bouncer/i.test(q)) {
+    return true;
+  }
+  return false;
+}
+
+/** Single team code/name for fantasy asks (e.g. INDW-u19 … point dega). */
+export function guessFantasyTeam(question: string): string | null {
+  const pair = guessTeamPair(question);
+  if (pair) return null;
+  const codes =
+    /\b(indw-u19|engw-u19|inda-w|enga-w|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|ind|aus|eng|pak|nz|sl|ban|afg|wi)\b/i.exec(
+      question,
+    );
+  if (codes) return expandAskTeam(codes[1]!);
+  const named =
+    /\b(india\s+women\s+u19|england\s+women\s+u19|india\s+a\s+women|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?)\b/i.exec(
+      question,
+    );
+  return named ? expandAskTeam(named[1]!) : null;
 }
 
 /** Live match questions that must never fall through to Cricsheet archive when matchId is set. */
@@ -290,6 +338,7 @@ export function isLiveMatchQuestion(question: string): boolean {
     LAST_OVERS_WORDS.test(question) ||
     OVERS_LEFT_WORDS.test(question) ||
     MATCH_POSITION_WORDS.test(question) ||
+    wantsPitchAsk(question) ||
     wantsLanguageSwitch(question) != null ||
     /next\s+wicket|projected|project_score|run\s*rate|\brrr\b/i.test(question)
   );
@@ -308,6 +357,7 @@ const NOT_A_NAME = new Set([
   'win', 'won', 'winner', 'winning', 'lifted', 'champion', 'final', 'chance', 'probability', 'projected', 'project',
   'will', 'vs', 'versus', 'per', 'over', 'overs', 'need', 'needs', 'needed', 'score', 'scoring', 'make', 'get',
   'current', 'batter', 'batters', 'batsman', 'batsmen', 'performing', 'performance', 'wa', 'ql', 'team', 'teams',
+  'point', 'points', 'dega', 'jyada', 'dream', 'fantasy', 'pitch', 'condition', 'conditions', 'weather',
   'next', 'kab', 'kb', 'hogi', 'hoga', 'hogaa', 'sakta', 'sakata', 'sakte', 'sakate', 'saka', 'kon', 'kaun', 'kya', 'hai', 'hain',
   // Hinglish verbs/particles — "nikal sakate" / "sharma ne" must never become a fake player name.
   'nikal', 'nikaal', 'nikale', 'bana', 'banaye', 'banaya', 'banegi', 'banega', 'kitne', 'kitna', 'kitni', 'kitane', 'kitana',
@@ -743,18 +793,23 @@ export const MAX_FIRST_OVERS_ASK = 150;
 
 /** First N overs / powerplay length for THIS innings. */
 export function guessFirstOvers(question: string): number | null {
-  if (!FIRST_OVERS_WORDS.test(question)) return null;
+  const q = question.trim();
+  // Full innings projection ("50 overs me kitane run") stays on project_score — not first-N.
+  if (/\b(?:50|20)\s*overs?\s*me\b/i.test(q) && !/(?:first|pehle|pahale|पहले)/i.test(q)) {
+    return null;
+  }
+  if (!FIRST_OVERS_WORDS.test(q) && !FIRST_N_RUNS_ASK.test(q)) return null;
   const numbered =
-    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,3})\s*overs?|(\d{1,3})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run)|पहले\s*(\d{1,3})/i.exec(
-      question,
+    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,3})\s*overs?|(\d{1,3})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run|bane|bana)|पहले\s*(\d{1,3})|(\d{1,3})\s*over\s*me\s*kitn/i.exec(
+      q,
     );
   if (numbered) {
-    const n = Number(numbered[1] || numbered[2] || numbered[3]);
+    const n = Number(numbered[1] || numbered[2] || numbered[3] || numbered[4]);
     // ODI chips ask 30/40/50; Tests ask ~90 — never silently fall back to 6.
     if (Number.isFinite(n) && n >= 1) return Math.min(MAX_FIRST_OVERS_ASK, Math.floor(n));
   }
   // Bare "powerplay" / "first power play" → T20 default 6 (tool may refine via match type).
-  if (/power\s*play|powerplay|पावर/i.test(question)) return 6;
+  if (/power\s*play|powerplay|पावर/i.test(q)) return 6;
   return null;
 }
 
@@ -918,7 +973,16 @@ function planHistory(p: Parsed, available: Set<string>): LlmToolCall[] {
         .trim();
     if (teams) return call('get_head_to_head', { team1: clean(teams[1]), team2: clean(teams[2]) });
   }
-  if (VENUE_WORDS.test(p.question) && p.matchId) return call('get_venue_history', { matchId: p.matchId });
+  if (wantsPitchAsk(p.question)) {
+    // Prefer live Latiyal pitch/venue tool; archive venue history is a fallback only.
+    if (available.has('get_pitch_conditions')) {
+      return call('get_pitch_conditions', p.matchId ? { matchId: p.matchId } : {});
+    }
+    if (p.matchId) return call('get_venue_history', { matchId: p.matchId });
+  }
+  if (VENUE_WORDS.test(p.question) && p.matchId && !wantsPitchAsk(p.question)) {
+    return call('get_venue_history', { matchId: p.matchId });
+  }
   if (wantsPlayerHistory(p.question)) {
     const name = guessPlayerName(p.question);
     if (name) {
@@ -953,17 +1017,30 @@ export function planAskTools(
   // Dream11 / fantasy XI / "top 11 khiladi" / who will perform — before event titles / leaders.
   if (wantsFantasyXi(p.question) && available.has('suggest_fantasy_xi')) {
     const pair = guessTeamPair(p.question);
+    const oneTeam = pair ? null : guessFantasyTeam(p.question);
     const format =
       guessFormat(p.question) ??
-      (pair && /women|scorchers|heat|wbbl|wpl/i.test(`${pair[0]} ${pair[1]}`) ? 'T20' : null);
+      (pair && /women|scorchers|heat|wbbl|wpl|u19/i.test(`${pair[0]} ${pair[1]}`)
+        ? 'T20'
+        : oneTeam && /women|u19|scorchers|heat/i.test(oneTeam)
+          ? 'T20'
+          : null);
     const args: Record<string, unknown> = {};
     if (p.matchId) args.matchId = p.matchId;
     if (pair) {
       args.team1 = pair[0];
       args.team2 = pair[1];
+    } else if (oneTeam) {
+      args.team1 = oneTeam;
     }
     if (format) args.format = format;
     return [{ id: 'mock_1', name: 'suggest_fantasy_xi', arguments: JSON.stringify(args) }];
+  }
+  // Pitch / ground conditions for this match (Latiyal venue + scoring pattern).
+  if (wantsPitchAsk(p.question) && available.has('get_pitch_conditions')) {
+    const args: Record<string, unknown> = {};
+    if (p.matchId) args.matchId = p.matchId;
+    return [{ id: 'mock_1', name: 'get_pitch_conditions', arguments: JSON.stringify(args) }];
   }
   const rate = rateQuestion(p.question);
   if (rate) {
@@ -1044,31 +1121,13 @@ export function planAskTools(
     }
     if (calls.length) return calls;
   }
-  // "NZ 50 overs me kitane run nikal sakate" / projected total / target — BEFORE first-overs
-  // (otherwise "50 overs" can collide) and BEFORE archive ("nikal sakate" ≠ player name).
-  if (
-    p.matchId &&
-    available.has('project_score') &&
-    !CHASE_POSSIBLE_WORDS.test(p.question) &&
-    !LIVE_TARGET_STATUS_WORDS.test(p.question) &&
-    !FIRST_OVERS_WORDS.test(p.question) &&
-    (TARGET_WORDS.test(p.question) || PROJECT_SCORE_WORDS.test(p.question))
-  ) {
-    const teamHint = guessMentionedTeamAlias(p.question);
-    return [
-      {
-        id: 'mock_1',
-        name: 'project_score',
-        arguments: JSON.stringify({ matchId: p.matchId, ...(teamHint ? { teamHint } : {}) }),
-      },
-    ];
-  }
-  // First N overs / powerplay of THIS innings — before "next overs" (old bug: "first 6" → next 6).
+  // First N overs / "10 over me kitne run banege" — BEFORE project_score
+  // (old bug: project_score matched "N overs me kitn" and answered as a chase/target).
   const firstOvers = guessFirstOvers(p.question);
   if (
     p.matchId &&
     available.has('get_first_overs_score') &&
-    (FIRST_OVERS_WORDS.test(p.question) || firstOvers != null)
+    (FIRST_OVERS_WORDS.test(p.question) || FIRST_N_RUNS_ASK.test(p.question) || firstOvers != null)
   ) {
     const teamHint = guessMentionedTeamAlias(p.question);
     return [
@@ -1080,6 +1139,25 @@ export function planAskTools(
           overs: firstOvers ?? 6,
           ...(teamHint ? { teamHint } : {}),
         }),
+      },
+    ];
+  }
+  // "NZ 50 overs me kitane run" / projected total / target — after first-N routing.
+  if (
+    p.matchId &&
+    available.has('project_score') &&
+    !CHASE_POSSIBLE_WORDS.test(p.question) &&
+    !LIVE_TARGET_STATUS_WORDS.test(p.question) &&
+    !FIRST_OVERS_WORDS.test(p.question) &&
+    !FIRST_N_RUNS_ASK.test(p.question) &&
+    (TARGET_WORDS.test(p.question) || PROJECT_SCORE_WORDS.test(p.question))
+  ) {
+    const teamHint = guessMentionedTeamAlias(p.question);
+    return [
+      {
+        id: 'mock_1',
+        name: 'project_score',
+        arguments: JSON.stringify({ matchId: p.matchId, ...(teamHint ? { teamHint } : {}) }),
       },
     ];
   }
@@ -2704,12 +2782,96 @@ function compose(p: Parsed): string {
       lines.push(...describeUpcomingMatches(data, lang));
     } else if (name === 'get_recent_matches') {
       lines.push(...describeRecentMatches(data, lang));
+    } else if (name === 'get_pitch_conditions') {
+      const hi = lang === 'hi';
+      const teams = ((data.teams as Array<string | null> | undefined) ?? []).filter(Boolean) as string[];
+      const vs = teams.join(hi ? ' बनाम ' : ' vs ') || (hi ? 'इस मैच' : 'this match');
+      const venue = data.venue as Record<string, unknown> | undefined;
+      const venueLabel =
+        [str(venue?.name), str(venue?.city)].filter((x) => x && x !== '-').join(', ') || (hi ? 'मैदान' : 'venue');
+      const scoring = (data.scoringPattern as Record<string, unknown> | undefined) ?? {};
+      const adv = (data.advantage as Record<string, unknown> | undefined) ?? {};
+      const toss = (data.toss as Record<string, unknown> | undefined) ?? {};
+      if (!data.available) {
+        lines.push(
+          hi
+            ? `${vs} की पिच/मैदान रिपोर्ट अभी फीड में नहीं मिली। मैच खोलकर फिर पूछें।`
+            : `Pitch/venue report for ${vs} is not in the feed yet. Open the match and ask again.`,
+        );
+      } else {
+        lines.push(hi ? `• मैदान: ${venueLabel}` : `• Venue: ${venueLabel}`);
+        if (data.pitchText) lines.push(hi ? `• पिच: ${str(data.pitchText)}` : `• Pitch: ${str(data.pitchText)}`);
+        if (data.weatherText) lines.push(hi ? `• मौसम: ${str(data.weatherText)}` : `• Weather: ${str(data.weatherText)}`);
+        if (scoring.available) {
+          const lean =
+            scoring.lean === 'bat_first'
+              ? hi
+                ? 'पहले बल्लेबाजी फायदेमंद'
+                : 'favours batting first'
+              : scoring.lean === 'chase'
+                ? hi
+                  ? 'चेज़/पीछा फायदेमंद'
+                  : 'favours chasing'
+                : scoring.lean === 'even'
+                  ? hi
+                    ? 'बैट-फर्स्ट और चेज़ लगभग बराबर'
+                    : 'bat-first vs chase roughly even'
+                  : null;
+          const bits = [
+            scoring.matches != null ? (hi ? `${str(scoring.matches)} मैच` : `${str(scoring.matches)} matches`) : null,
+            scoring.averageFirstInningsScore != null
+              ? hi
+                ? `पहली पारी औसत ~${str(scoring.averageFirstInningsScore)}`
+                : `avg 1st inns ~${str(scoring.averageFirstInningsScore)}`
+              : null,
+            scoring.batFirstWins != null || scoring.chasingWins != null
+              ? hi
+                ? `बैट-फर्स्ट जीत ${str(scoring.batFirstWins ?? '-')} / चेज़ ${str(scoring.chasingWins ?? '-')}`
+                : `bat-first wins ${str(scoring.batFirstWins ?? '-')} / chase ${str(scoring.chasingWins ?? '-')}`
+              : null,
+            lean,
+          ].filter(Boolean);
+          if (bits.length) {
+            lines.push(hi ? `• वेन्यू पैटर्न: ${bits.join('; ')}.` : `• Venue pattern: ${bits.join('; ')}.`);
+          }
+        }
+        if (!data.pitchText && !data.weatherText && !scoring.available) {
+          lines.push(
+            hi
+              ? '• विस्तृत पिच टेक्स्ट अभी API में नहीं है — सिर्फ मैदान नाम मिला।'
+              : '• Detailed pitch text not in the API yet — only venue name available.',
+          );
+        }
+        if (toss.winner) {
+          lines.push(
+            hi
+              ? `• टॉस: ${str(toss.winner)}${toss.decision ? ` (${str(toss.decision)})` : ''}.`
+              : `• Toss: ${str(toss.winner)}${toss.decision ? ` (${str(toss.decision)})` : ''}.`,
+          );
+        }
+        if (adv.favouredSide) {
+          lines.push(
+            hi
+              ? `• फायदा lean: ${str(adv.favouredSide)} — ${str(adv.reason)}`
+              : `• Advantage lean: ${str(adv.favouredSide)} — ${str(adv.reason)}`,
+          );
+        } else if (adv.reason) {
+          lines.push(hi ? `• फायदा: ${str(adv.reason)}` : `• Advantage: ${str(adv.reason)}`);
+        }
+        lines.push(
+          hi
+            ? 'अनुमान है (Latiyal पिच/वेन्यू डेटा) — मैच का नतीजा तय नहीं।'
+            : 'Estimate from Latiyal pitch/venue data — not a guaranteed match result.',
+        );
+      }
     } else if (name === 'suggest_fantasy_xi') {
       const teams = (data.teams as Array<string | null> | undefined) ?? [];
       const vs = teams.filter(Boolean).join(lang === 'hi' ? ' बनाम ' : ' vs ') || 'this match';
       const xi = (data.suggestedXi as Array<Record<string, unknown>> | undefined) ?? [];
       const source = str(data.source);
-      const formAsk = FIXTURE_PLAYER_FORM_WORDS.test(p.question) || /chalega|top\s+(?:5\s+)?(?:batter|player)/i.test(p.question);
+      const formAsk =
+        FIXTURE_PLAYER_FORM_WORDS.test(p.question) ||
+        /chalega|top\s+(?:5\s+)?(?:batter|player)|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट/i.test(p.question);
       if (!data.available || xi.length === 0) {
         lines.push(
           lang === 'hi'
@@ -2717,10 +2879,16 @@ function compose(p: Parsed): string {
             : `Could not build a Dream11/XI for ${vs} yet — open the match or name both teams. When Playing XI is published it will come from the live API.`,
         );
       } else if (formAsk) {
+        const src = str(data.source);
+        const fromLive = /scorecard|live|playing_xi|squad/i.test(src);
         lines.push(
           lang === 'hi'
-            ? `${vs} — पुराने स्कोर/फॉर्म से टॉप पिक्स (अनुमान, कैलकुलेशन जैसा):`
-            : `${vs} — top picks from recent archive form (estimate):`,
+            ? fromLive
+              ? `${vs} — लाइव स्कोरकार्ड/XI से टॉप पॉइंट lean (अनुमान):`
+              : `${vs} — पुराने स्कोर/फॉर्म से टॉप पिक्स (अनुमान, कैलकुलेशन जैसा):`
+            : fromLive
+              ? `${vs} — top fantasy-point leans from live scorecard/XI (estimate):`
+              : `${vs} — top picks from recent archive form (estimate):`,
         );
         xi.slice(0, 5).forEach((row, i) => {
           const why = row.reason ? ` — ${str(row.reason)}` : '';

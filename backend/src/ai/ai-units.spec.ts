@@ -636,6 +636,10 @@ describe('planAskTools', () => {
     expect(planAskTools('How many runs in the next 6 overs?', '15131', tools, { strict: true })[0]?.name).toBe(
       'project_next_overs',
     );
+    // "10 over me kitne run banege" must NOT go to project_score chase math.
+    const ten = planAskTools('10 over me kitne run banege', '15136', tools, { strict: true });
+    expect(ten[0]?.name).toBe('get_first_overs_score');
+    expect(JSON.parse(ten[0]!.arguments).overs).toBe(10);
   });
 
   it('routes NZ 50-over Hinglish asks to project_score, not Cricsheet player history', () => {

@@ -3,6 +3,7 @@ import {
   classifyFormat,
   completedWholeOvers,
   generalSuggestions,
+  matchOversCompleted,
   matchSuggestions,
   nextFirstOversTarget,
 } from './ai-suggestions';
@@ -49,6 +50,9 @@ describe('ai-suggestions', () => {
     expect(classifyFormat('T20')).toBe('T20');
     expect(classifyFormat('ODI')).toBe('ODI');
     expect(classifyFormat('Test')).toBe('Test');
+    expect(classifyFormat('5day')).toBe('Test');
+    expect(classifyFormat('Test Match')).toBe('Test');
+    expect(classifyFormat('MDM')).toBe('Test');
   });
 
   it('returns general chips without a match', () => {
@@ -112,7 +116,29 @@ describe('ai-suggestions', () => {
     expect(nextFirstOversTarget('ODI', 28, true)).toBe(30);
     expect(nextFirstOversTarget('ODI', 30, true)).toBeNull();
     expect(nextFirstOversTarget('Test', 0, false)).toBe(5);
+    expect(nextFirstOversTarget('Test', 5, false)).toBe(10);
+    expect(nextFirstOversTarget('Test', 8, false)).toBe(10);
     expect(nextFirstOversTarget('Test', 12, false)).toBe(15);
+  });
+
+  it('Test 5-over slots: after 8 overs the chip is first 10, not first 5', () => {
+    expect(matchOversCompleted(baseMatch({ overs: null, innings: [{ inning: 1, teamSportmonksId: 1, score: 24, wickets: 0, overs: 8.2 }] }))).toBe(8);
+    expect(completedWholeOvers('8.4')).toBe(8);
+
+    const res = matchSuggestions(
+      baseMatch({
+        matchType: '5day',
+        overs: 8.2,
+        score: 28,
+        wickets: 0,
+        innings: [{ inning: 1, teamSportmonksId: 1, score: 28, wickets: 0, overs: 8.2 }],
+      }),
+      'hi',
+    );
+    expect(res.format).toBe('Test');
+    const text = res.questions.map((q) => q.question).join(' | ');
+    expect(text).toMatch(/पहले 10 ओवर/);
+    expect(text).not.toMatch(/पहले 5 ओवर/);
   });
 
   it('chase chips drop RRR/target/need/next-overs and keep strong position + batter', () => {

@@ -9,6 +9,7 @@ const ALL = new Set([
   'get_recent_commentary',
   'get_win_probability',
   'get_toss_prediction',
+  'get_pitch_conditions',
   'project_score',
   'project_next_overs',
   'get_first_overs_score',
@@ -18,6 +19,7 @@ const ALL = new Set([
   'suggest_fantasy_xi',
   'get_head_to_head',
   'get_live_matches',
+  'get_venue_history',
 ]);
 
 const base = (intent: AiIntentResult['intent'], extra: Partial<AiIntentResult> = {}): AiIntentResult => ({
@@ -95,6 +97,17 @@ describe('intentToToolCalls', () => {
 
   it('returns no tools for out_of_domain', () => {
     expect(intentToToolCalls(base('out_of_domain', { domain: 'other' }), 'weather?', null, ALL)).toEqual([]);
+  });
+
+  it('maps pitch_conditions to get_pitch_conditions', () => {
+    const calls = intentToToolCalls(
+      base('pitch_conditions', { needsMatch: true }),
+      "pitch condition for today's match",
+      '61521',
+      ALL,
+    );
+    expect(calls[0]?.name).toBe('get_pitch_conditions');
+    expect(JSON.parse(calls[0]!.arguments)).toEqual({ matchId: '61521' });
   });
 
   it('treats project_score + overs as project_next_overs', () => {
