@@ -1686,7 +1686,7 @@ export function createPredictionTools(
           match.battingTeamSportmonksId === hinted.sportmonksId &&
           score != null &&
           overs != null &&
-          (overs >= limit - 0.05 || (wickets != null && wickets >= 10));
+          ((limit != null && overs >= limit - 0.05) || (wickets != null && wickets >= 10));
         if ((completedDone && completedScore != null) || liveDoneForHint) {
           const actual = completedDone && completedScore != null ? completedScore : score!;
           const actualOvers = completedDone && completedOvers != null ? completedOvers : overs;
