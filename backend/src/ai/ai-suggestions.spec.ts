@@ -69,7 +69,13 @@ describe('ai-suggestions', () => {
   });
 
   it('1st innings chips drop projected/20-over duplicates and stay at 6', () => {
-    const res = matchSuggestions(baseMatch({ overs: 12.3 }), 'en');
+    const res = matchSuggestions(
+      baseMatch({
+        overs: 12.3,
+        innings: [{ inning: 1, teamSportmonksId: 1, score: 60, wickets: 1, overs: 12.3 }],
+      }),
+      'en',
+    );
     expect(res.phase).toBe('first_innings');
     expect(res.format).toBe('ODI');
     expect(res.questions).toHaveLength(6);
@@ -121,24 +127,29 @@ describe('ai-suggestions', () => {
     expect(nextFirstOversTarget('Test', 12, false)).toBe(15);
   });
 
-  it('Test 5-over slots: after 8 overs the chip is first 10, not first 5', () => {
+  it('Test 5-over slots: once 5 overs are complete the chip is first 10, not first 5', () => {
     expect(matchOversCompleted(baseMatch({ overs: null, innings: [{ inning: 1, teamSportmonksId: 1, score: 24, wickets: 0, overs: 8.2 }] }))).toBe(8);
     expect(completedWholeOvers('8.4')).toBe(8);
+    expect(nextFirstOversTarget('Test', 4, false)).toBe(5);
+    expect(nextFirstOversTarget('Test', 5, false)).toBe(10);
+    expect(nextFirstOversTarget('Test', 5.0, false)).toBe(10);
 
-    const res = matchSuggestions(
-      baseMatch({
-        matchType: '5day',
-        overs: 8.2,
-        score: 28,
-        wickets: 0,
-        innings: [{ inning: 1, teamSportmonksId: 1, score: 28, wickets: 0, overs: 8.2 }],
-      }),
-      'hi',
-    );
-    expect(res.format).toBe('Test');
-    const text = res.questions.map((q) => q.question).join(' | ');
-    expect(text).toMatch(/पहले 10 ओवर/);
-    expect(text).not.toMatch(/पहले 5 ओवर/);
+    for (const overs of [5, 5.0, 5.1, 8.2]) {
+      const res = matchSuggestions(
+        baseMatch({
+          matchType: '5day',
+          overs,
+          score: 28,
+          wickets: 0,
+          innings: [{ inning: 1, teamSportmonksId: 1, score: 28, wickets: 0, overs }],
+        }),
+        'hi',
+      );
+      expect(res.format).toBe('Test');
+      const text = res.questions.map((q) => q.question).join(' | ');
+      expect(text, `overs=${overs}`).toMatch(/पहले 10 ओवर/);
+      expect(text, `overs=${overs}`).not.toMatch(/पहले 5 ओवर/);
+    }
   });
 
   it('chase chips drop RRR/target/need/next-overs and keep strong position + batter', () => {

@@ -50,17 +50,21 @@ export function completedWholeOvers(overs: number | string | null | undefined): 
 }
 
 /**
- * Overs for milestone chips: prefer top-level match.overs; if missing, use current innings.
- * Avoids stuck "first 5" Test chips when live overs only sit on innings[].
+ * Overs for milestone chips: max of top-level match.overs and current innings.
+ * Avoids stuck "first 5" when one field is stale/0 and the other already shows 5+.
  */
 export function matchOversCompleted(match: MatchDto): number {
-  if (match.overs != null) return completedWholeOvers(match.overs);
+  const top = match.overs != null ? completedWholeOvers(match.overs) : null;
   const innings = match.innings ?? [];
-  if (innings.length === 0) return 0;
-  const current =
-    (match.currentInning != null ? innings.find((i) => i.inning === match.currentInning) : null) ??
-    innings[innings.length - 1];
-  return completedWholeOvers(current?.overs);
+  let fromInnings: number | null = null;
+  if (innings.length > 0) {
+    const current =
+      (match.currentInning != null ? innings.find((i) => i.inning === match.currentInning) : null) ??
+      innings[innings.length - 1];
+    if (current?.overs != null) fromInnings = completedWholeOvers(current.overs);
+  }
+  if (top != null && fromInnings != null) return Math.max(top, fromInnings);
+  return top ?? fromInnings ?? 0;
 }
 
 /**
@@ -68,6 +72,8 @@ export function matchOversCompleted(match: MatchDto): number {
  * T20: 6 (powerplay) → 10 → 15 → 20 (chase stops at 15).
  * ODI: 10 → 15 → … → 50 (chase stops at 30).
  * Test: 5 → 10 → 15 → … (every 5).
+ * Once a milestone is complete (oversCompleted >= N), advance to the next slot
+ * (e.g. Test at 5.0 ov → chip "first 10", never "first 5").
  */
 export function nextFirstOversTarget(
   format: SuggestionFormat,
@@ -87,8 +93,11 @@ export function nextFirstOversTarget(
   } else {
     steps = chase ? [6, 10, 15] : [6, 10, 15, 20];
   }
+  const done = Math.max(0, Math.floor(oversCompleted));
   for (const n of steps) {
-    if (oversCompleted < n) return n;
+    // Milestone reached → skip (5 complete ⇒ next is 10, not 5).
+    if (done >= n) continue;
+    return n;
   }
   return null;
 }
