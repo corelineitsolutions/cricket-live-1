@@ -1569,6 +1569,30 @@ export function createPredictionTools(
       };
       const pairHit = (raw: Record<string, unknown>, a: string, b: string) => sideHit(raw, a) && sideHit(raw, b);
 
+      let listTeamAId: number | null = null;
+      let listTeamBId: number | null = null;
+      let listMatchType: string | null = null;
+
+      const applyListHit = (hit: { id: number; raw: Record<string, unknown> }) => {
+        resolvedMatchId = String(hit.id);
+        const toss = typeof hit.raw.toss === 'string' ? hit.raw.toss.trim() : '';
+        if (toss) homeTossNote = toss;
+        const a =
+          (typeof hit.raw.team_a === 'string' && hit.raw.team_a.trim()) ||
+          (typeof hit.raw.team_a_short === 'string' && hit.raw.team_a_short.trim()) ||
+          null;
+        const b =
+          (typeof hit.raw.team_b === 'string' && hit.raw.team_b.trim()) ||
+          (typeof hit.raw.team_b_short === 'string' && hit.raw.team_b_short.trim()) ||
+          null;
+        if (a && b) teams = [a, b];
+        const aId = num(hit.raw.team_a_id ?? hit.raw.teamAId ?? hit.raw.team_a_ids);
+        const bId = num(hit.raw.team_b_id ?? hit.raw.teamBId ?? hit.raw.team_b_ids);
+        if (aId != null) listTeamAId = aId;
+        if (bId != null) listTeamBId = bId;
+        if (typeof hit.raw.match_type === 'string') listMatchType = hit.raw.match_type;
+      };
+
       // Toss asks are usually pre-match — upcoming first, then live (if toss already done).
       if (!resolvedMatchId && team1 && team2) {
         for (const endpoint of ['upcomingMatches', 'liveMatchList', 'recentMatches'] as const) {
@@ -1576,9 +1600,7 @@ export function createPredictionTools(
             const feed = await feeds.get(endpoint, {});
             const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => pairHit(m.raw, team1, team2));
             if (hit) {
-              resolvedMatchId = String(hit.id);
-              const toss = typeof hit.raw.toss === 'string' ? hit.raw.toss.trim() : '';
-              if (toss) homeTossNote = toss;
+              applyListHit(hit);
               break;
             }
           } catch {
@@ -1593,6 +1615,38 @@ export function createPredictionTools(
           teams = [match.localTeam.name ?? 'Team A', match.visitorTeam.name ?? 'Team B'];
         } catch {
           match = null;
+        }
+        // Upcoming-only ids: not in live/DB — resolve from Latiyal lists by match_id.
+        if (!match) {
+          const want = Number(resolvedMatchId);
+          for (const endpoint of ['upcomingMatches', 'liveMatchList', 'recentMatches'] as const) {
+            try {
+              const feed = await feeds.get(endpoint, {});
+              const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => m.id === want);
+              if (hit) {
+                applyListHit(hit);
+                break;
+              }
+            } catch {
+              /* optional */
+            }
+          }
+        }
+      }
+
+      // matchId failed/missing but chip named MIE या SW — resolve by team pair.
+      if (!match && !teams.length && team1 && team2) {
+        for (const endpoint of ['upcomingMatches', 'liveMatchList', 'recentMatches'] as const) {
+          try {
+            const feed = await feeds.get(endpoint, {});
+            const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => pairHit(m.raw, team1, team2));
+            if (hit) {
+              applyListHit(hit);
+              break;
+            }
+          } catch {
+            /* optional */
+          }
         }
       }
 
@@ -1664,10 +1718,85 @@ export function createPredictionTools(
         }
       };
 
-      if (!resolvedMatchId || !match) {
-        // Still try last-5 toss history when only team names are known.
-        if (team1 && team2) {
-          const recentTossStack = await loadRecentTossStack(team1, team2);
+      const sideA = teams[0] ?? team1 ?? null;
+      const sideB = teams[1] ?? team2 ?? null;
+      const matchTeams = [sideA, sideB].filter(Boolean) as string[];
+
+      // Upcoming fixtures often have no live/DB MatchDto — still answer from list + history.
+      if (!match) {
+        if (resolvedMatchId) {
+          const stubTeams = matchTeams.length === 2 ? matchTeams : ['Team A', 'Team B'];
+          const stub = {
+            matchId: Number(resolvedMatchId) || 0,
+            localTeam: {
+              sportmonksId: listTeamAId,
+              name: stubTeams[0]!,
+              shortName: null,
+              imageUrl: null,
+            },
+            visitorTeam: {
+              sportmonksId: listTeamBId,
+              name: stubTeams[1]!,
+              shortName: null,
+              imageUrl: null,
+            },
+            matchType: listMatchType,
+            note: null,
+          } as MatchDto;
+          for (const endpoint of ['matchInfo', 'liveMatch'] as const) {
+            try {
+              const feed = await feeds.get(endpoint, { match_id: resolvedMatchId });
+              const tossed = parseTossResult(feed.data, stub);
+              if (tossed.tossComplete) {
+                return {
+                  matchId: resolvedMatchId,
+                  matchTeams: stubTeams,
+                  available: true,
+                  kind: 'toss',
+                  tossComplete: true,
+                  tossWinner: tossed.tossWinner,
+                  tossDecision: tossed.tossDecision,
+                  teams: [],
+                  lean: tossed.tossWinner,
+                  note: 'Toss has already happened (from Latiyal match info / live feed).',
+                  stale: feed.stale,
+                  rawShape: endpoint,
+                };
+              }
+            } catch {
+              /* try next */
+            }
+          }
+          if (listTeamAId != null && listTeamBId != null) {
+            try {
+              const feed = await feeds.get('tossComparisonByTeamId', {
+                team_a_id: String(listTeamAId),
+                team_b_id: String(listTeamBId),
+                match_type: latiyalTeamMatchTypeParam(listMatchType),
+              });
+              const parsed = parseTossComparison(feed.data, stub);
+              const recentTossStack = sideA && sideB ? await loadRecentTossStack(sideA, sideB) : [];
+              if (parsed.available) {
+                return {
+                  matchId: resolvedMatchId,
+                  matchTeams: stubTeams,
+                  kind: 'toss',
+                  tossComplete: false,
+                  tossWinner: null,
+                  tossDecision: null,
+                  stale: feed.stale,
+                  rawShape: 'tossComparisonByTeamId',
+                  recentTossStack: recentTossStack.length ? recentTossStack : undefined,
+                  ...parsed,
+                };
+              }
+            } catch {
+              /* fall through to stack */
+            }
+          }
+        }
+        if (sideA && sideB) {
+          const recentTossStack = await loadRecentTossStack(sideA, sideB);
           if (recentTossStack.length > 0) {
             const counts = new Map<string, number>();
             for (const row of recentTossStack) {
@@ -1683,8 +1812,8 @@ export function createPredictionTools(
               }
             }
             return {
-              matchId: null,
-              matchTeams: [team1, team2],
+              matchId: resolvedMatchId,
+              matchTeams: [sideA, sideB],
               available: true,
               kind: 'toss',
               tossComplete: false,
@@ -1693,10 +1822,23 @@ export function createPredictionTools(
               teams: [],
               lean,
               recentTossStack,
-              note: `No live/upcoming fixture found — showing last ${recentTossStack.length} toss results between these sides.`,
+              note: `Toss pending — last ${recentTossStack.length} meetings' toss results (upcoming fixture).`,
               rawShape: 'recent_toss_stack',
             };
           }
+          return {
+            matchId: resolvedMatchId,
+            matchTeams: [sideA, sideB],
+            available: true,
+            kind: 'toss',
+            tossComplete: false,
+            tossWinner: null,
+            tossDecision: null,
+            teams: [],
+            lean: null,
+            note: `टॉस अभी बाकी है (${sideA} vs ${sideB}). पुराना टॉस डेटा फीड में नहीं मिला — सिक्का किसी का भी हो सकता है।`,
+            rawShape: 'upcoming_no_history',
+          };
         }
         return {
           matchId: resolvedMatchId,
@@ -1761,8 +1903,8 @@ export function createPredictionTools(
       const recentTossStack = await loadRecentTossStack(teams[0] ?? team1 ?? '', teams[1] ?? team2 ?? '');
 
       // 2) Historical toss comparison between the two teams
-      const aId = match.localTeam.sportmonksId;
-      const bId = match.visitorTeam.sportmonksId;
+      const aId = match.localTeam.sportmonksId ?? listTeamAId;
+      const bId = match.visitorTeam.sportmonksId ?? listTeamBId;
       if (aId == null || bId == null) {
         if (recentTossStack.length > 0) {
           return {

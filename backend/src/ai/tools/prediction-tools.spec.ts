@@ -693,6 +693,64 @@ describe('prediction tools', () => {
     });
   });
 
+  it('resolves upcoming toss by matchId from upcoming list when getMatch 404s', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'upcomingMatches') {
+          return {
+            endpoint,
+            data: [
+              {
+                match_id: 99001,
+                team_a: 'MI Emirates',
+                team_b: 'Sharjah Warriors',
+                team_a_short: 'MIE',
+                team_b_short: 'SW',
+                team_a_id: 11,
+                team_b_id: 12,
+                match_type: 'T20',
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        if (endpoint === 'tossComparisonByTeamId') {
+          return {
+            endpoint,
+            data: { team_a_toss_win: 7, team_a_toss_per: 58, team_b_toss_win: 5, team_b_toss_per: 42 },
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        if (endpoint === 'recentMatches') {
+          return { endpoint, data: [], message: null, updatedAt: null, stale: false };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const matches = {
+      getMatch: vi.fn(async () => {
+        throw Object.assign(new Error('not found'), { status: 404 });
+      }),
+    } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const toss = await registry.execute(
+      'get_toss_prediction',
+      JSON.stringify({ matchId: '99001', team1: 'MI Emirates', team2: 'Sharjah Warriors' }),
+    );
+    expect(toss.ok).toBe(true);
+    expect(toss.data).toMatchObject({
+      available: true,
+      kind: 'toss',
+      tossComplete: false,
+      lean: 'MI Emirates',
+      rawShape: 'tossComparisonByTeamId',
+    });
+  });
+
   it('resolves team1/team2 from live list and names the toss winner', async () => {
     const feeds = {
       get: vi.fn(async (endpoint: string) => {

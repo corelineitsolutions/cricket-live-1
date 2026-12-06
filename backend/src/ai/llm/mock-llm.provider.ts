@@ -198,7 +198,7 @@ const TOP_FORMAT_PLAYERS_WORDS =
 
 /** Require separators with spaces so "huva" does not match as "hu"+"v"+"a". */
 const TEAM_PAIR_RE =
-  /([A-Za-z][\w.'-]{0,24})\s+(?:vs\.?|v|versus|बनाम|व|और|aur)\s+([A-Za-z][\w.'-]{0,24})/i;
+  /([A-Za-z][\w.'-]{0,24})\s+(?:vs\.?|v|versus|बनाम|व|और|aur|या|or)\s+([A-Za-z][\w.'-]{0,24})/i;
 
 const TEAM_CODE_EXPAND: Record<string, string> = {
   sl: 'Sri Lanka',
@@ -1215,20 +1215,18 @@ export function planAskTools(
   if (wantsPersonalBio(p.question)) {
     return [];
   }
-  // Toss without needing an open match: resolve via matchId or named teams (never recent-results).
+  // Toss without needing an open match: resolve via matchId and/or named teams (never recent-results).
+  // Always attach team pair when present — upcoming matchId often 404s on getMatch.
   if (TOSS_WORDS.test(p.question) && available.has('get_toss_prediction')) {
-    if (p.matchId) {
-      return [{ id: 'mock_1', name: 'get_toss_prediction', arguments: JSON.stringify({ matchId: p.matchId }) }];
-    }
     const pair = guessTeamPair(p.question);
-    if (pair) {
-      return [
-        {
-          id: 'mock_1',
-          name: 'get_toss_prediction',
-          arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
-        },
-      ];
+    if (p.matchId || pair) {
+      const args: Record<string, unknown> = {};
+      if (p.matchId) args.matchId = p.matchId;
+      if (pair) {
+        args.team1 = pair[0];
+        args.team2 = pair[1];
+      }
+      return [{ id: 'mock_1', name: 'get_toss_prediction', arguments: JSON.stringify(args) }];
     }
     if (available.has('get_live_matches')) {
       return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
@@ -2592,11 +2590,17 @@ function compose(p: Parsed): string {
             ? str(data.note) || 'टॉस अनुमान उपलब्ध नहीं — सिक्का किसी का भी हो सकता है।'
             : str(data.note) || 'No toss outlook — coin toss could go either way.',
         );
+      } else if (data.lean) {
+        lines.push(
+          lang === 'hi'
+            ? `टॉस बाकी है। पुराने फॉर्म से रुझान: ${str(data.lean)}. गारंटी नहीं।`
+            : `Toss pending. Historical lean: ${str(data.lean)}. Not a guarantee.`,
+        );
       } else {
         lines.push(
           lang === 'hi'
-            ? `टॉस बाकी है। पुराने फॉर्म से रुझान: ${str(data.lean ?? 'साफ नहीं')}. गारंटी नहीं।`
-            : `Toss pending. Historical lean: ${str(data.lean ?? 'unclear')}. Not a guarantee.`,
+            ? str(data.note) || 'टॉस अभी बाकी है — सिक्का किसी का भी हो सकता है।'
+            : str(data.note) || 'Toss still pending — coin toss could go either way.',
         );
       }
       const stack = Array.isArray(data.recentTossStack)

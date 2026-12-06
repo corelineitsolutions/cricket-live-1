@@ -526,6 +526,13 @@ describe('planAskTools', () => {
     expect(planAskTools('toss kon jeeta hai', '14193', available, { strict: true })[0]?.name).toBe(
       'get_toss_prediction',
     );
+    const chipToss = planAskTools('टॉस कौन जीत सकता है, MIE या SW?', '99001', available, { strict: true });
+    expect(chipToss[0]?.name).toBe('get_toss_prediction');
+    expect(JSON.parse(chipToss[0]!.arguments)).toMatchObject({
+      matchId: '99001',
+      team1: 'MI Emirates',
+      team2: 'Sharjah Warriors',
+    });
     expect(planAskTools('match kon jit sakta', '14193', available, { strict: true })[0]?.name).toBe(
       'get_win_probability',
     );
