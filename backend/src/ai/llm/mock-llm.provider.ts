@@ -127,9 +127,9 @@ const EVENT_PHASE_WORDS =
 const PERSONAL_BIO_WORDS =
   /\b(?:child|children|son|daughter|wife|husband|spouse|birthday|born|age|family|baccha|bachcha|beta|beti|patni|pati|बीवी|बेटा|बेटी|बच्चे|पत्नी|शादी)\b|child(?:ren)?\s*(?:ka|ke|ki)?\s*naam|wife(?:'?s)?\s*name|son(?:'?s)?\s*name/i;
 const TOSS_WORDS =
-  /\btoss\b|टॉस|toss\s+kon|kon\s+.*\btoss|toss\s+jit|jit\s+.*\btoss|who\s+(?:will\s+)?win\s+the\s+toss|toss\s+kon\s+jit/i;
+  /\btoss\b|टॉस|toss\s+kon|kon\s+.*\btoss|toss\s+jit|jit\s+.*\btoss|who\s+(?:will\s+)?win\s+the\s+toss|toss\s+kon\s+jit|how\s+win\s+toss/i;
 const WIN_PROB_WORDS =
-  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+kon\s+jit|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|जीत(?:ने)?\s*की\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|कौन\s*जीत\s*सक/i;
+  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+kon\s+jit|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|जीत(?:ने)?\s*की\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+jit|yah\s+match.{0,20}jit|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
 /** "Target chase ho sakata / run ho sakate kya" — AllCric-style chase outlook (not dry target line). */
 const CHASE_POSSIBLE_WORDS =
   /(?:target\s+)?chase\s+ho\s+saka?t[aei]?|chase\s+(?:ho\s+)?saka?t[aei]?|kya\s+chase|can\s+(?:they|we)\s+chase|chase\s+possible|possible\s+to\s+chase|run\s+ho\s+saka?t[aei]?|runs?\s+ho\s+saka?t[aei]?|ban\s+jayega\s+kya|jeet\s+saka?t[aei]?|win\s+ho\s+saka?t[aei]?|chase\s+kar\s+saka?t[aei]?|kya\s+ban\s+saka?t[aei]?|possible\s+hai\s+kya|mushkil\s+hai\s+kya/i;
@@ -237,6 +237,15 @@ const TEAM_CODE_EXPAND: Record<string, string> = {
   'inda w': 'India A Women',
   'enga-w': 'England A Women',
   'enga w': 'England A Women',
+  nep: 'Nepal',
+  nepal: 'Nepal',
+  uga: 'Uganda',
+  uganda: 'Uganda',
+  nam: 'Namibia',
+  namibia: 'Namibia',
+  mi: 'Mumbai Indians',
+  charger: 'Chargers',
+  chargers: 'Chargers',
 };
 
 function expandAskTeam(raw: string): string {
@@ -281,11 +290,20 @@ export function wantsTossAsk(question: string): boolean {
   return TOSS_WORDS.test(normalizeAskQuestion(question));
 }
 
+/** Match-winner / who wins (never toss). */
+export function wantsWinAsk(question: string): boolean {
+  const q = normalizeAskQuestion(question);
+  if (TOSS_WORDS.test(q)) return false;
+  return WIN_PROB_WORDS.test(q) || MATCH_POSITION_WORDS.test(q);
+}
+
 /** True for Dream11 / expert XI style asks (not pure fantasy rules). */
 export function wantsFantasyXi(question: string): boolean {
   const q = normalizeAskQuestion(question);
   // Rules meta (WK count / points) must stay on curated knowledge answers.
   if (FANTASY_RULES_WORDS.test(q)) return false;
+  // "kaun jitega / match kon jeetega" is match-win, not Dream11.
+  if (wantsWinAsk(q) && !FANTASY_XI_WORDS.test(q)) return false;
   if (FANTASY_XI_WORDS.test(q)) return true;
   // "konsa player chalega" / fixture top batters — form XI when a pair (or open match) is in play.
   // Keep bare "top players in T20" on ICC rankings (no team pair).
@@ -1014,7 +1032,35 @@ export function planAskTools(
 ): LlmToolCall[] {
   const question = normalizeAskQuestion(questionRaw);
   const p: Parsed = { question, matchId, lang: 'en', toolMessages: [] };
+  // Match-winner BEFORE fantasy/toss — "kon jitega" must never become toss or Dream11.
+  if (wantsWinAsk(p.question) && (available.has('get_win_probability') || available.has('get_match'))) {
+    if (p.matchId) {
+      const calls: LlmToolCall[] = [];
+      if (available.has('get_match')) {
+        calls.push({ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) });
+      }
+      if (available.has('get_win_probability')) {
+        calls.push({
+          id: `mock_${calls.length + 1}`,
+          name: 'get_win_probability',
+          arguments: JSON.stringify({ matchId: p.matchId }),
+        });
+      }
+      if (calls.length) return calls;
+    }
+    const pair = guessTeamPair(p.question);
+    if (pair && available.has('get_win_probability')) {
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_win_probability',
+          arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
+        },
+      ];
+    }
+  }
   // Dream11 / fantasy XI / "top 11 khiladi" / who will perform — before event titles / leaders.
+  // Toss + fantasy are usually pre-match; prefer upcoming fixture resolution inside the tools.
   if (wantsFantasyXi(p.question) && available.has('suggest_fantasy_xi')) {
     const pair = guessTeamPair(p.question);
     const oneTeam = pair ? null : guessFantasyTeam(p.question);
@@ -1082,27 +1128,7 @@ export function planAskTools(
     }
     return calls;
   }
-  // Toss handled earlier (with or without matchId).
-  // Win% + match state together so empty feed still gets a score/RRR narrative.
-  if (
-    p.matchId &&
-    !TOSS_WORDS.test(p.question) &&
-    (WIN_PROB_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question)) &&
-    (available.has('get_win_probability') || available.has('get_match'))
-  ) {
-    const calls: LlmToolCall[] = [];
-    if (available.has('get_match')) {
-      calls.push({ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) });
-    }
-    if (available.has('get_win_probability')) {
-      calls.push({
-        id: `mock_${calls.length + 1}`,
-        name: 'get_win_probability',
-        arguments: JSON.stringify({ matchId: p.matchId }),
-      });
-    }
-    if (calls.length) return calls;
-  }
+  // Win% already handled near the top (before fantasy/toss).
   // Overs left / last N overs of THIS innings — live match tools only.
   if (p.matchId && OVERS_LEFT_WORDS.test(p.question) && available.has('get_match')) {
     return [{ id: 'mock_1', name: 'get_match', arguments: JSON.stringify({ matchId: p.matchId }) }];
@@ -1231,7 +1257,8 @@ export function planAskTools(
     return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
   }
   // Finished fixture asks: "kal SL vs Pak", "how win SL vs pak match" — never event_titles / needs_match.
-  if (available.has('get_recent_matches') && !TOSS_WORDS.test(p.question)) {
+  // Do not steal live "kaun jitega" match-win asks (those use get_win_probability).
+  if (available.has('get_recent_matches') && !TOSS_WORDS.test(p.question) && !wantsWinAsk(p.question)) {
     const pair = guessTeamPair(p.question);
     const wantsRecent =
       RECENT_MATCH_WORDS.test(p.question) ||
@@ -2571,6 +2598,22 @@ function compose(p: Parsed): string {
             ? `टॉस बाकी है। पुराने फॉर्म से रुझान: ${str(data.lean ?? 'साफ नहीं')}. गारंटी नहीं।`
             : `Toss pending. Historical lean: ${str(data.lean ?? 'unclear')}. Not a guarantee.`,
         );
+      }
+      const stack = Array.isArray(data.recentTossStack)
+        ? (data.recentTossStack as Array<Record<string, unknown>>)
+        : [];
+      if (stack.length > 0) {
+        lines.push(lang === 'hi' ? 'पिछले मुकाबलों का टॉस:' : 'Recent meetings — toss:');
+        for (const row of stack.slice(0, 5)) {
+          const when = str(row.date);
+          const who = str(row.tossWinner) || str(row.tossText);
+          const fx = str(row.fixture);
+          lines.push(
+            lang === 'hi'
+              ? `• ${when ? `${when}: ` : ''}${fx}${who ? ` — टॉस ${who}` : ''}`
+              : `• ${when ? `${when}: ` : ''}${fx}${who ? ` — toss ${who}` : ''}`,
+          );
+        }
       }
     } else if (name === 'project_score') {
       if (!data.available) {

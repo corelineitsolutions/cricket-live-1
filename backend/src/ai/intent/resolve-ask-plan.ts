@@ -8,6 +8,7 @@ import {
   wantsPersonalBio,
   wantsPitchAsk,
   wantsTossAsk,
+  wantsWinAsk,
 } from '../llm/mock-llm.provider';
 import { AiIntentClassifier } from './ai-intent-classifier';
 import { intentToToolCalls } from './intent-to-tools';
@@ -63,8 +64,8 @@ export function shouldPreferIntentClassifier(question: string): boolean {
   // Clear live projection / target / next-overs with a match open — skip classifier.
   if (isLiveMatchQuestion(q)) return false;
 
-  // Personal bio → empty deterministic plan → DeepSeek; toss → get_toss_prediction / live list.
-  if (wantsPersonalBio(q) || wantsTossAsk(q) || wantsPitchAsk(q)) return false;
+  // Personal bio → empty deterministic plan → DeepSeek; toss/win/pitch → live tools.
+  if (wantsPersonalBio(q) || wantsTossAsk(q) || wantsWinAsk(q) || wantsPitchAsk(q)) return false;
 
   // Clear archive tournament winner / leaders / fixtures / fantasy XI — keep deterministic.
   if (wantsFantasyXi(q)) return false;

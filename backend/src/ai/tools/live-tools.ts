@@ -292,6 +292,18 @@ export function expandTeamAlias(team: string): string[] {
     'inda-w': ['india a women', 'india women a', 'inda-w', 'inda w'],
     'india a women': ['india a women', 'india women a', 'inda-w'],
     'enga-w': ['england a women', 'england women a', 'enga-w', 'enga w'],
+    nep: ['nepal', 'nep'],
+    nepal: ['nepal', 'nep'],
+    uga: ['uganda', 'uga'],
+    uganda: ['uganda', 'uga'],
+    nam: ['namibia', 'nam'],
+    namibia: ['namibia', 'nam'],
+    ita: ['italy', 'ita'],
+    italy: ['italy', 'ita'],
+    mi: ['mumbai indians', 'mi'],
+    'mumbai indians': ['mumbai indians', 'mi'],
+    charger: ['gujarat titans', 'chargers', 'deccan chargers', 'gt'],
+    chargers: ['gujarat titans', 'chargers', 'deccan chargers', 'gt'],
   };
   const key = t.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
   const compact = key.replace(/[\s-]/g, '');

@@ -81,8 +81,14 @@ export function intentToToolCalls(
     }
     case 'required_run_rate':
       return matchId && has('get_match') ? [call('intent_1', 'get_match', { matchId })] : [];
-    case 'win_probability':
-      return matchId && has('get_win_probability') ? [call('intent_1', 'get_win_probability', { matchId })] : [];
+    case 'win_probability': {
+      if (!has('get_win_probability')) return [];
+      if (matchId) return [call('intent_1', 'get_win_probability', { matchId })];
+      if (p.team1 && p.team2) {
+        return [call('intent_1', 'get_win_probability', { team1: p.team1, team2: p.team2 })];
+      }
+      return [];
+    }
     case 'toss_prediction': {
       if (!has('get_toss_prediction')) return [];
       if (matchId) return [call('intent_1', 'get_toss_prediction', { matchId })];

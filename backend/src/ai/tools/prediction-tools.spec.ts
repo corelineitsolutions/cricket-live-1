@@ -19,6 +19,7 @@ import {
   parseMatchProbHistory,
   parseTossComparison,
   parseTossResult,
+  parseTossText,
   pitchTeamAdvantage,
   powerplayOversFor,
   projectInningsScore,
@@ -461,6 +462,16 @@ describe('prediction helpers', () => {
       tossWinner: 'India',
       tossDecision: 'bat',
     });
+    expect(parseTossText('Uganda have won the toss and have opted to bowl')).toMatchObject({
+      tossComplete: true,
+      tossWinner: 'Uganda',
+      tossDecision: 'bowl',
+    });
+    expect(parseTossResult({ toss: 'Uganda have won the toss and have opted to bowl' }, match)).toMatchObject({
+      tossComplete: true,
+      tossWinner: 'Uganda',
+      tossDecision: 'bowl',
+    });
     const cmp = parseTossComparison(
       { team_a_toss_win: 12, team_a_toss_per: 55, team_b_toss_win: 10, team_b_toss_per: 45 },
       match,
@@ -468,6 +479,114 @@ describe('prediction helpers', () => {
     expect(cmp.available).toBe(true);
     expect(cmp.lean).toBe('Delhi Royals');
     expect(cmp.teams[0]).toMatchObject({ team: 'Delhi Royals', tossWins: 12, tossWinPercent: 55 });
+  });
+
+  it('reads completed toss from match.note when comparison feed is empty', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'matchInfo' || endpoint === 'liveMatch') {
+          return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+        }
+        if (endpoint === 'tossComparisonByTeamId') {
+          return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+        }
+        if (endpoint === 'recentMatches') {
+          return {
+            endpoint,
+            data: [
+              {
+                match_id: 1,
+                team_a: 'Delhi Royals',
+                team_b: 'Mumbai Strikers',
+                team_a_short: 'DR',
+                team_b_short: 'MS',
+                toss: 'Delhi Royals have won the toss and have opted to bat',
+                date_wise: '2024-01-01',
+              },
+              {
+                match_id: 2,
+                team_a: 'Mumbai Strikers',
+                team_b: 'Delhi Royals',
+                team_a_short: 'MS',
+                team_b_short: 'DR',
+                toss: 'Mumbai Strikers have won the toss and have opted to bowl',
+                date_wise: '2023-06-01',
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const matches = {
+      getMatch: vi.fn(async () => ({
+        ...match,
+        note: 'Mumbai Strikers have won the toss and have opted to bowl',
+      })),
+    } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const tossed = await registry.execute('get_toss_prediction', JSON.stringify({ matchId: '61521' }));
+    expect(tossed.data).toMatchObject({
+      available: true,
+      tossComplete: true,
+      tossWinner: 'Mumbai Strikers',
+      tossDecision: 'bowl',
+      rawShape: 'match_note',
+    });
+  });
+
+  it('falls back to recent toss stack when toss comparison is empty', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'matchInfo' || endpoint === 'liveMatch') {
+          return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+        }
+        if (endpoint === 'tossComparisonByTeamId') {
+          return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+        }
+        if (endpoint === 'recentMatches') {
+          return {
+            endpoint,
+            data: [
+              {
+                match_id: 1,
+                team_a: 'Delhi Royals',
+                team_b: 'Mumbai Strikers',
+                team_a_short: 'DR',
+                team_b_short: 'MS',
+                toss: 'Delhi Royals have won the toss and have opted to bat',
+                date_wise: '2024-01-01',
+              },
+              {
+                match_id: 2,
+                team_a: 'Mumbai Strikers',
+                team_b: 'Delhi Royals',
+                team_a_short: 'MS',
+                team_b_short: 'DR',
+                toss: 'Mumbai Strikers have won the toss and have opted to bowl',
+                date_wise: '2023-06-01',
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const matches = { getMatch: vi.fn(async () => ({ ...match, note: null })) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const toss = await registry.execute('get_toss_prediction', JSON.stringify({ matchId: '61521' }));
+    expect(toss.data).toMatchObject({
+      available: true,
+      tossComplete: false,
+      rawShape: 'recent_toss_stack',
+    });
+    expect((toss.data as { recentTossStack: unknown[] }).recentTossStack).toHaveLength(2);
   });
 
   it('parses common matchProbHistory shapes and refuses empty payloads', () => {

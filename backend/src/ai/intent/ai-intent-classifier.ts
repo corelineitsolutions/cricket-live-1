@@ -19,8 +19,8 @@ Rules:
 - fantasy_xi = Dream11 / fantasy team / top 11 / expert XI / who will perform / "jyada point dega" for a fixture. set team1+team2 when named. needs_match=false (matchId optional). Never event_titles / event_leaders / event_results / player_history.
 - pitch_conditions = pitch/ground/weather for today's cricket match; who gets advantage. needs_match=true when a match is open. Never out_of_domain.
 - required_run_rate = only "required run rate / RRR / kitne run per over chahiye" math from the live chase.
-- win_probability = who wins / can they chase / likely to win / jit sakta (NOT required_run_rate). Never for toss questions.
-- toss_prediction = who won / will win the toss (toss kon jit). set team1+team2 when named. needs_match=false if teams named or asking today's toss list. Never recent_matches / player_history.
+- win_probability = who wins the MATCH / can they chase / likely to win / kon jitega / kaun jeetega / jit sakta (NOT required_run_rate). Never for toss questions. set team1+team2 when named; needs_match=true when a match is open.
+- toss_prediction = ONLY when the question mentions toss/टॉस (who won / will win the toss). set team1+team2 when named. needs_match=false if teams named or asking today's toss list. Never recent_matches / player_history. Do NOT use for bare "kon jitega" / "kaun jeetega match".
 - Never use player_history for personal/family questions (child/wife/son name, birthday) — those are out of tool coverage (leave needs_match=false with a weak intent so the app can gap-fill). Prefer intent out_of_domain only for non-cricket; for cricket personality bio use player_history ONLY for career/stats, not family.
 - project_next_overs = runs in NEXT N overs or NEXT N balls; set parameters.overs or ballsRemaining; needs_match=true. NOT "first 6 overs".
 - first_overs_score = runs in FIRST N overs / powerplay of this live innings ("pehle 6 over", "first 40 overs", "pehle 90 over", "powerplay kitne run"). set parameters.overs 1-150 (T20 powerplay=6, ODI up to 50, Test day milestones e.g. 90). needs_match=true. Never player_history / archive.
@@ -46,6 +46,10 @@ Q: How many times have Mumbai Indians won the IPL? → {"domain":"cricket","inte
 Q: t20 eng vs aus dream 11 → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"England","team2":"Australia","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: Australia England aaj ke match mein top 11 Khiladi → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Australia","team2":"England"},"needs_match":false,"confidence":0.9}
 Q: DCP vs MIE toss kon jitega → {"domain":"cricket","intent":"toss_prediction","parameters":{"team1":"DCP","team2":"MIE"},"needs_match":false,"confidence":0.9}
+Q: NEP vs UGA कोन जितेगा → {"domain":"cricket","intent":"win_probability","parameters":{"team1":"Nepal","team2":"Uganda"},"needs_match":true,"confidence":0.9}
+Q: kon team jitega → {"domain":"cricket","intent":"win_probability","parameters":{},"needs_match":true,"confidence":0.9}
+Q: toss kon jeeta hai → {"domain":"cricket","intent":"toss_prediction","parameters":{},"needs_match":true,"confidence":0.9}
+Q: aaj ka prediction to de do → {"domain":"cricket","intent":"win_probability","parameters":{},"needs_match":true,"confidence":0.85}
 Q: PS-W vs BH-W konsa player chalega → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Perth Scorchers Women","team2":"Brisbane Heat Women","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: wbbl psw vs bhw dream team → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"Perth Scorchers Women","team2":"Brisbane Heat Women","format":"T20"},"needs_match":false,"confidence":0.9}
 Q: indw-u19 kaun sa player jyada point dega → {"domain":"cricket","intent":"fantasy_xi","parameters":{"team1":"India Women U19","format":"T20"},"needs_match":false,"confidence":0.9}

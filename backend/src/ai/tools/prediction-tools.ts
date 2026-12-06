@@ -693,13 +693,44 @@ export function strikeRateToRunRate(strikeRate: number | null | undefined): numb
 /**
  * Parse matchInfo / liveMatch for an already-completed toss.
  */
+/** Parse free-text toss lines ("Uganda have won the toss and have opted to bowl"). */
+export function parseTossText(note: string | null | undefined): {
+  tossComplete: boolean;
+  tossWinner: string | null;
+  tossDecision: string | null;
+} {
+  if (!note || typeof note !== 'string' || !/toss/i.test(note)) {
+    return { tossComplete: false, tossWinner: null, tossDecision: null };
+  }
+  const text = note.trim();
+  const m =
+    /^(.+?)\s+have won the toss/i.exec(text) ||
+    /^(.+?)\s+won the toss/i.exec(text) ||
+    /toss[:\s]+([^.(]+?)(?:\s+won|\s+opted|\(|$)/i.exec(text);
+  const winner = m?.[1]?.trim().replace(/\s+/g, ' ') || null;
+  if (!winner || winner.length < 2) {
+    return { tossComplete: false, tossWinner: null, tossDecision: null };
+  }
+  const decision = /opted to bat|chose to bat|elected to bat|to bat/i.test(text)
+    ? 'bat'
+    : /opted to bowl|chose to bowl|elected to field|opted to field|to bowl|to field/i.test(text)
+      ? 'bowl'
+      : null;
+  return { tossComplete: true, tossWinner: winner, tossDecision: decision };
+}
+
 export function parseTossResult(data: unknown, match: MatchDto): {
   tossComplete: boolean;
   tossWinner: string | null;
   tossDecision: string | null;
 } {
   const root = asRecord(data);
-  if (!root) return { tossComplete: false, tossWinner: null, tossDecision: null };
+  if (!root) {
+    return parseTossText(typeof data === 'string' ? data : null);
+  }
+  if (typeof root.toss === 'string' && /won the toss/i.test(root.toss)) {
+    return parseTossText(root.toss);
+  }
   const nested = asRecord(root.toss ?? root.toss_info ?? root.match_info) ?? root;
   const winnerId = num(nested.toss_winner_id ?? nested.tossWinnerId ?? nested.toss_win_team_id);
   const winnerName =
@@ -713,11 +744,19 @@ export function parseTossResult(data: unknown, match: MatchDto): {
     (typeof nested.decision === 'string' && nested.decision.trim()) ||
     (typeof nested.toss_choose === 'string' && nested.toss_choose.trim()) ||
     null;
-  return {
-    tossComplete: Boolean(winnerName),
-    tossWinner: winnerName,
-    tossDecision: decision,
-  };
+  if (winnerName) {
+    return {
+      tossComplete: true,
+      tossWinner: winnerName,
+      tossDecision: decision,
+    };
+  }
+  const noteBlob =
+    (typeof root.note === 'string' && root.note) ||
+    (typeof root.result === 'string' && root.result) ||
+    (typeof root.toss === 'string' && root.toss) ||
+    null;
+  return parseTossText(noteBlob);
 }
 
 /**
@@ -1343,29 +1382,93 @@ export function createPredictionTools(
   feeds: FeedsService,
   opts: PredictionToolOptions = {},
 ): AiTool[] {
-  const getWinProbability: AiTool<{ matchId: string }> = {
+  const getWinProbability: AiTool<{ matchId: string | null; team1: string | null; team2: string | null }> = {
     definition: {
       name: 'get_win_probability',
       description:
         'Who is favoured to win this match (live or upcoming). Uses Latiyal matchProbHistory, then liveMatch ' +
-        'prediction fields. For "match kon jit sakta", "who will win", "win chance". Always an estimate, never certain. ' +
-        'For toss questions use get_toss_prediction instead.',
-      parameters: matchIdSchema,
+        'prediction fields. For "match kon jit sakta", "who will win", "kon jitega", "win chance". Always an estimate. ' +
+        'Pass matchId and/or team1+team2. For toss questions use get_toss_prediction instead.',
+      parameters: {
+        type: 'object',
+        properties: {
+          matchId: { type: 'string', description: 'Numeric match id when known.' },
+          team1: { type: 'string', description: 'Optional team name/code.' },
+          team2: { type: 'string', description: 'Optional other team.' },
+        },
+        additionalProperties: false,
+      },
     },
     parse: (raw) => {
-      const matchId = parseMatchId(raw.matchId);
-      return matchId ? { matchId } : 'matchId must be a numeric id';
+      let matchId: string | null = null;
+      if (raw.matchId !== undefined && raw.matchId !== null && raw.matchId !== '') {
+        const id = parseMatchId(raw.matchId);
+        if (id === null) return 'matchId must be a positive whole number';
+        matchId = id;
+      }
+      const readTeam = (key: string): string | null | 'bad' => {
+        if (raw[key] === undefined || raw[key] === null || raw[key] === '') return null;
+        if (typeof raw[key] !== 'string' || raw[key].trim().length < 2 || raw[key].trim().length > 40) return 'bad';
+        return raw[key].trim();
+      };
+      const team1 = readTeam('team1');
+      const team2 = readTeam('team2');
+      if (team1 === 'bad' || team2 === 'bad') return 'team1/team2 must be 2-40 characters';
+      if (!matchId && !(team1 && team2)) return 'matchId or team1+team2 required';
+      return { matchId, team1, team2 };
     },
-    run: async ({ matchId }) => {
-      const match = await matches.getMatch(matchId);
+    run: async ({ matchId, team1, team2 }) => {
+      let resolvedMatchId = matchId;
+
+      const sideHit = (raw: Record<string, unknown>, needle: string): boolean => {
+        const aliases = expandTeamAlias(needle);
+        const names = [raw.team_a, raw.team_b, raw.team_a_short, raw.team_b_short]
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.toLowerCase());
+        return aliases.some((alias) => names.some((h) => h === alias || h.includes(alias)));
+      };
+      const pairHit = (raw: Record<string, unknown>, a: string, b: string) => sideHit(raw, a) && sideHit(raw, b);
+
+      // Pre-match / no open screen: resolve live first, then upcoming.
+      if (!resolvedMatchId && team1 && team2) {
+        for (const endpoint of ['liveMatchList', 'upcomingMatches'] as const) {
+          try {
+            const feed = await feeds.get(endpoint, {});
+            const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => pairHit(m.raw, team1, team2));
+            if (hit) {
+              resolvedMatchId = String(hit.id);
+              break;
+            }
+          } catch {
+            /* optional */
+          }
+        }
+      }
+
+      if (!resolvedMatchId) {
+        return {
+          matchId: null,
+          matchTeams: [team1, team2].filter(Boolean),
+          available: false,
+          kind: 'match_win',
+          teams: [],
+          note:
+            team1 && team2
+              ? `No live/upcoming match found for ${team1} vs ${team2} for a win outlook.`
+              : 'Match not found for win probability.',
+          rawShape: 'not_found',
+        };
+      }
+
+      const match = await matches.getMatch(resolvedMatchId);
       let stale = false;
       try {
-        const feed = await feeds.get('matchProbHistory', { match_id: matchId });
+        const feed = await feeds.get('matchProbHistory', { match_id: resolvedMatchId });
         stale = feed.stale;
         const parsed = parseMatchProbHistory(feed.data, match);
         if (parsed.available) {
           return {
-            matchId,
+            matchId: resolvedMatchId,
             matchTeams: [match.localTeam.name, match.visitorTeam.name],
             isLive: match.isLive,
             isFinished: match.isFinished,
@@ -1379,11 +1482,11 @@ export function createPredictionTools(
         /* fall through */
       }
       try {
-        const live = await feeds.get('liveMatch', { match_id: matchId });
+        const live = await feeds.get('liveMatch', { match_id: resolvedMatchId });
         const fromLive = parseLiveMatchPrediction(live.data, match);
         if (fromLive.available && (fromLive.teams.length > 0 || fromLive.favouriteTeam)) {
           return {
-            matchId,
+            matchId: resolvedMatchId,
             matchTeams: [match.localTeam.name, match.visitorTeam.name],
             isLive: match.isLive,
             isFinished: match.isFinished,
@@ -1400,7 +1503,7 @@ export function createPredictionTools(
         /* ignore */
       }
       return {
-        matchId,
+        matchId: resolvedMatchId,
         matchTeams: [match.localTeam.name, match.visitorTeam.name],
         isLive: match.isLive,
         isFinished: match.isFinished,
@@ -1412,7 +1515,8 @@ export function createPredictionTools(
         rawShape: 'unavailable',
       };
     },
-    label: ({ matchId }) => `Win probability ${matchId}`,
+    label: ({ matchId, team1, team2 }) =>
+      matchId ? `Win probability ${matchId}` : `Win probability ${team1 ?? '?'} vs ${team2 ?? '?'}`,
   };
 
   const getTossPrediction: AiTool<{ matchId: string | null; team1: string | null; team2: string | null }> = {
@@ -1465,8 +1569,9 @@ export function createPredictionTools(
       };
       const pairHit = (raw: Record<string, unknown>, a: string, b: string) => sideHit(raw, a) && sideHit(raw, b);
 
+      // Toss asks are usually pre-match — upcoming first, then live (if toss already done).
       if (!resolvedMatchId && team1 && team2) {
-        for (const endpoint of ['liveMatchList', 'upcomingMatches', 'recentMatches'] as const) {
+        for (const endpoint of ['upcomingMatches', 'liveMatchList', 'recentMatches'] as const) {
           try {
             const feed = await feeds.get(endpoint, {});
             const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => pairHit(m.raw, team1, team2));
@@ -1518,7 +1623,81 @@ export function createPredictionTools(
         }
       }
 
+      const loadRecentTossStack = async (
+        a: string,
+        b: string,
+      ): Promise<Array<{ fixture: string; tossText: string; tossWinner: string | null; date: string | null }>> => {
+        try {
+          const feed = await feeds.get('recentMatches', {});
+          const rows = parseMatchList(feed.data)?.matches ?? [];
+          const stack: Array<{ fixture: string; tossText: string; tossWinner: string | null; date: string | null }> = [];
+          for (const row of rows) {
+            if (!pairHit(row.raw, a, b)) continue;
+            const tossText =
+              (typeof row.raw.toss === 'string' && row.raw.toss.trim()) ||
+              (typeof row.raw.note === 'string' && /toss/i.test(row.raw.note) ? row.raw.note.trim() : '') ||
+              '';
+            if (!tossText) continue;
+            const parsed = parseTossText(tossText);
+            const left =
+              (typeof row.raw.team_a_short === 'string' && row.raw.team_a_short) ||
+              (typeof row.raw.team_a === 'string' && row.raw.team_a) ||
+              a;
+            const right =
+              (typeof row.raw.team_b_short === 'string' && row.raw.team_b_short) ||
+              (typeof row.raw.team_b === 'string' && row.raw.team_b) ||
+              b;
+            stack.push({
+              fixture: `${left} vs ${right}`,
+              tossText,
+              tossWinner: parsed.tossWinner,
+              date:
+                (typeof row.raw.date_wise === 'string' && row.raw.date_wise) ||
+                (typeof row.raw.match_date === 'string' && row.raw.match_date) ||
+                null,
+            });
+            if (stack.length >= 5) break;
+          }
+          return stack;
+        } catch {
+          return [];
+        }
+      };
+
       if (!resolvedMatchId || !match) {
+        // Still try last-5 toss history when only team names are known.
+        if (team1 && team2) {
+          const recentTossStack = await loadRecentTossStack(team1, team2);
+          if (recentTossStack.length > 0) {
+            const counts = new Map<string, number>();
+            for (const row of recentTossStack) {
+              if (!row.tossWinner) continue;
+              counts.set(row.tossWinner, (counts.get(row.tossWinner) ?? 0) + 1);
+            }
+            let lean: string | null = null;
+            let best = -1;
+            for (const [name, n] of counts) {
+              if (n > best) {
+                best = n;
+                lean = name;
+              }
+            }
+            return {
+              matchId: null,
+              matchTeams: [team1, team2],
+              available: true,
+              kind: 'toss',
+              tossComplete: false,
+              tossWinner: null,
+              tossDecision: null,
+              teams: [],
+              lean,
+              recentTossStack,
+              note: `No live/upcoming fixture found — showing last ${recentTossStack.length} toss results between these sides.`,
+              rawShape: 'recent_toss_stack',
+            };
+          }
+        }
         return {
           matchId: resolvedMatchId,
           matchTeams: [team1, team2].filter(Boolean),
@@ -1537,7 +1716,7 @@ export function createPredictionTools(
         };
       }
 
-      // 1) Already tossed?
+      // 1) Already tossed? (structured feed, then match.note from live board)
       for (const endpoint of ['matchInfo', 'liveMatch'] as const) {
         try {
           const feed = await feeds.get(endpoint, { match_id: resolvedMatchId });
@@ -1562,10 +1741,45 @@ export function createPredictionTools(
           /* try next */
         }
       }
+      const fromNote = parseTossText(match.note);
+      if (fromNote.tossComplete) {
+        return {
+          matchId: resolvedMatchId,
+          matchTeams: teams,
+          available: true,
+          kind: 'toss',
+          tossComplete: true,
+          tossWinner: fromNote.tossWinner,
+          tossDecision: fromNote.tossDecision,
+          teams: [],
+          lean: fromNote.tossWinner,
+          note: 'Toss has already happened (from live match note).',
+          rawShape: 'match_note',
+        };
+      }
+
+      const recentTossStack = await loadRecentTossStack(teams[0] ?? team1 ?? '', teams[1] ?? team2 ?? '');
+
       // 2) Historical toss comparison between the two teams
       const aId = match.localTeam.sportmonksId;
       const bId = match.visitorTeam.sportmonksId;
       if (aId == null || bId == null) {
+        if (recentTossStack.length > 0) {
+          return {
+            matchId: resolvedMatchId,
+            matchTeams: teams,
+            available: true,
+            kind: 'toss',
+            tossComplete: false,
+            tossWinner: null,
+            tossDecision: null,
+            teams: [],
+            lean: recentTossStack.find((r) => r.tossWinner)?.tossWinner ?? null,
+            recentTossStack,
+            note: 'Team ids missing for toss comparison — showing recent toss results instead.',
+            rawShape: 'recent_toss_stack',
+          };
+        }
         return {
           matchId: resolvedMatchId,
           matchTeams: teams,
@@ -1585,6 +1799,51 @@ export function createPredictionTools(
           match_type: latiyalTeamMatchTypeParam(match.matchType),
         });
         const parsed = parseTossComparison(feed.data, match);
+        if (parsed.available) {
+          return {
+            matchId: resolvedMatchId,
+            matchTeams: teams,
+            kind: 'toss',
+            tossComplete: false,
+            tossWinner: null,
+            tossDecision: null,
+            stale: feed.stale,
+            rawShape: 'tossComparisonByTeamId',
+            recentTossStack: recentTossStack.length ? recentTossStack : undefined,
+            ...parsed,
+          };
+        }
+        // Comparison empty — fall back to last-5 toss stack from recent fixtures.
+        if (recentTossStack.length > 0) {
+          const counts = new Map<string, number>();
+          for (const row of recentTossStack) {
+            if (!row.tossWinner) continue;
+            counts.set(row.tossWinner, (counts.get(row.tossWinner) ?? 0) + 1);
+          }
+          let lean: string | null = null;
+          let best = -1;
+          for (const [name, n] of counts) {
+            if (n > best) {
+              best = n;
+              lean = name;
+            }
+          }
+          return {
+            matchId: resolvedMatchId,
+            matchTeams: teams,
+            available: true,
+            kind: 'toss',
+            tossComplete: false,
+            tossWinner: null,
+            tossDecision: null,
+            teams: [],
+            lean,
+            recentTossStack,
+            stale: feed.stale,
+            note: `Toss comparison had no usable counts — last ${recentTossStack.length} meetings' toss results.`,
+            rawShape: 'recent_toss_stack',
+          };
+        }
         return {
           matchId: resolvedMatchId,
           matchTeams: teams,
@@ -1597,6 +1856,22 @@ export function createPredictionTools(
           ...parsed,
         };
       } catch {
+        if (recentTossStack.length > 0) {
+          return {
+            matchId: resolvedMatchId,
+            matchTeams: teams,
+            available: true,
+            kind: 'toss',
+            tossComplete: false,
+            tossWinner: null,
+            tossDecision: null,
+            teams: [],
+            lean: recentTossStack.find((r) => r.tossWinner)?.tossWinner ?? null,
+            recentTossStack,
+            note: 'Toss comparison feed unavailable — showing recent toss results instead.',
+            rawShape: 'recent_toss_stack',
+          };
+        }
         return {
           matchId: resolvedMatchId,
           matchTeams: teams,

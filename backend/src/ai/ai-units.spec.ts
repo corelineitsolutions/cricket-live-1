@@ -523,6 +523,9 @@ describe('planAskTools', () => {
     expect(planAskTools('who will win the toss', '14193', available, { strict: true })[0]?.name).toBe(
       'get_toss_prediction',
     );
+    expect(planAskTools('toss kon jeeta hai', '14193', available, { strict: true })[0]?.name).toBe(
+      'get_toss_prediction',
+    );
     expect(planAskTools('match kon jit sakta', '14193', available, { strict: true })[0]?.name).toBe(
       'get_win_probability',
     );
@@ -532,6 +535,27 @@ describe('planAskTools', () => {
     expect(planAskTools('what do you think who win', '14193', available, { strict: true })[0]?.name).toBe(
       'get_win_probability',
     );
+    // Bare "kon jitega" / Hindi variants must be MATCH win, never toss.
+    for (const q of [
+      'kon team jitega',
+      'kon jitega',
+      'kaun jitega',
+      'कोन जितेगा',
+      'NEP vs UGA कोन जितेगा',
+      'aaj ka prediction to de do',
+      'yah match Kaun jitne wala hai',
+      'ismein Kaun jitega',
+    ]) {
+      const names = planAskTools(q, '14193', available, { strict: true }).map((c) => c.name);
+      expect(names, q).toEqual(expect.arrayContaining(['get_win_probability']));
+      expect(names, q).not.toContain('get_toss_prediction');
+    }
+    const pairWin = planAskTools('Nepal aur Uganda mein kaun jitega', null, available, { strict: true });
+    expect(pairWin[0]?.name).toBe('get_win_probability');
+    expect(JSON.parse(pairWin[0]!.arguments)).toMatchObject({
+      team1: 'Nepal',
+      team2: 'Uganda',
+    });
     const pairToss = planAskTools('DCP vs MIE TOSS kon Jitega aaj', null, available, { strict: true });
     expect(pairToss[0]?.name).toBe('get_toss_prediction');
     expect(JSON.parse(pairToss[0]!.arguments)).toMatchObject({

@@ -42,6 +42,17 @@ describe('intentToToolCalls', () => {
     expect(intentToToolCalls(base('win_probability', { needsMatch: true }), 'who wins', null, ALL)).toEqual([]);
   });
 
+  it('maps win_probability from team pair without matchId', () => {
+    const calls = intentToToolCalls(
+      base('win_probability', { parameters: { team1: 'Nepal', team2: 'Uganda' } }),
+      'kon jitega',
+      null,
+      ALL,
+    );
+    expect(calls[0]?.name).toBe('get_win_probability');
+    expect(JSON.parse(calls[0]!.arguments)).toEqual({ team1: 'Nepal', team2: 'Uganda' });
+  });
+
   it('maps next_wicket to live match + commentary', () => {
     const names = intentToToolCalls(base('next_wicket'), 'agla wicket', '1', ALL).map((c) => c.name);
     expect(names).toEqual(['get_match', 'get_recent_commentary']);

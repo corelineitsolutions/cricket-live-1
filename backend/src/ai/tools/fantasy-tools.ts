@@ -237,16 +237,17 @@ export function createFantasyTools(
           return hit ? { id: hit.id, raw: hit.raw } : null;
         };
         try {
-          const liveHit = await findPair('liveMatchList');
-          const upHit = liveHit ? null : await findPair('upcomingMatches');
+          // Fantasy / points asks are usually pre-match — prefer upcoming, then live.
+          const upHit = await findPair('upcomingMatches');
+          const liveHit = upHit ? null : await findPair('liveMatchList');
           const recentHit = liveHit || upHit ? null : await findPair('recentMatches');
-          const hit = liveHit ?? upHit ?? recentHit;
+          const hit = upHit ?? liveHit ?? recentHit;
           if (hit) {
             resolvedMatchId = String(hit.id);
             teamA = teamLabel(hit.raw, 'a');
             teamB = teamLabel(hit.raw, 'b');
             matchType = typeof hit.raw.match_type === 'string' ? hit.raw.match_type : matchType;
-            matchSource = liveHit ? 'live' : upHit ? 'upcoming' : 'recent';
+            matchSource = upHit ? 'upcoming' : liveHit ? 'live' : 'recent';
           }
         } catch {
           /* optional feeds */
@@ -261,16 +262,16 @@ export function createFantasyTools(
           return hit ? { id: hit.id, raw: hit.raw } : null;
         };
         try {
-          const liveHit = await findOne('liveMatchList');
-          const upHit = liveHit ? null : await findOne('upcomingMatches');
+          const upHit = await findOne('upcomingMatches');
+          const liveHit = upHit ? null : await findOne('liveMatchList');
           const recentHit = liveHit || upHit ? null : await findOne('recentMatches');
-          const hit = liveHit ?? upHit ?? recentHit;
+          const hit = upHit ?? liveHit ?? recentHit;
           if (hit) {
             resolvedMatchId = String(hit.id);
             teamA = teamLabel(hit.raw, 'a');
             teamB = teamLabel(hit.raw, 'b');
             matchType = typeof hit.raw.match_type === 'string' ? hit.raw.match_type : matchType;
-            matchSource = liveHit ? 'live' : upHit ? 'upcoming' : 'recent';
+            matchSource = upHit ? 'upcoming' : liveHit ? 'live' : 'recent';
           }
         } catch {
           /* optional */
