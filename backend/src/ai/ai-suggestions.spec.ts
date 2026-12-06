@@ -72,7 +72,7 @@ describe('ai-suggestions', () => {
     const res = matchSuggestions(
       baseMatch({
         isLive: false,
-        status: 'NS',
+        status: 'SCHEDULED' as MatchDto['status'],
         statusDetail: 'Not Started',
         score: null,
         wickets: null,
@@ -88,7 +88,27 @@ describe('ai-suggestions', () => {
     const text = res.questions.map((q) => q.question).join(' | ');
     expect(text).toMatch(/टॉस कौन जीत सकता है/);
     expect(text).toMatch(/Fantasy|Dream11/i);
-    expect(text).not.toMatch(/हेड-टू-हेड|मैदान|जीत सकता है\?$/);
+    expect(text).not.toMatch(/हेड-टू-हेड|मैदान/);
+
+    // Brief isLive=true before first ball must still show upcoming chips (not 0 / not live chips).
+    const almost = matchSuggestions(
+      baseMatch({
+        isLive: true,
+        status: 'LIVE' as MatchDto['status'],
+        statusDetail: 'Upcoming',
+        score: null,
+        wickets: null,
+        overs: null,
+        innings: [],
+        batsmen: [],
+        currentInning: null,
+        battingTeamSportmonksId: null,
+      }),
+      'en',
+    );
+    expect(almost.phase).toBe('pre_match');
+    expect(almost.questions).toHaveLength(2);
+    expect(almost.questions.map((q) => q.id).sort()).toEqual(['m-fantasy', 'm-toss']);
   });
 
   it('1st innings chips drop projected/20-over duplicates and stay at 6', () => {

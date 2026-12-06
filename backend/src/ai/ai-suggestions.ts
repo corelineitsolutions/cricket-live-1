@@ -1,3 +1,4 @@
+import { MatchStatus } from '@prisma/client';
 import type { MatchDto } from '../matches/dto/match.dto';
 import { isChasePhase, matchPhase } from './tools/live-tools';
 
@@ -137,6 +138,61 @@ function firstOversChip(n: number, language: SuggestionLanguage): SuggestionItem
     `पहले ${n} ओवर में कितने रन?`,
     language,
   );
+}
+
+/** Minimal upcoming fixture for Ask chips when live/DB snapshot is missing. */
+export function upcomingMatchStub(input: {
+  matchId: number | string;
+  teamA?: string | null;
+  teamB?: string | null;
+  shortA?: string | null;
+  shortB?: string | null;
+  matchType?: string | null;
+}): MatchDto {
+  const id = Number(input.matchId);
+  return {
+    matchId: Number.isFinite(id) ? id : 0,
+    source: 'stored',
+    league: null,
+    season: null,
+    matchType: input.matchType ?? 'T20',
+    round: null,
+    status: MatchStatus.SCHEDULED,
+    statusDetail: 'Not Started',
+    isLive: false,
+    isFinished: false,
+    note: null,
+    startTime: null,
+    venue: null,
+    localTeam: {
+      sportmonksId: null,
+      name: input.teamA?.trim() || 'Team A',
+      shortName: input.shortA?.trim() || null,
+      imageUrl: null,
+    },
+    visitorTeam: {
+      sportmonksId: null,
+      name: input.teamB?.trim() || 'Team B',
+      shortName: input.shortB?.trim() || null,
+      imageUrl: null,
+    },
+    winnerTeamSportmonksId: null,
+    innings: [],
+    currentInning: null,
+    battingTeamSportmonksId: null,
+    score: null,
+    wickets: null,
+    overs: null,
+    runRate: null,
+    target: null,
+    runsRequired: null,
+    ballsRemaining: null,
+    requiredRunRate: null,
+    batsmen: [],
+    bowler: null,
+    lastUpdatedAt: new Date().toISOString(),
+    stale: false,
+  };
 }
 
 /** Chip questions when the user is not on a match screen. */

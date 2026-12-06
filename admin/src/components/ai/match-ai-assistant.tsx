@@ -80,6 +80,17 @@ function fallbackSuggestions(match: Match): SuggestionChip[] {
   const a = teamLabel(match.localTeam);
   const b = teamLabel(match.visitorTeam);
   const chase = (match.currentInning ?? 0) >= 2 && match.target != null;
+  const upcoming =
+    !match.isLive &&
+    !match.isFinished &&
+    (match.innings?.length ?? 0) === 0 &&
+    (match.score == null || match.score === 0);
+  if (upcoming) {
+    return [
+      { id: 'f-toss', question: `Who might win the toss, ${a} or ${b}?` },
+      { id: 'f-fantasy', question: `Suggest a Fantasy / Dream11 XI for ${a} vs ${b}` },
+    ];
+  }
   if (chase) {
     return [
       { id: 'f-win', question: `What is the win chance for ${a} vs ${b}?` },
@@ -146,6 +157,7 @@ export function MatchAiAssistant({ match }: { match: Match }) {
     apiRequest<{ questions: SuggestionChip[] }>(`/ai/suggestions?${qs}`, { auth: false, signal: controller.signal })
       .then((res) => {
         if (res.data.questions?.length) setChips(res.data.questions);
+        else setChips(fallbackSuggestions(match));
       })
       .catch(() => {
         setChips(fallbackSuggestions(match));

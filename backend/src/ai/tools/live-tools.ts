@@ -108,12 +108,23 @@ export function isChasePhase(match: MatchDto): boolean {
 /** first_innings | chase | finished | pre_match */
 export function matchPhase(match: MatchDto): 'pre_match' | 'first_innings' | 'chase' | 'finished' {
   if (match.isFinished) return 'finished';
-  if (!match.isLive && match.innings.length === 0) return 'pre_match';
+  const noBallYet =
+    (match.innings?.length ?? 0) === 0 &&
+    (match.score == null || match.score === 0) &&
+    (match.overs == null || Number(match.overs) === 0) &&
+    !(match.batsmen?.length);
+  const scheduled =
+    /upcoming|not\s*started|scheduled|yet\s*to|^ns$|toss/i.test(
+      `${match.statusDetail ?? ''} ${match.status ?? ''}`,
+    ) || match.status === 'SCHEDULED';
+  // Upcoming / toss-pending: always pre_match chips (even if briefly flagged isLive).
+  if (noBallYet && (!match.isLive || scheduled)) return 'pre_match';
+  if (!match.isLive && (match.innings?.length ?? 0) === 0) return 'pre_match';
   // Real chase only when a target is published (Tests: 2nd/3rd innings are NOT auto-chase).
   if (isChasePhase(match)) return 'chase';
   // Limited-overs 2nd innings is chase even before target appears; Tests stay "batting" until target.
   if (!isTestMatchType(match.matchType) && (match.currentInning ?? 0) >= 2) return 'chase';
-  if (match.innings.length > 0 || match.isLive) return 'first_innings';
+  if ((match.innings?.length ?? 0) > 0 || match.isLive) return 'first_innings';
   return 'pre_match';
 }
 

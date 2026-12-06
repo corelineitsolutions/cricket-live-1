@@ -10,7 +10,8 @@ import { IdentityService } from '../identity/identity.service';
 import { MatchDetailService } from '../matches/match-detail.service';
 import { MatchesService } from '../matches/matches.service';
 import { RedisService } from '../redis/redis.service';
-import { generalSuggestions, matchSuggestions } from './ai-suggestions';
+import { generalSuggestions, matchSuggestions, upcomingMatchStub } from './ai-suggestions';
+import { parseMatchList } from '../latiyal/latiyal.validation';
 import { AI_DISCLAIMER, AiErrorCode, LLM_PROVIDER } from './ai.constants';
 import { AiGateway } from './ai-gateway';
 import { AiIntentClassifier } from './intent/ai-intent-classifier';
@@ -60,6 +61,7 @@ export class AiService {
   private readonly gateway: AiGateway | null;
   private readonly tools: AiToolRegistry;
   private readonly matches: MatchesService;
+  private readonly feeds: FeedsService;
   private inFlight = 0;
 
   constructor(
@@ -76,6 +78,7 @@ export class AiService {
     @Optional() @Inject(LLM_PROVIDER) private readonly provider: LlmProvider | null,
   ) {
     this.matches = matches;
+    this.feeds = feeds;
     this.tools = new AiToolRegistry([
       ...createLiveTools(matches, details, feeds),
       requiredRateTool,
@@ -101,15 +104,52 @@ export class AiService {
    * Suggested chip questions for the Ask UI.
    * With matchId: format + innings phase (no chase/RRR chips in the 1st innings).
    * Without matchId: general tournament / player chips.
+   * Upcoming fixtures often have no live/DB snapshot — still return toss + fantasy chips.
    */
   async suggestions(matchId: string | null, language: AskDto['language'] = 'en'): Promise<SuggestionsResultDto> {
+    const available = this.readiness().ready;
     if (!matchId) {
       const result = generalSuggestions(language);
-      return { ...result, available: this.readiness().ready };
+      return { ...result, available };
     }
-    const match = await this.matches.getMatch(matchId);
-    const result = matchSuggestions(match, language);
-    return { ...result, available: this.readiness().ready };
+    try {
+      const match = await this.matches.getMatch(matchId);
+      const result = matchSuggestions(match, language);
+      return { ...result, available };
+    } catch {
+      /* fall through — upcoming-only ids */
+    }
+    const fromFeed = await this.resolveUpcomingSuggestionMatch(matchId);
+    const result = matchSuggestions(fromFeed, language);
+    // Never return an empty chip list for an open match screen.
+    if (result.questions.length === 0) {
+      result.phase = 'pre_match';
+      result.questions = matchSuggestions(upcomingMatchStub({ matchId }), language).questions;
+    }
+    return { ...result, available };
+  }
+
+  /** Build a pre_match stub from Latiyal upcoming/live lists when getMatch 404s. */
+  private async resolveUpcomingSuggestionMatch(matchId: string) {
+    const want = Number(matchId);
+    for (const endpoint of ['upcomingMatches', 'liveMatchList', 'recentMatches'] as const) {
+      try {
+        const feed = await this.feeds.get(endpoint, {});
+        const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => m.id === want);
+        if (!hit) continue;
+        return upcomingMatchStub({
+          matchId: hit.id,
+          teamA: typeof hit.raw.team_a === 'string' ? hit.raw.team_a : null,
+          teamB: typeof hit.raw.team_b === 'string' ? hit.raw.team_b : null,
+          shortA: typeof hit.raw.team_a_short === 'string' ? hit.raw.team_a_short : null,
+          shortB: typeof hit.raw.team_b_short === 'string' ? hit.raw.team_b_short : null,
+          matchType: typeof hit.raw.match_type === 'string' ? hit.raw.match_type : null,
+        });
+      } catch {
+        /* try next list */
+      }
+    }
+    return upcomingMatchStub({ matchId });
   }
 
   get providerName(): string {
