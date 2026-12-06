@@ -2918,8 +2918,8 @@ function compose(p: Parsed): string {
       if (!data.available || xi.length === 0) {
         lines.push(
           lang === 'hi'
-            ? `${vs} के लिए Dream11/XI अभी नहीं बन सका — मैच खोलें या दोनों टीमें लिखें। Playing XI आने पर API से दिखेगा।`
-            : `Could not build a Dream11/XI for ${vs} yet — open the match or name both teams. When Playing XI is published it will come from the live API.`,
+            ? `${vs} के लिए इस मैच की Fantasy XI अभी API में नहीं है, और पुराना फॉर्म/टॉप 11 भी नहीं मिला। Playing XI आने पर फिर पूछें।`
+            : `No Fantasy XI for ${vs} in this match's API yet, and archive form/top 11 was also empty. Ask again when Playing XI is published.`,
         );
       } else if (formAsk) {
         const src = str(data.source);
@@ -2960,9 +2960,13 @@ function compose(p: Parsed): string {
               ? lang === 'hi'
                 ? 'मैच स्क्वाड से (XI कन्फर्म नहीं)'
                 : 'from match squads (XI not confirmed)'
-              : lang === 'hi'
-                ? 'संग्रह फॉर्म + उपलब्ध स्क्वाड से अनुमान'
-                : 'estimated from archive form (+ squads when present)';
+              : source === 'history_form'
+                ? lang === 'hi'
+                  ? 'इस मैच की XI अभी नहीं — पुराने फॉर्म/टॉप 11 से'
+                  : 'this match XI not out yet — from older archive form/top 11'
+                : lang === 'hi'
+                  ? 'संग्रह फॉर्म + उपलब्ध स्क्वाड से अनुमान'
+                  : 'estimated from archive form (+ squads when present)';
         lines.push(
           lang === 'hi'
             ? `${vs} — सुझाई Fantasy XI (${srcNote}):`

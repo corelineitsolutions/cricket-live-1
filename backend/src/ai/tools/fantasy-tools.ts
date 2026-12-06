@@ -360,20 +360,44 @@ export function createFantasyTools(
         };
       }
 
-      // History / form fallback (and to rank squad names when present).
+      // History / form fallback when this match's Playing XI is not out yet (pre-match OK).
       if (history && teamA && teamB) {
-        const formOpts = { batLimit: 8, bowlLimit: 6, gender: histGender as 'male' | 'female' };
+        const formOpts = { batLimit: 10, bowlLimit: 8, gender: histGender as 'male' | 'female' };
+        const formatsToTry: Array<HistoryFormat | null> = [
+          histFormat,
+          histFormat === 'T20' ? null : 'T20',
+          histFormat === 'ODI' ? null : 'ODI',
+          null,
+        ].filter((v, i, arr) => arr.indexOf(v) === i) as Array<HistoryFormat | null>;
         const loadForm = async (team: string) => {
-          let form = await history.teamRecentPlayers(team, histFormat, formOpts);
-          // "Perth Scorchers Women" may be stored as "Perth Scorchers" in Cricsheet.
-          if (form.batters.length === 0 && form.bowlers.length === 0 && /women/i.test(team)) {
-            form = await history.teamRecentPlayers(team.replace(/\s*women\s*$/i, '').trim(), histFormat, formOpts);
+          let best: Awaited<ReturnType<HistoryQueryService['teamRecentPlayers']>> | null = null;
+          const names = [team];
+          if (/women/i.test(team)) names.push(team.replace(/\s*women\s*$/i, '').trim());
+          // Strip U19 / A suffixes for broader archive hits.
+          if (/\bu-?19\b|\ba\b/i.test(team)) {
+            names.push(team.replace(/\s*u-?19.*$/i, '').replace(/\s+a\s*$/i, '').trim());
           }
-          return form;
+          for (const name of names.filter(Boolean)) {
+            for (const fmt of formatsToTry) {
+              const form = await history.teamRecentPlayers(name, fmt, formOpts);
+              const score = form.batters.length + form.bowlers.length;
+              if (!best || score > best.batters.length + best.bowlers.length) best = form;
+              if (score >= 6) return form;
+            }
+          }
+          return (
+            best ?? {
+              team,
+              format: histFormat,
+              batters: [],
+              bowlers: [],
+            }
+          );
         };
         const [formA, formB] = await Promise.all([loadForm(teamA), loadForm(teamB)]);
         const built = buildXiFromHistory({ teamA, teamB, a: formA, b: formB });
-        if (built.xi.length > 0) {
+        // Accept partial archive XI (6+) when official fantasy XI is not published yet.
+        if (built.xi.length >= 6) {
           return {
             available: true,
             source: playingXi.length || squads.length ? 'blended_api_and_history' : 'history_form',
@@ -391,7 +415,7 @@ export function createFantasyTools(
               ESTIMATE_NOTE +
               (playingXi.length || squads.length
                 ? ' API squad/XI incomplete — ranked with archive form.'
-                : ' No fantasy/Playing XI in API — built from Cricsheet archive form.'),
+                : ' This match Playing XI not out yet — using older archive form / top players.'),
             feedNotes,
           };
         }

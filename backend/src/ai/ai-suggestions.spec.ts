@@ -68,6 +68,29 @@ describe('ai-suggestions', () => {
     expect(text).toMatch(/Upcoming India/i);
   });
 
+  it('upcoming / pre_match chips are only toss + fantasy XI', () => {
+    const res = matchSuggestions(
+      baseMatch({
+        isLive: false,
+        status: 'NS',
+        statusDetail: 'Not Started',
+        score: null,
+        wickets: null,
+        overs: null,
+        innings: [],
+        currentInning: null,
+        battingTeamSportmonksId: null,
+      }),
+      'hi',
+    );
+    expect(res.phase).toBe('pre_match');
+    expect(res.questions).toHaveLength(2);
+    const text = res.questions.map((q) => q.question).join(' | ');
+    expect(text).toMatch(/टॉस कौन जीत सकता है/);
+    expect(text).toMatch(/Fantasy|Dream11/i);
+    expect(text).not.toMatch(/हेड-टू-हेड|मैदान|जीत सकता है\?$/);
+  });
+
   it('1st innings chips drop projected/20-over duplicates and stay at 6', () => {
     const res = matchSuggestions(
       baseMatch({

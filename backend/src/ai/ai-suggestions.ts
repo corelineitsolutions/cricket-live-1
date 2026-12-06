@@ -227,11 +227,20 @@ export function matchSuggestions(match: MatchDto, language: SuggestionLanguage):
       ),
     );
   } else {
+    // Upcoming / pre-toss: only toss + fantasy XI (Playing XI often not out yet → archive form OK).
     questions.push(
-      q('m-toss', `Who might win the toss, ${a} or ${b}?`, `टॉस कौन जीत सकता है, ${a} या ${b}?`, language),
-      q('m-win-pre', `Who is favoured to win ${a} vs ${b}?`, `${a} बनाम ${b} में कौन जीत सकता है?`, language),
-      q('m-h2h', `What is the head-to-head between ${a} and ${b}?`, `${a} और ${b} का हेड-टू-हेड क्या है?`, language),
-      q('m-venue', "Show this ground's record from the Cricsheet archive", 'इस मैदान का Cricsheet रिकॉर्ड दिखाओ', language),
+      q(
+        'm-toss',
+        `Who might win the toss, ${a} or ${b}?`,
+        `टॉस कौन जीत सकता है, ${a} या ${b}?`,
+        language,
+      ),
+      q(
+        'm-fantasy',
+        `Suggest a Fantasy / Dream11 XI for ${a} vs ${b}`,
+        `${a} बनाम ${b} की Fantasy / Dream11 XI बताओ`,
+        language,
+      ),
     );
   }
 
