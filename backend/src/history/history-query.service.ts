@@ -1470,8 +1470,20 @@ export class HistoryQueryService {
       bhw: ['Brisbane Heat Women', 'Brisbane Heat'],
       'brisbane heat women': ['Brisbane Heat Women', 'Brisbane Heat'],
       'brisbane heat': ['Brisbane Heat', 'Brisbane Heat Women'],
+      mie: ['MI Emirates'],
+      'mi emirates': ['MI Emirates'],
+      sw: ['Sharjah Warriors', 'Sharjah Warriorz'],
+      'sharjah warriors': ['Sharjah Warriors', 'Sharjah Warriorz'],
+      'sharjah warriorz': ['Sharjah Warriorz', 'Sharjah Warriors'],
+      'rsa-a': ['South Africa A', 'SA A'],
+      'sa-a': ['South Africa A', 'SA A'],
+      'south africa a': ['South Africa A', 'SA A'],
+      'eng-a': ['England A'],
+      'england a': ['England A'],
+      dcp: ['Dubai Capitals'],
+      'dubai capitals': ['Dubai Capitals'],
     };
-    const key = trimmed.toLowerCase();
+    const key = trimmed.toLowerCase().replace(/\./g, '');
     const candidates = [...new Set([trimmed, ...(aliases[key] ?? [])])];
     for (const candidate of candidates) {
       const exact = await this.prisma.histTeam.findMany({
@@ -1487,9 +1499,108 @@ export class HistoryQueryService {
       select: { id: true, name: true },
       take: 8,
     });
-    const international = soft.filter((r) => !/\b(xi|under|u19|women)\b/i.test(r.name));
+    const wantA = /\ba\b/i.test(trimmed);
+    const international = soft.filter((r) => {
+      if (/\b(xi|under|u19|women)\b/i.test(r.name)) return false;
+      if (wantA) return /\ba\b/i.test(r.name);
+      return !/\ba\b/i.test(r.name);
+    });
     const pick = international.length > 0 ? international : soft;
     return pick.slice(0, 4).map((r) => r.id);
+  }
+
+  /**
+   * Last N meetings' toss results between two sides (Cricsheet archive).
+   * Used when Latiyal tossComparison / recent list has no toss text.
+   */
+  async tossMeetingsRecent(
+    teamAName: string,
+    teamBName: string,
+    format: HistoryFormat | null = null,
+    limit = 5,
+  ): Promise<
+    Array<{
+      date: string | null;
+      fixture: string;
+      tossWinner: string | null;
+      tossDecision: string | null;
+      matchType: string;
+    }>
+  > {
+    const aIds = await this.teamsByName(teamAName);
+    const bIds = await this.teamsByName(teamBName);
+    if (aIds.length === 0 || bIds.length === 0) return [];
+    const take = Math.max(1, Math.min(10, Math.floor(limit) || 5));
+    const rows = await this.prisma.histMatch.findMany({
+      where: {
+        matchType: this.matchTypes(format),
+        tossWinnerId: { not: null },
+        OR: [
+          { team1Id: { in: aIds }, team2Id: { in: bIds } },
+          { team1Id: { in: bIds }, team2Id: { in: aIds } },
+        ],
+      },
+      include: {
+        team1: { select: { name: true } },
+        team2: { select: { name: true } },
+        tossWinner: { select: { name: true } },
+      },
+      orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
+      take,
+    });
+    return rows.map((m) => ({
+      date: day(m.startDate),
+      fixture: `${m.team1.name} vs ${m.team2.name}`,
+      tossWinner: m.tossWinner?.name ?? null,
+      tossDecision: m.tossDecision,
+      matchType: m.matchType,
+    }));
+  }
+
+  /** Recent toss wins for one side vs anyone (weak form when H2H is empty). */
+  async teamRecentTossForm(
+    teamName: string,
+    format: HistoryFormat | null = null,
+    limit = 8,
+  ): Promise<{ team: string; tossWins: number; tossSeen: number; recent: Array<{ date: string | null; opponent: string; wonToss: boolean; decision: string | null }> }> {
+    const ids = await this.teamsByName(teamName);
+    const empty = { team: teamName, tossWins: 0, tossSeen: 0, recent: [] as Array<{ date: string | null; opponent: string; wonToss: boolean; decision: string | null }> };
+    if (ids.length === 0) return empty;
+    const take = Math.max(1, Math.min(12, Math.floor(limit) || 8));
+    const rows = await this.prisma.histMatch.findMany({
+      where: {
+        matchType: this.matchTypes(format),
+        tossWinnerId: { not: null },
+        OR: [{ team1Id: { in: ids } }, { team2Id: { in: ids } }],
+      },
+      include: {
+        team1: { select: { name: true } },
+        team2: { select: { name: true } },
+        tossWinner: { select: { name: true } },
+      },
+      orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
+      take,
+    });
+    const recent = rows.map((m) => {
+      const aIs1 = ids.includes(m.team1Id);
+      const self = aIs1 ? m.team1.name : m.team2.name;
+      const opponent = aIs1 ? m.team2.name : m.team1.name;
+      const wonToss = m.tossWinnerId != null && ids.includes(m.tossWinnerId);
+      return {
+        date: day(m.startDate),
+        opponent,
+        wonToss,
+        decision: m.tossDecision,
+        self,
+      };
+    });
+    const tossWins = recent.filter((r) => r.wonToss).length;
+    return {
+      team: recent[0]?.self ?? teamName,
+      tossWins,
+      tossSeen: recent.length,
+      recent: recent.map(({ date, opponent, wonToss, decision }) => ({ date, opponent, wonToss, decision })),
+    };
   }
 
   async headToHead(a: HistTeamSide, b: HistTeamSide, format: HistoryFormat | null) {

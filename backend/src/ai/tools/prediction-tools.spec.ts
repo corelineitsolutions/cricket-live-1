@@ -693,6 +693,68 @@ describe('prediction tools', () => {
     });
   });
 
+  it('uses Cricsheet toss archive when Latiyal toss feeds are empty', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'upcomingMatches') {
+          return {
+            endpoint,
+            data: [
+              {
+                match_id: 99002,
+                team_a: 'MI Emirates',
+                team_b: 'Sharjah Warriorz',
+                team_a_short: 'MIE',
+                team_b_short: 'SW',
+                match_type: 'T20',
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: endpoint === 'recentMatches' ? [] : {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const matches = {
+      getMatch: vi.fn(async () => {
+        throw new Error('not found');
+      }),
+    } as unknown as MatchesService;
+    const history = {
+      tossMeetingsRecent: vi.fn(async () => [
+        {
+          date: '2025-01-10',
+          fixture: 'MI Emirates vs Sharjah Warriors',
+          tossWinner: 'MI Emirates',
+          tossDecision: 'bat',
+          matchType: 'T20',
+        },
+        {
+          date: '2024-12-01',
+          fixture: 'Sharjah Warriors vs MI Emirates',
+          tossWinner: 'Sharjah Warriors',
+          tossDecision: 'field',
+          matchType: 'T20',
+        },
+      ]),
+      teamRecentTossForm: vi.fn(async () => ({ team: 'x', tossWins: 0, tossSeen: 0, recent: [] })),
+    } as unknown as HistoryQueryService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds, { history }));
+    const toss = await registry.execute(
+      'get_toss_prediction',
+      JSON.stringify({ matchId: '99002', team1: 'MI Emirates', team2: 'Sharjah Warriors' }),
+    );
+    expect(toss.ok).toBe(true);
+    expect(toss.data).toMatchObject({
+      available: true,
+      lean: 'MI Emirates',
+      rawShape: 'cricsheet_toss_h2h',
+    });
+    expect((toss.data as { recentTossStack: unknown[] }).recentTossStack).toHaveLength(2);
+  });
+
   it('resolves upcoming toss by matchId from upcoming list when getMatch 404s', async () => {
     const feeds = {
       get: vi.fn(async (endpoint: string) => {

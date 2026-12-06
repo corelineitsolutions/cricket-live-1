@@ -1721,6 +1721,100 @@ export function createPredictionTools(
       const sideA = teams[0] ?? team1 ?? null;
       const sideB = teams[1] ?? team2 ?? null;
       const matchTeams = [sideA, sideB].filter(Boolean) as string[];
+      const history = opts.history ?? null;
+      const histFormat = formatOf(listMatchType ?? match?.matchType ?? null);
+
+      /** Cricsheet archive toss lean when Latiyal comparison/list has nothing. */
+      const loadArchiveToss = async (a: string, b: string) => {
+        if (!history) return null;
+        const formats: Array<'T20' | 'ODI' | 'Test' | null> = [histFormat, 'T20', null];
+        let meetings: Awaited<ReturnType<HistoryQueryService['tossMeetingsRecent']>> = [];
+        for (const fmt of formats) {
+          meetings = await history.tossMeetingsRecent(a, b, fmt, 5);
+          if (meetings.length) break;
+        }
+        if (meetings.length > 0) {
+          const counts = new Map<string, number>();
+          for (const row of meetings) {
+            if (!row.tossWinner) continue;
+            counts.set(row.tossWinner, (counts.get(row.tossWinner) ?? 0) + 1);
+          }
+          let lean: string | null = null;
+          let best = -1;
+          for (const [name, n] of counts) {
+            if (n > best) {
+              best = n;
+              lean = name;
+            }
+          }
+          return {
+            available: true as const,
+            lean,
+            recentTossStack: meetings.map((m) => ({
+              fixture: m.fixture,
+              tossText: m.tossWinner
+                ? `${m.tossWinner} won the toss${m.tossDecision ? ` (${m.tossDecision})` : ''}`
+                : m.fixture,
+              tossWinner: m.tossWinner,
+              date: m.date,
+            })),
+            note: `Toss pending — Cricsheet last ${meetings.length} meetings' toss results.`,
+            rawShape: 'cricsheet_toss_h2h' as const,
+          };
+        }
+        // No H2H meetings — each side's recent toss form vs anyone.
+        const [formA, formB] = await Promise.all([
+          history.teamRecentTossForm(a, histFormat ?? 'T20', 8),
+          history.teamRecentTossForm(b, histFormat ?? 'T20', 8),
+        ]);
+        if (formA.tossSeen === 0 && formB.tossSeen === 0) {
+          const again = await Promise.all([
+            history.teamRecentTossForm(a, null, 8),
+            history.teamRecentTossForm(b, null, 8),
+          ]);
+          formA.tossWins = again[0].tossWins;
+          formA.tossSeen = again[0].tossSeen;
+          formA.recent = again[0].recent;
+          formA.team = again[0].team;
+          formB.tossWins = again[1].tossWins;
+          formB.tossSeen = again[1].tossSeen;
+          formB.recent = again[1].recent;
+          formB.team = again[1].team;
+        }
+        if (formA.tossSeen === 0 && formB.tossSeen === 0) return null;
+        const rate = (f: { tossWins: number; tossSeen: number }) =>
+          f.tossSeen > 0 ? f.tossWins / f.tossSeen : 0;
+        const lean =
+          rate(formA) === rate(formB)
+            ? null
+            : rate(formA) > rate(formB)
+              ? formA.team
+              : formB.team;
+        return {
+          available: true as const,
+          lean,
+          teams: [
+            { team: formA.team, tossWins: formA.tossWins, tossWinPercent: formA.tossSeen ? Math.round((formA.tossWins / formA.tossSeen) * 1000) / 10 : null },
+            { team: formB.team, tossWins: formB.tossWins, tossWinPercent: formB.tossSeen ? Math.round((formB.tossWins / formB.tossSeen) * 1000) / 10 : null },
+          ],
+          recentTossStack: [
+            ...formA.recent.slice(0, 3).map((r) => ({
+              fixture: `${formA.team} vs ${r.opponent}`,
+              tossText: r.wonToss ? `${formA.team} won toss` : `${r.opponent} won toss`,
+              tossWinner: r.wonToss ? formA.team : r.opponent,
+              date: r.date,
+            })),
+            ...formB.recent.slice(0, 3).map((r) => ({
+              fixture: `${formB.team} vs ${r.opponent}`,
+              tossText: r.wonToss ? `${formB.team} won toss` : `${r.opponent} won toss`,
+              tossWinner: r.wonToss ? formB.team : r.opponent,
+              date: r.date,
+            })),
+          ],
+          note: `Toss pending — no direct H2H toss archive; showing each side's recent toss form (Cricsheet).`,
+          rawShape: 'cricsheet_toss_form' as const,
+        };
+      };
 
       // Upcoming fixtures often have no live/DB MatchDto — still answer from list + history.
       if (!match) {
@@ -1826,6 +1920,18 @@ export function createPredictionTools(
               rawShape: 'recent_toss_stack',
             };
           }
+          const archive = await loadArchiveToss(sideA, sideB);
+          if (archive) {
+            return {
+              matchId: resolvedMatchId,
+              matchTeams: [sideA, sideB],
+              kind: 'toss',
+              tossComplete: false,
+              tossWinner: null,
+              tossDecision: null,
+              ...archive,
+            };
+          }
           return {
             matchId: resolvedMatchId,
             matchTeams: [sideA, sideB],
@@ -1836,7 +1942,7 @@ export function createPredictionTools(
             tossDecision: null,
             teams: [],
             lean: null,
-            note: `टॉस अभी बाकी है (${sideA} vs ${sideB}). पुराना टॉस डेटा फीड में नहीं मिला — सिक्का किसी का भी हो सकता है।`,
+            note: `टॉस अभी बाकी है (${sideA} vs ${sideB}). पुराना टॉस डेटा फीड/संग्रह में नहीं मिला — सिक्का किसी का भी हो सकता है।`,
             rawShape: 'upcoming_no_history',
           };
         }
@@ -1922,6 +2028,20 @@ export function createPredictionTools(
             rawShape: 'recent_toss_stack',
           };
         }
+        if (sideA && sideB) {
+          const archive = await loadArchiveToss(sideA, sideB);
+          if (archive) {
+            return {
+              matchId: resolvedMatchId,
+              matchTeams: teams.length ? teams : [sideA, sideB],
+              kind: 'toss',
+              tossComplete: false,
+              tossWinner: null,
+              tossDecision: null,
+              ...archive,
+            };
+          }
+        }
         return {
           matchId: resolvedMatchId,
           matchTeams: teams,
@@ -1986,6 +2106,21 @@ export function createPredictionTools(
             rawShape: 'recent_toss_stack',
           };
         }
+        if (sideA && sideB) {
+          const archive = await loadArchiveToss(sideA, sideB);
+          if (archive) {
+            return {
+              matchId: resolvedMatchId,
+              matchTeams: teams,
+              kind: 'toss',
+              tossComplete: false,
+              tossWinner: null,
+              tossDecision: null,
+              stale: feed.stale,
+              ...archive,
+            };
+          }
+        }
         return {
           matchId: resolvedMatchId,
           matchTeams: teams,
@@ -2013,6 +2148,20 @@ export function createPredictionTools(
             note: 'Toss comparison feed unavailable — showing recent toss results instead.',
             rawShape: 'recent_toss_stack',
           };
+        }
+        if (sideA && sideB) {
+          const archive = await loadArchiveToss(sideA, sideB);
+          if (archive) {
+            return {
+              matchId: resolvedMatchId,
+              matchTeams: teams,
+              kind: 'toss',
+              tossComplete: false,
+              tossWinner: null,
+              tossDecision: null,
+              ...archive,
+            };
+          }
         }
         return {
           matchId: resolvedMatchId,

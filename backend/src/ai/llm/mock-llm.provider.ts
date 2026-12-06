@@ -217,6 +217,12 @@ const TEAM_CODE_EXPAND: Record<string, string> = {
   adkr: 'Abu Dhabi Knight Riders',
   gg: 'Gulf Giants',
   sw: 'Sharjah Warriors',
+  'rsa-a': 'South Africa A',
+  'rsa a': 'South Africa A',
+  'sa-a': 'South Africa A',
+  'eng-a': 'England A',
+  'eng a': 'England A',
+  warriorz: 'Sharjah Warriors',
   // WBBL women franchises (users type PS-W / PSW / BH W).
   'ps-w': 'Perth Scorchers Women',
   psw: 'Perth Scorchers Women',
@@ -269,7 +275,7 @@ function guessTeamPair(question: string): [string, string] | null {
   // "Australia England aaj ke match" / "eng aus dream11" / "PS-W BH-W" without explicit vs.
   // Prefer longer youth/women codes before bare "ind"/"eng". Avoid bare "sa" (Hinglish "kaun sa").
   const known =
-    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates)\b/gi;
+    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|south\s+africa\s+a|england\s+a|rsa-a|eng-a|sa-a|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates|sharjah\s+warrior[sz]?)\b/gi;
   const found: string[] = [];
   let hit: RegExpExecArray | null;
   while ((hit = known.exec(question)) && found.length < 2) {
@@ -2602,6 +2608,17 @@ function compose(p: Parsed): string {
             ? str(data.note) || 'टॉस अभी बाकी है — सिक्का किसी का भी हो सकता है।'
             : str(data.note) || 'Toss still pending — coin toss could go either way.',
         );
+      }
+      const tossTeams = Array.isArray(data.teams) ? (data.teams as Array<Record<string, unknown>>) : [];
+      if (tossTeams.some((t) => t.tossWins != null || t.tossWinPercent != null)) {
+        for (const t of tossTeams) {
+          const wins = t.tossWins != null ? str(t.tossWins) : null;
+          const pct = t.tossWinPercent != null ? `${str(t.tossWinPercent)}%` : null;
+          const bit = [wins != null ? `${wins} toss wins` : null, pct].filter(Boolean).join(', ');
+          if (bit) {
+            lines.push(lang === 'hi' ? `• ${str(t.team)}: ${bit}` : `• ${str(t.team)}: ${bit}`);
+          }
+        }
       }
       const stack = Array.isArray(data.recentTossStack)
         ? (data.recentTossStack as Array<Record<string, unknown>>)
