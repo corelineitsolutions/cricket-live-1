@@ -516,6 +516,13 @@ describe('planAskTools', () => {
     });
   });
 
+  it('routes today ILT best player to fantasy XI not live board', () => {
+    const tools = new Set([...available, 'suggest_fantasy_xi', 'get_upcoming_matches']);
+    const calls = planAskTools('today ilt match best player', null, tools, { strict: true });
+    expect(calls[0]?.name).toBe('suggest_fantasy_xi');
+    expect(JSON.parse(calls[0]!.arguments)).toMatchObject({ format: 'T20', leagueHint: 'ILT20' });
+  });
+
   it('routes toss and match-win Hinglish to live prediction tools', () => {
     expect(planAskTools('toss kon jit sakata', '14193', available, { strict: true })[0]?.name).toBe(
       'get_toss_prediction',

@@ -17,6 +17,7 @@ describe('fantasy XI routing', () => {
     expect(wantsFantasyXi('indw-u19 kaun sa player jyada point dega')).toBe(true);
     expect(wantsFantasyXi('INDW-u19 is time mein कौन-कौन Sa player point dega')).toBe(true);
     expect(wantsFantasyXi('in dream team')).toBe(true);
+    expect(wantsFantasyXi('today ilt match best player')).toBe(true);
   });
 
   it('routes fantasy asks to suggest_fantasy_xi not event titles/leaders', () => {

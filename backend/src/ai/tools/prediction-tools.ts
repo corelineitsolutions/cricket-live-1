@@ -11,6 +11,17 @@ import { expandTeamAlias, summarizeMatch } from './live-tools';
 
 const ESTIMATE_NOTE = 'Estimate only — not a guarantee. Do not treat this as betting advice.';
 
+/** Stable soft coin-flip lean when no toss history exists (not a real prediction). */
+export function softCoinTossLean(teamA: string, teamB: string, salt = ''): string {
+  const s = `${teamA.trim().toLowerCase()}|${teamB.trim().toLowerCase()}|${salt}`;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h % 2 === 0 ? teamA : teamB;
+}
+
 const matchIdSchema = {
   type: 'object',
   properties: { matchId: { type: 'string', description: 'Numeric match id, e.g. "61521".' } },
@@ -1932,6 +1943,7 @@ export function createPredictionTools(
               ...archive,
             };
           }
+          const lean = softCoinTossLean(sideA, sideB, resolvedMatchId ?? '');
           return {
             matchId: resolvedMatchId,
             matchTeams: [sideA, sideB],
@@ -1941,9 +1953,9 @@ export function createPredictionTools(
             tossWinner: null,
             tossDecision: null,
             teams: [],
-            lean: null,
-            note: `टॉस अभी बाकी है (${sideA} vs ${sideB}). पुराना टॉस डेटा फीड/संग्रह में नहीं मिला — सिक्का किसी का भी हो सकता है।`,
-            rawShape: 'upcoming_no_history',
+            lean,
+            note: `टॉस अभी बाकी है (${sideA} vs ${sideB}). इतिहास नहीं मिला — सॉफ्ट रैंडम lean: ${lean} (सिक्का फ्लिप जैसा, गारंटी नहीं).`,
+            rawShape: 'soft_coin_lean',
           };
         }
         return {

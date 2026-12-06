@@ -20,6 +20,7 @@ import {
   parseTossComparison,
   parseTossResult,
   parseTossText,
+  softCoinTossLean,
   pitchTeamAdvantage,
   powerplayOversFor,
   projectInningsScore,
@@ -691,6 +692,13 @@ describe('prediction tools', () => {
       tossComplete: false,
       lean: 'Delhi Royals',
     });
+  });
+
+  it('softCoinTossLean is stable for the same sides', () => {
+    expect(softCoinTossLean('South Africa A', 'England A', '1')).toBe(
+      softCoinTossLean('South Africa A', 'England A', '1'),
+    );
+    expect(['South Africa A', 'England A']).toContain(softCoinTossLean('South Africa A', 'England A', '99'));
   });
 
   it('uses Cricsheet toss archive when Latiyal toss feeds are empty', async () => {

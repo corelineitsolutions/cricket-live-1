@@ -28,6 +28,27 @@ function pairMatches(raw: Record<string, unknown>, team1: string, team2: string)
   return sideMatches(raw, team1) && sideMatches(raw, team2);
 }
 
+const ILT_BLOB =
+  /ilt\s*20|ilt20|\bilt\b|international\s+league|mi\s*emirates|sharjah\s+warrior|dubai\s+capitals|desert\s+vipers|gulf\s+giants|abu\s+dhabi\s+knight|mie\b|\bsw\b|\bdcp\b|\bdv\b|\bgg\b|\badkr\b/i;
+
+function looksLikeIltFixture(raw: Record<string, unknown>): boolean {
+  const blob = [
+    raw.series,
+    raw.series_name,
+    raw.league,
+    raw.league_name,
+    raw.tournament,
+    raw.match_type,
+    raw.team_a,
+    raw.team_b,
+    raw.team_a_short,
+    raw.team_b_short,
+  ]
+    .filter((v): v is string => typeof v === 'string')
+    .join(' ');
+  return ILT_BLOB.test(blob);
+}
+
 function teamLabel(raw: Record<string, unknown>, side: 'a' | 'b'): string {
   const name = raw[`team_${side}`];
   const short = raw[`team_${side}_short`];
@@ -172,13 +193,14 @@ export function createFantasyTools(
     team1: string | null;
     team2: string | null;
     format: 'T20' | 'ODI' | 'Test' | null;
+    leagueHint: string | null;
   }> = {
     definition: {
       name: 'suggest_fantasy_xi',
       description:
-        'Dream11 / fantasy / expert XI / "top 11 khiladi" / who will perform for a match. ' +
+        'Dream11 / fantasy / expert XI / "top 11 khiladi" / who will perform / ILT best player for a match. ' +
         'Prefers Latiyal playing XI / squads when published; otherwise builds a suggested XI from Cricsheet archive form. ' +
-        'Not a guarantee. Pass matchId when the user has a match open, or team1+team2 (e.g. Australia, England).',
+        'Not a guarantee. Pass matchId when the user has a match open, or team1+team2, or leagueHint=ILT20.',
       parameters: {
         type: 'object',
         properties: {
@@ -186,6 +208,7 @@ export function createFantasyTools(
           team1: { type: 'string', description: 'Optional team, e.g. Australia.' },
           team2: { type: 'string', description: 'Optional opponent, e.g. England.' },
           format: { type: 'string', enum: ['T20', 'ODI', 'Test'] },
+          leagueHint: { type: 'string', description: 'Optional league, e.g. ILT20.' },
         },
         additionalProperties: false,
       },
@@ -208,16 +231,21 @@ export function createFantasyTools(
       let format: 'T20' | 'ODI' | 'Test' | null = null;
       if (raw.format === 'T20' || raw.format === 'ODI' || raw.format === 'Test') format = raw.format;
       else if (raw.format !== undefined && raw.format !== null && raw.format !== '') return 'format must be T20, ODI or Test';
-      return { matchId, team1, team2, format };
+      const leagueHint =
+        typeof raw.leagueHint === 'string' && raw.leagueHint.trim().length >= 2 && raw.leagueHint.trim().length <= 40
+          ? raw.leagueHint.trim()
+          : null;
+      return { matchId, team1, team2, format, leagueHint };
     },
-    run: async ({ matchId, team1, team2, format }) => {
+    run: async ({ matchId, team1, team2, format, leagueHint }) => {
       let resolvedMatchId = matchId;
       let teamA = team1;
       let teamB = team2;
       let matchType: string | null = format;
-      let matchSource: 'open_match' | 'live' | 'upcoming' | 'recent' | 'teams_only' = matchId
+      let matchSource: 'open_match' | 'live' | 'upcoming' | 'recent' | 'teams_only' | 'league' = matchId
         ? 'open_match'
         : 'teams_only';
+      const wantsIlt = /ilt/i.test(leagueHint ?? '');
 
       if (resolvedMatchId) {
         try {
@@ -251,6 +279,30 @@ export function createFantasyTools(
           }
         } catch {
           /* optional feeds */
+        }
+      } else if (wantsIlt && !team1 && !team2) {
+        // "today ilt match best player" — pick today's ILT20 fixture from upcoming/live.
+        const findIlt = async (
+          endpoint: 'upcomingMatches' | 'liveMatchList' | 'recentMatches',
+        ): Promise<{ id: number; raw: Record<string, unknown> } | null> => {
+          const feed = await feeds.get(endpoint, {});
+          const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => looksLikeIltFixture(m.raw));
+          return hit ? { id: hit.id, raw: hit.raw } : null;
+        };
+        try {
+          const upHit = await findIlt('upcomingMatches');
+          const liveHit = upHit ? null : await findIlt('liveMatchList');
+          const recentHit = liveHit || upHit ? null : await findIlt('recentMatches');
+          const hit = upHit ?? liveHit ?? recentHit;
+          if (hit) {
+            resolvedMatchId = String(hit.id);
+            teamA = teamLabel(hit.raw, 'a');
+            teamB = teamLabel(hit.raw, 'b');
+            matchType = typeof hit.raw.match_type === 'string' ? hit.raw.match_type : matchType ?? 'T20';
+            matchSource = upHit ? 'upcoming' : liveHit ? 'live' : 'recent';
+          }
+        } catch {
+          /* optional */
         }
       } else if (team1 && !team2) {
         // "INDW-u19 kaun sa player jyada point dega" — resolve the live/upcoming fixture for one side.

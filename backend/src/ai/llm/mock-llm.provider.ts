@@ -169,6 +169,9 @@ const FANTASY_RULES_WORDS =
 /** Match fantasy XI / Dream11 / expert team / who will perform — use suggest_fantasy_xi. */
 const FANTASY_XI_WORDS =
   /fantasy\s*(?:team|xi|11|winning)|dream[\s.]*11|dream\s*team|\bin\s+dream\s+team\b|\bdt\b|my11|my\s*11|top\s*11|playing\s*11|playing\s*xi|expert(?:\s+winning)?\s*team|winning\s*team\s*11|11\s*player|final\s+fantasy|khiladi|खिलाड़|performance\s*dega|kaun\s+performance|who\s+(?:will\s+)?perform|best\s+(?:fantasy\s+)?(?:xi|11|team)|suggest(?:ed)?\s+(?:fantasy\s+)?(?:xi|11|team)|kisko\s+captan|kis(?:ko)?\s+captain|captan\s*bnaye|captain\s*bnaye|कप्तान|उप[\s-]*कप्तान|vice\s*captain|voice\s*captain|c\s*\/?\s*vc|fantasy\s*mein\s*captan|grand\s*league|grandly|ग्रैंडली|ग्रेन?ड\s*लीग|kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|kons[ae]\s+khiladi|behtarin\s+(?:11|khiladi|player)|best\s+11\s+player|jyada\s+point|ज्यादा\s*पॉ?इंट|पॉ?इंट\s*देगा|points?\s*dega|point\s*dega|kaun\s*sa\s+player.{0,24}point|player.{0,16}(?:jyada\s+)?points?/i;
+/** ILT20 / International League T20 league asks. */
+const ILT_LEAGUE_WORDS =
+  /\bilt\b|\bilt20\b|i\s*l\s*t\s*20|international\s+league\s*(?:t20)?|uae\s*t20|il\s*t20/i;
 /** Fixture "who will fire / top player" without Dream11 keywords — still fantasy/form when teams named. */
 const FIXTURE_PLAYER_FORM_WORDS =
   /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट\s*देगा|ज्यादा\s*पॉ?इंट|kaun\s*sa\s+player.{0,24}point|kaun\s*kaun\s*sa\s+player|कौन[-\s]*कौन\s*sa\s+player|कौन\s*सा\s+प्लेयर/i;
@@ -309,12 +312,20 @@ export function wantsFantasyXi(question: string): boolean {
   // Rules meta (WK count / points) must stay on curated knowledge answers.
   if (FANTASY_RULES_WORDS.test(q)) return false;
   // "kaun jitega / match kon jeetega" is match-win, not Dream11.
-  if (wantsWinAsk(q) && !FANTASY_XI_WORDS.test(q)) return false;
+  if (wantsWinAsk(q) && !FANTASY_XI_WORDS.test(q) && !FIXTURE_PLAYER_FORM_WORDS.test(q)) return false;
   if (FANTASY_XI_WORDS.test(q)) return true;
+  // "today ilt match best player" — league + best/top player → fantasy form, not live board dump.
+  if (ILT_LEAGUE_WORDS.test(q) && (FIXTURE_PLAYER_FORM_WORDS.test(q) || /best|top|player|khiladi|fantasy|dream|xi|11/i.test(q))) {
+    return true;
+  }
   // "konsa player chalega" / fixture top batters — form XI when a pair (or open match) is in play.
   // Keep bare "top players in T20" on ICC rankings (no team pair).
   if (FIXTURE_PLAYER_FORM_WORDS.test(q) && (guessTeamPair(q) || guessFantasyTeam(q))) return true;
   return false;
+}
+
+export function wantsIltLeagueAsk(question: string): boolean {
+  return ILT_LEAGUE_WORDS.test(normalizeAskQuestion(question));
 }
 
 /** Pitch/ground conditions for a cricket match (not generic city weather). */
@@ -1070,9 +1081,11 @@ export function planAskTools(
   if (wantsFantasyXi(p.question) && available.has('suggest_fantasy_xi')) {
     const pair = guessTeamPair(p.question);
     const oneTeam = pair ? null : guessFantasyTeam(p.question);
+    const ilt = wantsIltLeagueAsk(p.question);
     const format =
       guessFormat(p.question) ??
-      (pair && /women|scorchers|heat|wbbl|wpl|u19/i.test(`${pair[0]} ${pair[1]}`)
+      (ilt ||
+      (pair && /women|scorchers|heat|wbbl|wpl|u19|emirates|warriors|capitals|vipers|giants|knight/i.test(`${pair[0]} ${pair[1]}`))
         ? 'T20'
         : oneTeam && /women|u19|scorchers|heat/i.test(oneTeam)
           ? 'T20'
@@ -1086,6 +1099,7 @@ export function planAskTools(
       args.team1 = oneTeam;
     }
     if (format) args.format = format;
+    if (ilt) args.leagueHint = 'ILT20';
     return [{ id: 'mock_1', name: 'suggest_fantasy_xi', arguments: JSON.stringify(args) }];
   }
   // Pitch / ground conditions for this match (Latiyal venue + scoring pattern).
