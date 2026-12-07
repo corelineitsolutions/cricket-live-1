@@ -6,6 +6,7 @@ import type { MatchesService } from '../../matches/matches.service';
 import { AiToolRegistry } from './ai-tool.registry';
 import {
   blendLatiyalWithLiveRr,
+  blendProjectedScoreWithWinProb,
   blendNextOversEstimate,
   createPredictionTools,
   ensureRunBand,
@@ -625,6 +626,101 @@ describe('prediction helpers', () => {
 });
 
 describe('prediction tools', () => {
+  it('blendProjectedScoreWithWinProb nudges remaining runs by batting win%', () => {
+    const up = blendProjectedScoreWithWinProb({
+      projectedScore: 200,
+      currentScore: 67,
+      battingTeam: 'Bangladesh',
+      winTeams: [
+        { team: 'Bangladesh', probabilityPercent: 68 },
+        { team: 'Ireland', probabilityPercent: 32 },
+      ],
+    });
+    expect(up.adjusted).toBe(true);
+    expect(up.battingWinPercent).toBe(68);
+    expect(up.projectedScore).toBeGreaterThan(200);
+
+    const down = blendProjectedScoreWithWinProb({
+      projectedScore: 200,
+      currentScore: 67,
+      battingTeam: 'Bangladesh',
+      winTeams: [
+        { team: 'Bangladesh', probabilityPercent: 32 },
+        { team: 'Ireland', probabilityPercent: 68 },
+      ],
+    });
+    expect(down.projectedScore).toBeLessThan(200);
+
+    const mid = blendProjectedScoreWithWinProb({
+      projectedScore: 200,
+      currentScore: 67,
+      battingTeam: 'Bangladesh',
+      winTeams: [
+        { team: 'Bangladesh', probabilityPercent: 50 },
+        { team: 'Ireland', probabilityPercent: 50 },
+      ],
+    });
+    expect(mid.projectedScore).toBe(200);
+  });
+
+  it('project_score blends CRR with matchProbHistory win% for target asks', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'liveMatch') {
+          return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+        }
+        if (endpoint === 'matchProbHistory') {
+          return {
+            endpoint,
+            data: [
+              { team: 'Delhi Royals', percent: 64 },
+              { team: 'Mumbai Strikers', percent: 36 },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const liveMatch = {
+      ...match,
+      matchType: 'ODI',
+      score: 67,
+      wickets: 2,
+      overs: 16.2,
+      runRate: 4.1,
+      battingTeamSportmonksId: 101,
+      currentInning: 1,
+      target: null,
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 67, wickets: 2, overs: 16.2 }],
+    };
+    const matches = { getMatch: vi.fn(async () => liveMatch) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const proj = await registry.execute('project_score', JSON.stringify({ matchId: '61521' }));
+    expect(proj.ok).toBe(true);
+    expect(proj.data).toMatchObject({
+      available: true,
+      battingWinPercent: 64,
+      projectionMethod: 'blended_rr_and_winprob',
+    });
+    const crrOnly = projectInningsScore({
+      team: 'Delhi Royals',
+      score: 67,
+      overs: 16.2,
+      runRate: 4.1,
+      oversLimit: 50,
+      wickets: 2,
+    });
+    expect(crrOnly.available).toBe(true);
+    if (crrOnly.available && 'projectedScore' in crrOnly) {
+      expect((proj.data as { projectedScore: number }).projectedScore).toBeGreaterThan(
+        Number(crrOnly.projectedScore),
+      );
+    }
+  });
+
   it('exposes win probability and projected score for a match', async () => {
     const feeds = {
       get: vi.fn(async () => ({

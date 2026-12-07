@@ -1108,6 +1108,69 @@ export function blendLatiyalWithLiveRr(
   return ensureRunBand(mid, low, high);
 }
 
+/**
+ * Nudge a 1st-innings projected total using the batting side's live win%.
+ * Adjusts only runs still to come (keeps current score fixed).
+ * 50% → no change; 70% → ~+6% remaining; 30% → ~−6% remaining.
+ */
+export function blendProjectedScoreWithWinProb(input: {
+  projectedScore: number;
+  currentScore: number | null;
+  battingTeam: string | null;
+  winTeams: Array<{ team: string; probabilityPercent: number }>;
+  favouriteTeam?: string | null;
+}): {
+  projectedScore: number;
+  battingWinPercent: number | null;
+  adjusted: boolean;
+  factor: number;
+} {
+  const base = Math.round(input.projectedScore);
+  const current =
+    input.currentScore != null && Number.isFinite(input.currentScore) && input.currentScore >= 0
+      ? Math.min(base, Math.round(input.currentScore))
+      : null;
+  const bat = (input.battingTeam ?? '').trim().toLowerCase();
+  if (!bat) {
+    return { projectedScore: base, battingWinPercent: null, adjusted: false, factor: 1 };
+  }
+
+  let batPct: number | null = null;
+  for (const row of input.winTeams) {
+    const name = (row.team ?? '').trim().toLowerCase();
+    if (!name) continue;
+    if (name === bat || name.includes(bat) || bat.includes(name)) {
+      batPct = row.probabilityPercent;
+      break;
+    }
+  }
+  // Favourite-only lean when percentages missing.
+  if (batPct == null && input.favouriteTeam) {
+    const fav = input.favouriteTeam.trim().toLowerCase();
+    if (fav && (fav === bat || fav.includes(bat) || bat.includes(fav))) batPct = 58;
+    else if (fav) batPct = 42;
+  }
+  if (batPct == null || !Number.isFinite(batPct)) {
+    return { projectedScore: base, battingWinPercent: null, adjusted: false, factor: 1 };
+  }
+
+  const pct = Math.min(85, Math.max(15, batPct));
+  // Map 15–85% → factor ~0.90–1.10 on remaining runs.
+  const factor = Math.round((0.9 + ((pct - 15) / 70) * 0.2) * 1000) / 1000;
+  if (Math.abs(factor - 1) < 0.01) {
+    return { projectedScore: base, battingWinPercent: Math.round(pct * 10) / 10, adjusted: false, factor: 1 };
+  }
+  const remaining = current != null ? Math.max(0, base - current) : base;
+  const adjustedRemaining = Math.round(remaining * factor);
+  const projected = current != null ? current + adjustedRemaining : adjustedRemaining;
+  return {
+    projectedScore: Math.max(current ?? 0, projected),
+    battingWinPercent: Math.round(pct * 10) / 10,
+    adjusted: true,
+    factor,
+  };
+}
+
 /** @deprecated use parseLatiyalLiveProjections — kept for older call sites / tests */
 export function extractLiveProjectionHints(data: unknown): {
   projectedScore: number | null;
@@ -2197,7 +2260,8 @@ export function createPredictionTools(
       name: 'project_score',
       description:
         'Projected innings total / estimated target for the batting side (or a named team). Prefers Latiyal liveMatch projected_score ' +
-        '(20-over / final prediction when the feed sends it), blended with current run-rate arithmetic. ' +
+        '(20-over / final prediction when the feed sends it), blended with current run-rate arithmetic, ' +
+        'and when matchProbHistory / live fav% is present nudges the remaining runs with that win lean. ' +
         'If the named team has already finished their innings, return that actual total — not Cricsheet archive.',
       parameters: {
         type: 'object',
@@ -2308,6 +2372,8 @@ export function createPredictionTools(
       let latiyalProjected: number | null = null;
       let nextBallsWindow: { balls: number; runs: number } | null = null;
       let latiyalSession: ReturnType<typeof parseLatiyalLiveProjections> | null = null;
+      let liveWinTeams: Array<{ team: string; probabilityPercent: number }> = [];
+      let liveFavourite: string | null = null;
       try {
         const live = await feeds.get('liveMatch', { match_id: matchId });
         const liveProj = parseLatiyalLiveProjections(live.data);
@@ -2324,6 +2390,8 @@ export function createPredictionTools(
         if (latiyalProjected == null && parsed.projectedScore != null && parsed.projectedScore > 0) {
           latiyalProjected = parsed.projectedScore;
         }
+        liveWinTeams = parsed.teams ?? [];
+        liveFavourite = parsed.favouriteTeam;
         // Session tip is for batting-first fancy markets — never attach during a chase.
         if (!chasing) {
           if (parsed.nextBallsWindow) nextBallsWindow = parsed.nextBallsWindow;
@@ -2333,8 +2401,35 @@ export function createPredictionTools(
         /* optional feed */
       }
 
+      // Live win% (matchProbHistory) — use when projecting a 1st-innings target, not only RR.
+      let battingWinPercent: number | null = null;
+      let winProbSource: string | null = null;
+      if (!chasing) {
+        try {
+          const feed = await feeds.get('matchProbHistory', { match_id: matchId });
+          const parsed = parseMatchProbHistory(feed.data, match);
+          if (parsed.available && parsed.teams.length > 0) {
+            liveWinTeams = parsed.teams;
+            winProbSource = 'matchProbHistory';
+          }
+        } catch {
+          /* optional */
+        }
+        if (liveWinTeams.length === 0 && liveFavourite) {
+          winProbSource = 'liveMatch_favourite';
+        } else if (liveWinTeams.length > 0 && !winProbSource) {
+          winProbSource = 'liveMatch_prediction';
+        }
+      }
+
       let projected = crrProjected;
-      let method: 'current_rr' | 'latiyal_projection' | 'blended_latiyal_and_crr' | 'unavailable' = 'unavailable';
+      let method:
+        | 'current_rr'
+        | 'latiyal_projection'
+        | 'blended_latiyal_and_crr'
+        | 'blended_rr_and_winprob'
+        | 'blended_latiyal_crr_winprob'
+        | 'unavailable' = 'unavailable';
       // Prefer Latiyal projected_score strongly when present (user sees that on the live line).
       if (latiyalProjected != null && crrProjected != null && Number.isFinite(crrProjected)) {
         projected = Math.round(latiyalProjected * 0.8 + crrProjected * 0.2);
@@ -2347,16 +2442,46 @@ export function createPredictionTools(
         method = 'current_rr';
       }
 
+      const battingSide =
+        (typeof projection.team === 'string' && projection.team) ||
+        hinted?.name ||
+        current?.battingTeam ||
+        teamName(match, match.battingTeamSportmonksId);
+
+      if (!chasing && projected != null && Number.isFinite(projected) && (liveWinTeams.length > 0 || liveFavourite)) {
+        const blended = blendProjectedScoreWithWinProb({
+          projectedScore: projected,
+          currentScore: score,
+          battingTeam: battingSide,
+          winTeams: liveWinTeams,
+          favouriteTeam: liveFavourite,
+        });
+        battingWinPercent = blended.battingWinPercent;
+        if (blended.adjusted) {
+          projected = blended.projectedScore;
+          method =
+            method === 'blended_latiyal_and_crr' || method === 'latiyal_projection'
+              ? 'blended_latiyal_crr_winprob'
+              : 'blended_rr_and_winprob';
+        } else if (blended.battingWinPercent != null) {
+          battingWinPercent = blended.battingWinPercent;
+        }
+      }
+
       const methodNote =
-        method === 'blended_latiyal_and_crr'
-          ? `${ESTIMATE_NOTE} Blended Latiyal live projection (${latiyalProjected}) with current RR projection (${crrProjected}).`
-          : method === 'latiyal_projection'
-            ? `${ESTIMATE_NOTE} From Latiyal liveMatch projected score (not only CRR).`
-            : method === 'current_rr'
-              ? projection.available && 'note' in projection
-                ? String(projection.note)
-                : ESTIMATE_NOTE
-              : 'No projection available yet.';
+        method === 'blended_latiyal_crr_winprob'
+          ? `${ESTIMATE_NOTE} Blended Latiyal projection + CRR, nudged with batting win% (${battingWinPercent ?? '-'}%).`
+          : method === 'blended_rr_and_winprob'
+            ? `${ESTIMATE_NOTE} CRR projection nudged with live batting win% (${battingWinPercent ?? '-'}%).`
+            : method === 'blended_latiyal_and_crr'
+              ? `${ESTIMATE_NOTE} Blended Latiyal live projection (${latiyalProjected}) with current RR projection (${crrProjected}).`
+              : method === 'latiyal_projection'
+                ? `${ESTIMATE_NOTE} From Latiyal liveMatch projected score (not only CRR).`
+                : method === 'current_rr'
+                  ? projection.available && 'note' in projection
+                    ? String(projection.note)
+                    : ESTIMATE_NOTE
+                  : 'No projection available yet.';
 
       return {
         matchId,
@@ -2377,6 +2502,9 @@ export function createPredictionTools(
         projectedScore: projected,
         crrProjectedScore: crrProjected,
         latiyalProjectedScore: latiyalProjected,
+        battingWinPercent,
+        winProbSource,
+        winTeams: liveWinTeams,
         latiyalSession: latiyalSession
           ? {
               overs: latiyalSession.sessionOvers,

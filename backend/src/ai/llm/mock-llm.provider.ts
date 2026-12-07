@@ -2677,16 +2677,28 @@ function compose(p: Parsed): string {
         }
       } else if (TARGET_WORDS.test(p.question)) {
         const estTarget = data.estimatedChaseTargetIfFinishNearProjection ?? data.projectedScore;
+        const winBit =
+          data.battingWinPercent != null
+            ? lang === 'hi'
+              ? ` Live win% (~${str(data.battingWinPercent)}%) bhi mix kiya.`
+              : ` Blended with live win% (~${str(data.battingWinPercent)}%).`
+            : '';
         lines.push(
           lang === 'hi'
-            ? `Abhi is pace se estimated target around ${str(estTarget)} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}). Sirf estimate.`
-            : `Estimated target about ${str(estTarget)}. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}). Estimate only.`,
+            ? `Abhi pace + live win lean se estimated target around ${str(estTarget)} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Sirf estimate.`
+            : `Estimated target about ${str(estTarget)} from pace + live win lean. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Estimate only.`,
         );
       } else {
+        const winBit =
+          data.battingWinPercent != null
+            ? lang === 'hi'
+              ? ` (win% ~${str(data.battingWinPercent)}%)`
+              : ` (win% ~${str(data.battingWinPercent)}%)`
+            : '';
         lines.push(
           lang === 'hi'
-            ? `Anumanit score lagbhag ${str(data.projectedScore)} — abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}.`
-            : `Projected score about ${str(data.projectedScore)} (now ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}).`,
+            ? `Anumanit score lagbhag ${str(data.projectedScore)}${winBit} — abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}.`
+            : `Projected score about ${str(data.projectedScore)}${winBit} (now ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}).`,
         );
       }
       // Optional next-balls tip during 1st innings — never brand the feed vendor in the reply.
