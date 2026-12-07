@@ -980,6 +980,20 @@ export function parseLiveMatchPrediction(data: unknown, match: MatchDto): {
   };
 }
 
+export type ProjectedScoreRow = {
+  over: number;
+  /** cur_rate_score — CRR continuation (often ≈ our RR math). */
+  mid: number;
+  /** cur_rate_2_score when present. */
+  predicted: number | null;
+  /** cur_rate_1_score raw (null if missing — do not treat as mid). */
+  rate1: number | null;
+  /** cur_rate_3_score raw. */
+  rate3: number | null;
+  low: number;
+  high: number;
+};
+
 /**
  * Latiyal liveMatch session + projected_score shape (confirmed on live feeds):
  *   s_ovr / s_min / s_max  → current session (often powerplay 6) predicted band
@@ -998,17 +1012,11 @@ export function parseLatiyalLiveProjections(data: unknown): {
   inPowerplay: boolean;
   /**
    * Final / at-overs projections from projected_score[].
-   * mid = cur_rate_score (CRR path); predicted = cur_rate_2_score (win/prediction line).
+   * mid = cur_rate_score (CRR path); predicted = cur_rate_2_score when present.
    */
-  projectedByOver: Array<{
-    over: number;
-    mid: number;
-    predicted: number | null;
-    low: number;
-    high: number;
-  }>;
+  projectedByOver: ProjectedScoreRow[];
   projectedFinal: number | null;
-  /** Win/prediction line final (cur_rate_2), when present. */
+  /** Win/prediction line final when distinct from CRR. */
   predictedFinal: number | null;
   nextBallsWindow: { balls: number; runs: number } | null;
 } {
@@ -1020,13 +1028,7 @@ export function parseLatiyalLiveProjections(data: unknown): {
     sessionRunsSoFar: null as number | null,
     sessionBallsSoFar: null as number | null,
     inPowerplay: false,
-    projectedByOver: [] as Array<{
-      over: number;
-      mid: number;
-      predicted: number | null;
-      low: number;
-      high: number;
-    }>,
+    projectedByOver: [] as ProjectedScoreRow[],
     projectedFinal: null as number | null,
     predictedFinal: null as number | null,
     nextBallsWindow: null as { balls: number; runs: number } | null,
@@ -1102,20 +1104,6 @@ export function parseLatiyalLiveProjections(data: unknown): {
     nextBallsWindow,
   };
 }
-
-export type ProjectedScoreRow = {
-  over: number;
-  /** cur_rate_score — CRR continuation (often ≈ our RR math). */
-  mid: number;
-  /** cur_rate_2_score when present. */
-  predicted: number | null;
-  /** cur_rate_1_score raw (null if missing — do not treat as mid). */
-  rate1: number | null;
-  /** cur_rate_3_score raw. */
-  rate3: number | null;
-  low: number;
-  high: number;
-};
 
 /** Pick projected_score[] row for "first N overs" (exact over, else N-1 for powerplay-style labels). */
 export function pickProjectedScoreRow(
