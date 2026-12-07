@@ -1045,13 +1045,7 @@ export function parseLatiyalLiveProjections(data: unknown): {
       ? Math.round((sessionMin + sessionMax) / 2)
       : sessionMin ?? sessionMax;
 
-  const projectedByOver: Array<{
-    over: number;
-    mid: number;
-    predicted: number | null;
-    low: number;
-    high: number;
-  }> = [];
+  const projectedByOver: ProjectedScoreRow[] = [];
   const projList = Array.isArray(root.projected_score)
     ? root.projected_score
     : Array.isArray(root.projectedScore)
@@ -1061,24 +1055,28 @@ export function parseLatiyalLiveProjections(data: unknown): {
     const row = asRecord(item);
     if (!row) continue;
     const over = num(row.over ?? row.overs);
-    // cur_rate_score = continue at current RR (≈ our CRR math). Win-pro line uses cur_rate_2.
+    // cur_rate_score ≈ CRR path. Win-pro line is usually the tight cur_rate_1..cur_rate_3 band
+    // (e.g. 218-220), which can differ from cur_rate_2 / cur_rate_score (~CRR).
     const mid = num(row.cur_rate_score ?? row.cur_rate_score_mid ?? row.score);
-    const predicted = num(row.cur_rate_2_score ?? row.cur_rate_2 ?? row.predicted_score ?? row.exp_score);
-    const low = num(row.cur_rate_1_score ?? row.min_score ?? row.low) ?? mid;
-    const high = num(row.cur_rate_3_score ?? row.max_score ?? row.high) ?? mid;
+    const rate1 = num(row.cur_rate_1_score ?? row.min_score ?? row.low);
+    const rate2 = num(row.cur_rate_2_score ?? row.cur_rate_2 ?? row.predicted_score ?? row.exp_score);
+    const rate3 = num(row.cur_rate_3_score ?? row.max_score ?? row.high);
     if (over == null || mid == null) continue;
+    const m = Math.round(mid);
     projectedByOver.push({
       over: Math.round(over),
-      mid: Math.round(mid),
-      predicted: predicted != null ? Math.round(predicted) : null,
-      low: Math.round(low!),
-      high: Math.round(high!),
+      mid: m,
+      predicted: rate2 != null ? Math.round(rate2) : null,
+      rate1: rate1 != null ? Math.round(rate1) : null,
+      rate3: rate3 != null ? Math.round(rate3) : null,
+      low: rate1 != null ? Math.round(rate1) : m,
+      high: rate3 != null ? Math.round(rate3) : m,
     });
   }
   projectedByOver.sort((a, b) => a.over - b.over);
   const last = projectedByOver.length ? projectedByOver[projectedByOver.length - 1]! : null;
   const projectedFinal = last?.mid ?? null;
-  const predictedFinal = last?.predicted ?? null;
+  const predictedFinal = winProProjectedTotal(last)?.mid ?? last?.predicted ?? null;
 
   // s_run/s_ball = progress in session; if balls remaining in session is useful as a window tip
   let nextBallsWindow: { balls: number; runs: number } | null = null;
@@ -1107,8 +1105,14 @@ export function parseLatiyalLiveProjections(data: unknown): {
 
 export type ProjectedScoreRow = {
   over: number;
+  /** cur_rate_score — CRR continuation (often ≈ our RR math). */
   mid: number;
+  /** cur_rate_2_score when present. */
   predicted: number | null;
+  /** cur_rate_1_score raw (null if missing — do not treat as mid). */
+  rate1: number | null;
+  /** cur_rate_3_score raw. */
+  rate3: number | null;
   low: number;
   high: number;
 };
@@ -1140,7 +1144,7 @@ export function pickFinalProjectedRow(
 ): ProjectedScoreRow | null {
   if (!rows.length) return null;
   const last = rows[rows.length - 1]!;
-  const rowTotal = (r: ProjectedScoreRow) => r.predicted ?? r.mid;
+  const rowTotal = (r: ProjectedScoreRow) => winProProjectedTotal(r)?.mid ?? r.predicted ?? r.mid;
   if (oversLimit != null) {
     const exact =
       rows.find((r) => r.over === oversLimit) ??
@@ -1161,23 +1165,51 @@ export function pickFinalProjectedRow(
   return last;
 }
 
-/** Win-pro display total: cur_rate_2 when present; else mid. Band stays ±1 around that. */
-export function winProProjectedTotal(row: ProjectedScoreRow | null): {
+/**
+ * Same number the win-pro / prediction UI shows — never CRR `cur_rate_score`.
+ * Prefer a tight cur_rate_1–cur_rate_3 band (218-220). Else cur_rate_2 when it is
+ * clearly not the CRR line. Returns null when nothing distinct from CRR exists.
+ */
+export function winProProjectedTotal(
+  row: ProjectedScoreRow | null,
+  crrReference: number | null = null,
+): {
   mid: number;
   low: number;
   high: number;
 } | null {
   if (!row) return null;
-  const mid = row.predicted ?? row.mid;
-  // Prefer a tight feed band only when it already sits around the win-pro mid.
-  if (row.predicted != null && row.high - row.low <= TARGET_SCORE_MAX_SPREAD) {
-    const lo = Math.min(row.low, mid);
-    const hi = Math.max(row.high, mid);
-    if (hi - lo <= TARGET_SCORE_MAX_SPREAD) {
-      return tightenProjectedBand(mid, lo, hi);
+  const crr = crrReference ?? row.mid;
+  const distinct = (n: number | null | undefined) =>
+    n != null && Number.isFinite(n) && Math.abs(n - crr) > 3;
+
+  const r1 = row.rate1;
+  const r2 = row.predicted;
+  const r3 = row.rate3;
+
+  // 1) Win-pro market band: tight rate1–rate3 away from CRR (e.g. 218-220 vs CRR 195).
+  if (r1 != null && r3 != null && r3 >= r1 && r3 - r1 <= TARGET_SCORE_MAX_SPREAD) {
+    const mid = Math.round((r1 + r3) / 2);
+    if (distinct(mid) || distinct(r1) || distinct(r3)) {
+      return tightenProjectedBand(mid, r1, r3);
     }
   }
-  return tightenProjectedBand(mid, null, null);
+
+  // 2) cur_rate_2 when it is not just another CRR copy.
+  if (distinct(r2)) {
+    return tightenProjectedBand(r2!, null, null);
+  }
+
+  // 3) Any single rate1/rate3 distinct from CRR.
+  if (distinct(r1) && distinct(r3)) {
+    const mid = Math.round((r1! + r3!) / 2);
+    return tightenProjectedBand(mid, null, null);
+  }
+  if (distinct(r1)) return tightenProjectedBand(r1!, null, null);
+  if (distinct(r3)) return tightenProjectedBand(r3!, null, null);
+
+  // Nothing distinct from CRR — caller should fall back to RR math.
+  return null;
 }
 
 /** Latiyal projected_score / session share when blending with live RR (~70–75%). */
@@ -2527,18 +2559,18 @@ export function createPredictionTools(
         const live = await feeds.get('liveMatch', { match_id: matchId });
         const liveProj = parseLatiyalLiveProjections(live.data);
         latiyalSession = liveProj;
-        // Win-pro line = cur_rate_2 (±1). Never use cur_rate_score alone (that is just CRR).
+        // Win-pro line = tight cur_rate_1..3 band (218-220), never CRR cur_rate_score (~195).
         const atLimit = pickFinalProjectedRow(liveProj.projectedByOver, limit, score);
-        const winPro = winProProjectedTotal(atLimit);
-        if (winPro && atLimit?.predicted != null) {
+        const winPro = winProProjectedTotal(atLimit, crrProjected ?? atLimit?.mid ?? null);
+        if (winPro) {
           latiyalProjected = winPro.mid;
           latiyalProjectedLow = winPro.low;
           latiyalProjectedHigh = winPro.high;
           usedWinProLine = true;
         } else if (limit != null && limit <= 20) {
           const last = liveProj.projectedByOver[liveProj.projectedByOver.length - 1] ?? null;
-          const t20 = winProProjectedTotal(last);
-          if (t20 && last?.predicted != null) {
+          const t20 = winProProjectedTotal(last, crrProjected ?? last?.mid ?? null);
+          if (t20) {
             latiyalProjected = t20.mid;
             latiyalProjectedLow = t20.low;
             latiyalProjectedHigh = t20.high;
@@ -2659,7 +2691,7 @@ export function createPredictionTools(
         method === 'blended_rr_and_winprob'
           ? `${ESTIMATE_NOTE} CRR projection nudged with live batting win% (${battingWinPercent ?? '-'}%).`
           : method === 'latiyal_projection'
-            ? `${ESTIMATE_NOTE} Same as live win/prediction projected score line (cur_rate_2), not CRR.`
+            ? `${ESTIMATE_NOTE} Same as live win/prediction projected score line, not CRR.`
             : method === 'current_rr'
               ? projection.available && 'note' in projection
                 ? String(projection.note)
