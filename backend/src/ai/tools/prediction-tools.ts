@@ -1200,6 +1200,134 @@ export function winProProjectedTotal(
   return null;
 }
 
+const INNINGS_TOTAL_MARKET_NAME =
+  /lambi|lamba|1st\s*inn|first\s*inn|innings?\s*total|total\s*runs|match\s*runs|full\s*inn/i;
+
+/**
+ * Win Probability board "1st Inning Total Runs" / Lambi line (e.g. 222-224).
+ * Never confuse with a mid-session fancy like "35 Over Runs" 137-138.
+ */
+export function parseInningsTotalMarket(
+  data: unknown,
+  opts: {
+    oversLimit: number | null;
+    currentScore: number | null;
+    crrProjected: number | null;
+  },
+): { low: number; high: number; mid: number; source: string } | null {
+  const root = unwrapLiveMatchPayload(data);
+  if (!root) return null;
+  const score = opts.currentScore ?? 0;
+  const crr = opts.crrProjected ?? score;
+  const limit = opts.oversLimit;
+
+  const candidates: Array<{ low: number; high: number; mid: number; source: string; weight: number }> = [];
+
+  const consider = (loRaw: number | null, hiRaw: number | null, source: string, weight: number) => {
+    if (loRaw == null || hiRaw == null || !Number.isFinite(loRaw) || !Number.isFinite(hiRaw)) return;
+    let lo = Math.round(loRaw);
+    let hi = Math.round(hiRaw);
+    if (lo > hi) {
+      const t = lo;
+      lo = hi;
+      hi = t;
+    }
+    // Fancy run line (222-224), not bookmaker odds (1.09) or huge scenario spans.
+    if (lo < 60 || hi > 550 || hi - lo > 8) return;
+    // Final innings total must sit well above the current score.
+    if (lo < score + 20) return;
+    const mid = Math.round((lo + hi) / 2);
+    // Prefer lines that are not just CRR reprints (unless high-confidence named lambi).
+    if (Math.abs(mid - crr) <= 5 && weight < 8) return;
+    candidates.push({ low: lo, high: hi, mid, source, weight });
+  };
+
+  consider(
+    num(root.lambi_min ?? root.l_min ?? root.lamba_min ?? root.lambiMin),
+    num(root.lambi_max ?? root.l_max ?? root.lamba_max ?? root.lambiMax),
+    'lambi_fields',
+    10,
+  );
+  consider(
+    num(root.first_inn_min ?? root.inn_min ?? root.inn_total_min ?? root.total_runs_min ?? root.s_team_min),
+    num(root.first_inn_max ?? root.inn_max ?? root.inn_total_max ?? root.total_runs_max ?? root.s_team_max),
+    'inn_total_fields',
+    10,
+  );
+
+  // Primary + numbered session slots (session / session1…): 35-over fancy must not beat Lambi.
+  for (const suffix of ['', '1', '2', '3', '_1', '_2', '_3']) {
+    const sessionName = String(root[`session${suffix}`] ?? '');
+    const sMin = num(root[`s_min${suffix}`] ?? root[`smin${suffix}`]);
+    const sMax = num(root[`s_max${suffix}`] ?? root[`smax${suffix}`]);
+    const sOvr = num(root[`s_ovr${suffix}`] ?? root[`s_over${suffix}`] ?? root[`sovr${suffix}`]);
+    if (sMin == null && sMax == null) continue;
+    const isLambiSession = INNINGS_TOTAL_MARKET_NAME.test(sessionName);
+    const isFullOvers = limit != null && sOvr != null && sOvr >= limit - 0.05;
+    const isMidSession = limit != null && sOvr != null && sOvr > 0 && sOvr < limit * 0.85;
+    if (isMidSession && !isLambiSession) continue;
+    if (isLambiSession || isFullOvers || sOvr == null || sOvr <= 0) {
+      consider(
+        sMin,
+        sMax,
+        isLambiSession ? `session${suffix}_lambi` : `session${suffix}_full`,
+        isLambiSession || isFullOvers ? 9 : 6,
+      );
+    }
+  }
+
+  for (const key of ['session', 'sessions', 'fancy', 'markets', 'fancy_list', 'session_list', 'fancyList']) {
+    const arr = root[key];
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      const rec = asRecord(item);
+      if (!rec) continue;
+      const name = String(rec.name ?? rec.title ?? rec.session ?? rec.nat ?? rec.type ?? rec.market ?? '');
+      const lo = num(
+        rec.min ?? rec.s_min ?? rec.lay ?? rec.no ?? rec.back_price ?? rec.price1 ?? rec.rate1 ?? rec.l_min ?? rec.yes,
+      );
+      const hi = num(
+        rec.max ?? rec.s_max ?? rec.back ?? rec.yes_price ?? rec.price2 ?? rec.rate2 ?? rec.l_max ?? rec.no_line,
+      );
+      // Fancy line markets often use identical back/lay line; also accept single price ±1.
+      const line = num(rec.price ?? rec.line ?? rec.run ?? rec.runs);
+      const ovr = num(rec.over ?? rec.overs ?? rec.s_ovr ?? rec.session_over);
+      const lambi = INNINGS_TOTAL_MARKET_NAME.test(name);
+      const midSess = limit != null && ovr != null && ovr > 0 && ovr < limit * 0.85;
+      if (midSess && !lambi) continue;
+      if (lo != null && hi != null) consider(lo, hi, `market:${name || key}`, lambi ? 10 : 5);
+      else if (line != null) consider(line, line + (line % 2 === 0 ? 2 : 1), `market_line:${name || key}`, lambi ? 9 : 4);
+    }
+  }
+
+  // Nested { session: { min, max, name } }
+  const nestedSession = asRecord(root.session);
+  if (nestedSession) {
+    const name = String(nestedSession.name ?? nestedSession.title ?? nestedSession.session ?? '');
+    const ovr = num(nestedSession.over ?? nestedSession.overs ?? nestedSession.s_ovr);
+    const lambi = INNINGS_TOTAL_MARKET_NAME.test(name);
+    const midSess = limit != null && ovr != null && ovr > 0 && ovr < limit * 0.85;
+    if (lambi || !midSess) {
+      consider(
+        num(nestedSession.min ?? nestedSession.s_min ?? nestedSession.lay),
+        num(nestedSession.max ?? nestedSession.s_max ?? nestedSession.back),
+        lambi ? 'nested_session_lambi' : 'nested_session',
+        lambi ? 10 : 5,
+      );
+    }
+  }
+
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => b.weight - a.weight || Math.abs(b.mid - crr) - Math.abs(a.mid - crr));
+  const best = candidates[0]!;
+  // Keep the exact board band (222-224); only widen to ±1 when the feed sent a point.
+  if (best.high === best.low) {
+    const band = tightenProjectedBand(best.mid, null, null);
+    return { ...band, source: best.source };
+  }
+  return { low: best.low, high: best.high, mid: best.mid, source: best.source };
+}
+
 /** Latiyal projected_score / session share when blending with live RR (~70–75%). */
 export const LATIYAL_FIRST_OVERS_WEIGHT = 0.72;
 
@@ -2539,6 +2667,7 @@ export function createPredictionTools(
       let latiyalProjectedLow: number | null = null;
       let latiyalProjectedHigh: number | null = null;
       let usedWinProLine = false;
+      let winProMarketSource: string | null = null;
       let nextBallsWindow: { balls: number; runs: number } | null = null;
       let latiyalSession: ReturnType<typeof parseLatiyalLiveProjections> | null = null;
       let liveWinTeams: Array<{ team: string; probabilityPercent: number }> = [];
@@ -2547,36 +2676,55 @@ export function createPredictionTools(
         const live = await feeds.get('liveMatch', { match_id: matchId });
         const liveProj = parseLatiyalLiveProjections(live.data);
         latiyalSession = liveProj;
-        // Win-pro line = tight cur_rate_1..3 band (218-220), never CRR cur_rate_score (~195).
-        const atLimit = pickFinalProjectedRow(liveProj.projectedByOver, limit, score);
-        const winPro = winProProjectedTotal(atLimit, crrProjected ?? atLimit?.mid ?? null);
-        if (winPro) {
-          latiyalProjected = winPro.mid;
-          latiyalProjectedLow = winPro.low;
-          latiyalProjectedHigh = winPro.high;
+
+        // 1) Win Probability board "1st Inning Total Runs" / Lambi (222-224) — exact line, no CRR math.
+        const inningsMarket = parseInningsTotalMarket(live.data, {
+          oversLimit: limit,
+          currentScore: score,
+          crrProjected,
+        });
+        if (inningsMarket) {
+          latiyalProjected = inningsMarket.mid;
+          latiyalProjectedLow = inningsMarket.low;
+          latiyalProjectedHigh = inningsMarket.high;
           usedWinProLine = true;
-        } else if (limit != null && limit <= 20) {
-          const last = liveProj.projectedByOver[liveProj.projectedByOver.length - 1] ?? null;
-          const t20 = winProProjectedTotal(last, crrProjected ?? last?.mid ?? null);
-          if (t20) {
-            latiyalProjected = t20.mid;
-            latiyalProjectedLow = t20.low;
-            latiyalProjectedHigh = t20.high;
+          winProMarketSource = inningsMarket.source;
+        }
+
+        // 2) Else projected_score tight rate band (never cur_rate_score / CRR).
+        if (!usedWinProLine) {
+          const atLimit = pickFinalProjectedRow(liveProj.projectedByOver, limit, score);
+          const winPro = winProProjectedTotal(atLimit, crrProjected ?? atLimit?.mid ?? null);
+          if (winPro) {
+            latiyalProjected = winPro.mid;
+            latiyalProjectedLow = winPro.low;
+            latiyalProjectedHigh = winPro.high;
             usedWinProLine = true;
+            winProMarketSource = 'projected_score_rates';
+          } else if (limit != null && limit <= 20) {
+            const last = liveProj.projectedByOver[liveProj.projectedByOver.length - 1] ?? null;
+            const t20 = winProProjectedTotal(last, crrProjected ?? last?.mid ?? null);
+            if (t20) {
+              latiyalProjected = t20.mid;
+              latiyalProjectedLow = t20.low;
+              latiyalProjectedHigh = t20.high;
+              usedWinProLine = true;
+              winProMarketSource = 'projected_score_rates_t20';
+            }
           }
         }
+
         const parsed = parseLiveMatchPrediction(live.data, match);
         if (latiyalProjected == null && parsed.projectedScore != null && parsed.projectedScore > 0) {
-          // Scalar fav prediction — only if clearly above CRR-style current score.
           const scoreNow = score ?? 0;
           const crr = crrProjected ?? scoreNow;
-          // Ignore scalars that are basically the CRR projection (±3).
           if (parsed.projectedScore >= scoreNow + 10 && Math.abs(parsed.projectedScore - crr) > 3) {
             const band = tightenProjectedBand(parsed.projectedScore, null, null);
             latiyalProjected = band.mid;
             latiyalProjectedLow = band.low;
             latiyalProjectedHigh = band.high;
             usedWinProLine = true;
+            winProMarketSource = 'liveMatch_scalar';
           }
         }
         liveWinTeams = parsed.teams ?? [];
@@ -2679,7 +2827,7 @@ export function createPredictionTools(
         method === 'blended_rr_and_winprob'
           ? `${ESTIMATE_NOTE} CRR projection nudged with live batting win% (${battingWinPercent ?? '-'}%).`
           : method === 'latiyal_projection'
-            ? `${ESTIMATE_NOTE} Same as live win/prediction projected score line, not CRR.`
+            ? `${ESTIMATE_NOTE} Same as Win Probability "1st Inning Total Runs" / Lambi line (${winProMarketSource ?? 'feed'}), not CRR.`
             : method === 'current_rr'
               ? projection.available && 'note' in projection
                 ? String(projection.note)
@@ -2715,6 +2863,7 @@ export function createPredictionTools(
         latiyalProjectedHigh,
         battingWinPercent,
         winProbSource,
+        winProMarketSource,
         winTeams: liveWinTeams,
         latiyalSession: latiyalSession
           ? {

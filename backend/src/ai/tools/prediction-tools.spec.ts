@@ -12,6 +12,7 @@ import {
   tightenProjectedBand,
   unwrapLiveMatchPayload,
   winProProjectedTotal,
+  parseInningsTotalMarket,
   createPredictionTools,
   ensureRunBand,
   extractLiveProjectionHints,
@@ -444,6 +445,96 @@ describe('prediction helpers', () => {
     });
     // Wide 205-260 → use distinct cur_rate_2 (225), not CRR 207.
     expect(winProProjectedTotal(parsed.projectedByOver[0]!, 207)).toEqual({ mid: 225, low: 224, high: 226 });
+  });
+
+  it('parseInningsTotalMarket reads Win Probability 1st Inning Total / Lambi, skips 35-over session', () => {
+    expect(
+      parseInningsTotalMarket(
+        {
+          session: '35 Over Runs',
+          s_min: 137,
+          s_max: 138,
+          s_ovr: 35,
+          session1: '1st Inning Total Runs',
+          s_min1: 222,
+          s_max1: 224,
+          s_ovr1: 50,
+        },
+        { oversLimit: 50, currentScore: 119, crrProjected: 192 },
+      ),
+    ).toEqual({ low: 222, high: 224, mid: 223, source: 'session1_lambi' });
+
+    expect(
+      parseInningsTotalMarket(
+        {
+          fancy: [{ name: '1st Inning Total Runs', min: 222, max: 224 }],
+          s_min: 137,
+          s_max: 138,
+          s_ovr: 35,
+          session: '35 Over Runs',
+        },
+        { oversLimit: 50, currentScore: 119, crrProjected: 192 },
+      ),
+    ).toMatchObject({ low: 222, high: 224, mid: 223 });
+
+    // Mid-session only → null (do not use 137-138 as full total).
+    expect(
+      parseInningsTotalMarket(
+        { session: '35 Over Runs', s_min: 137, s_max: 138, s_ovr: 35 },
+        { oversLimit: 50, currentScore: 119, crrProjected: 192 },
+      ),
+    ).toBeNull();
+  });
+
+  it('project_score uses 1st Inning Total market 222-224, not CRR ~192', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'liveMatch') {
+          return {
+            endpoint,
+            data: [
+              {
+                session: '35 Over Runs',
+                s_min: '137',
+                s_max: '138',
+                s_ovr: '35',
+                session1: '1st Inning Total Runs',
+                s_min1: '222',
+                s_max1: '224',
+                s_ovr1: '50',
+                projected_score: [{ over: 50, cur_rate_score: 192, cur_rate_1_score: 190, cur_rate_3_score: 195 }],
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const liveMatch = {
+      ...match,
+      matchType: 'ODI',
+      score: 119,
+      wickets: 4,
+      overs: 31,
+      runRate: 3.84,
+      battingTeamSportmonksId: 101,
+      currentInning: 1,
+      target: null,
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 119, wickets: 4, overs: 31 }],
+    };
+    const matches = { getMatch: vi.fn(async () => liveMatch) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const proj = await registry.execute('project_score', JSON.stringify({ matchId: '61521' }));
+    expect(proj.ok).toBe(true);
+    expect(proj.data).toMatchObject({
+      projectionMethod: 'latiyal_projection',
+      projectedLow: 222,
+      projectedHigh: 224,
+      projectedScore: 223,
+    });
   });
 
   it('winProProjectedTotal prefers tight rate1-rate3 band over CRR-like rate2', () => {

@@ -2695,15 +2695,15 @@ function compose(p: Parsed): string {
           const usedWinPro = data.projectionMethod === 'latiyal_projection';
           const sourceBit = usedWinPro
             ? lang === 'hi'
-              ? ' Win-pro projected score jaisa.'
-              : ' Same as the win-pro projected score.'
+              ? ' Win Probability board ke "1st Inning Total Runs" line jaisa.'
+              : ' Same as the Win Probability "1st Inning Total Runs" line.'
             : data.battingWinPercent != null
               ? lang === 'hi'
                 ? ` Live win% (~${str(data.battingWinPercent)}%) + current pace se.`
                 : ` From live win% (~${str(data.battingWinPercent)}%) + current pace.`
               : lang === 'hi'
-                ? ' Abhi sirf current pace (RR) se — win-pro projected line nahi mili.'
-                : ' From current pace (RR) only — no win-pro projected line yet.';
+                ? ' Abhi sirf current pace (RR) se — 1st Inning Total line nahi mili.'
+                : ' From current pace (RR) only — no 1st Inning Total line yet.';
           lines.push(
             lang === 'hi'
               ? `Estimated target around ${band} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${sourceBit} Sirf estimate.`
