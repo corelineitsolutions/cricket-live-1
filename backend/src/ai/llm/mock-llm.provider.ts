@@ -2676,39 +2676,54 @@ function compose(p: Parsed): string {
           lines.push(...describeChaseTargetAnswer(data, lang, p.question));
         }
       } else if (TARGET_WORDS.test(p.question)) {
-        // Prefer Latiyal/win-prediction band (238-240) over CRR single point.
-        const lowT = data.projectedLow ?? data.estimatedChaseTargetLow;
-        const highT = data.projectedHigh ?? data.estimatedChaseTargetHigh;
-        const midT = data.projectedScore ?? data.estimatedChaseTargetIfFinishNearProjection;
-        const band =
-          lowT != null && highT != null && Number(lowT) !== Number(highT)
-            ? `${str(lowT)}-${str(highT)}`
-            : str(midT);
-        const usedLatiyal =
-          data.projectionMethod === 'latiyal_projection' ||
-          data.projectionMethod === 'blended_latiyal_and_crr' ||
-          data.projectionMethod === 'blended_latiyal_crr_winprob' ||
-          data.latiyalProjectedScore != null;
-        const winBit =
-          !usedLatiyal && data.battingWinPercent != null
+        // Tight band only (224-226). Ignore absurd scenario spreads in projectedLow/High.
+        const midT = Number(data.projectedScore ?? data.estimatedChaseTargetIfFinishNearProjection);
+        let lowT = Number(data.projectedLow);
+        let highT = Number(data.projectedHigh);
+        if (!Number.isFinite(midT)) {
+          lines.push(
+            lang === 'hi'
+              ? `Estimated target abhi nahi mil saka. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov).`
+              : `Could not estimate a target yet. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov).`,
+          );
+        } else {
+          if (!Number.isFinite(lowT) || !Number.isFinite(highT) || highT - lowT > 4 || highT - lowT < 0) {
+            lowT = midT - 1;
+            highT = midT + 1;
+          }
+          const band = `${str(lowT)}-${str(highT)}`;
+          const usedLatiyal =
+            data.projectionMethod === 'latiyal_projection' ||
+            data.projectionMethod === 'blended_latiyal_and_crr' ||
+            data.projectionMethod === 'blended_latiyal_crr_winprob' ||
+            data.latiyalProjectedScore != null;
+          const sourceBit = usedLatiyal
             ? lang === 'hi'
-              ? ` Live win% (~${str(data.battingWinPercent)}%) bhi mix kiya.`
-              : ` Blended with live win% (~${str(data.battingWinPercent)}%).`
-            : usedLatiyal
+              ? ' Live projected score line se.'
+              : ' From the live projected score line.'
+            : data.battingWinPercent != null
               ? lang === 'hi'
-                ? ' Live prediction/projected score line se.'
-                : ' From the live prediction/projected score line.'
-              : '';
-        lines.push(
-          lang === 'hi'
-            ? `Estimated target around ${band} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Sirf estimate.`
-            : `Estimated target about ${band}. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Estimate only.`,
-        );
+                ? ` Live win% (~${str(data.battingWinPercent)}%) + current pace se.`
+                : ` From live win% (~${str(data.battingWinPercent)}%) + current pace.`
+              : lang === 'hi'
+                ? ' Abhi sirf current pace (RR) se — win%/projected line nahi mili.'
+                : ' From current pace (RR) only — no win%/projected line yet.';
+          lines.push(
+            lang === 'hi'
+              ? `Estimated target around ${band} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${sourceBit} Sirf estimate.`
+              : `Estimated target about ${band}. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${sourceBit} Estimate only.`,
+          );
+        }
       } else {
-        const low = data.projectedLow;
-        const high = data.projectedHigh;
+        const mid = Number(data.projectedScore);
+        let low = Number(data.projectedLow);
+        let high = Number(data.projectedHigh);
+        if (Number.isFinite(mid) && (!Number.isFinite(low) || !Number.isFinite(high) || high - low > 4 || high - low < 0)) {
+          low = mid - 1;
+          high = mid + 1;
+        }
         const band =
-          low != null && high != null && Number(low) !== Number(high)
+          Number.isFinite(low) && Number.isFinite(high) && low !== high
             ? `${str(low)}-${str(high)}`
             : str(data.projectedScore);
         const winBit =

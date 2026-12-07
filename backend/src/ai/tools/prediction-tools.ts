@@ -1129,6 +1129,9 @@ export const LATIYAL_FIRST_OVERS_WEIGHT = 0.72;
 /** Default low–high gap so answers never collapse to "94-94". */
 export const FIRST_OVERS_MIN_SPREAD = 5;
 
+/** Target / full-innings answers should look like "224-226", not scenario extremes "205-260". */
+export const TARGET_SCORE_MAX_SPREAD = 4;
+
 /**
  * Guarantee a usable run band (about 4–6 runs wide) around mid.
  * Latiyal often returns identical cur_rate_score / low / high → point estimate only.
@@ -1151,6 +1154,33 @@ export function ensureRunBand(
     hi = m + halfHi;
   }
   return { mid: m, low: lo, high: hi };
+}
+
+/**
+ * Full-innings / target display band.
+ * Latiyal cur_rate_1 / cur_rate_3 are alternate RR scenarios and can span 50+ runs — never show that.
+ * Prefer a tight prediction-line band (mid±1, e.g. 224-226); keep feed low/high only when already tight.
+ */
+export function tightenProjectedBand(
+  mid: number,
+  low: number | null | undefined,
+  high: number | null | undefined,
+  maxSpread: number = TARGET_SCORE_MAX_SPREAD,
+): { mid: number; low: number; high: number } {
+  const m = Math.round(mid);
+  let lo = low != null && Number.isFinite(low) ? Math.round(low) : m;
+  let hi = high != null && Number.isFinite(high) ? Math.round(high) : m;
+  if (lo > hi) {
+    const t = lo;
+    lo = hi;
+    hi = t;
+  }
+  if (hi - lo <= maxSpread && lo <= m + 1 && hi >= m - 1) {
+    if (hi - lo < 2) return { mid: m, low: Math.max(0, m - 1), high: m + 1 };
+    // Keep feed band but ensure mid sits inside.
+    return { mid: m, low: Math.min(lo, m), high: Math.max(hi, m) };
+  }
+  return { mid: m, low: Math.max(0, m - 1), high: m + 1 };
 }
 
 /** Blend Latiyal phase projection (~72%) with live RR / other rate view (~28%), then widen the band. */
@@ -2557,22 +2587,22 @@ export function createPredictionTools(
         }
       }
 
-      // Surface Latiyal band (238-240) around the chosen mid when present.
+      // Tight display band only (224-226). Never echo wide scenario rates (205-260).
       let projectedLow: number | null = null;
       let projectedHigh: number | null = null;
-      if (projected != null && latiyalProjected != null && latiyalProjectedLow != null && latiyalProjectedHigh != null) {
-        const delta = projected - latiyalProjected;
-        projectedLow = Math.round(latiyalProjectedLow + delta);
-        projectedHigh = Math.round(latiyalProjectedHigh + delta);
-        if (projectedHigh < projectedLow) {
-          const t = projectedLow;
-          projectedLow = projectedHigh;
-          projectedHigh = t;
-        }
-      } else if (projected != null) {
-        const band = ensureRunBand(projected, null, null, FIRST_OVERS_MIN_SPREAD);
+      if (projected != null) {
+        const rawLow =
+          latiyalProjected != null && latiyalProjectedLow != null
+            ? Math.round(latiyalProjectedLow + (projected - latiyalProjected))
+            : null;
+        const rawHigh =
+          latiyalProjected != null && latiyalProjectedHigh != null
+            ? Math.round(latiyalProjectedHigh + (projected - latiyalProjected))
+            : null;
+        const band = tightenProjectedBand(projected, rawLow, rawHigh);
         projectedLow = band.low;
         projectedHigh = band.high;
+        projected = band.mid;
       }
 
       const methodNote =

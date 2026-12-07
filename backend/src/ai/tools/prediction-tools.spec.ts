@@ -9,6 +9,7 @@ import {
   blendProjectedScoreWithWinProb,
   blendNextOversEstimate,
   pickFinalProjectedRow,
+  tightenProjectedBand,
   unwrapLiveMatchPayload,
   createPredictionTools,
   ensureRunBand,
@@ -413,6 +414,12 @@ describe('prediction helpers', () => {
     // Mid stays near Latiyal 94, nudged by RR (~75 + 4.93*4.8 ≈ 99)
     expect(data.estimatedPhaseTotalMid).toBeGreaterThanOrEqual(94);
     expect(data.estimatedPhaseTotalMid).toBeLessThanOrEqual(98);
+  });
+
+  it('tightenProjectedBand collapses wide scenario rates to mid±1', () => {
+    expect(tightenProjectedBand(225, 205, 260)).toEqual({ mid: 225, low: 224, high: 226 });
+    expect(tightenProjectedBand(239, 238, 240)).toEqual({ mid: 239, low: 238, high: 240 });
+    expect(tightenProjectedBand(211, null, null)).toEqual({ mid: 211, low: 210, high: 212 });
   });
 
   it('unwraps array-wrapped liveMatch payloads for projected_score', () => {
@@ -831,9 +838,55 @@ describe('prediction tools', () => {
     expect(data.crrProjectedScore).toBeLessThan(215);
     expect(data.latiyalProjectedScore).toBe(239);
     expect(data.projectedScore).toBeGreaterThanOrEqual(230);
-    expect(data.projectedLow).toBeGreaterThanOrEqual(230);
-    expect(data.projectedHigh).toBeLessThanOrEqual(245);
+    expect(data.projectedHigh - data.projectedLow).toBeLessThanOrEqual(4);
+    expect(data.projectedLow).toBeGreaterThanOrEqual(data.projectedScore - 2);
+    expect(data.projectedHigh).toBeLessThanOrEqual(data.projectedScore + 2);
     expect(data.projectionMethod).toMatch(/latiyal/);
+  });
+
+  it('project_score collapses wide Latiyal scenario band 205-260 to ~mid±1', async () => {
+    const feeds = {
+      get: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'liveMatch') {
+          return {
+            endpoint,
+            data: [
+              {
+                projected_score: [
+                  { over: 50, cur_rate_score: 232, cur_rate_1_score: 205, cur_rate_3_score: 260 },
+                ],
+              },
+            ],
+            message: null,
+            updatedAt: null,
+            stale: false,
+          };
+        }
+        return { endpoint, data: {}, message: null, updatedAt: null, stale: false };
+      }),
+    } as unknown as FeedsService;
+    const liveMatch = {
+      ...match,
+      matchType: 'ODI',
+      score: 97,
+      wickets: 4,
+      overs: 23,
+      runRate: 4.22,
+      battingTeamSportmonksId: 101,
+      currentInning: 1,
+      target: null,
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 97, wickets: 4, overs: 23 }],
+    };
+    const matches = { getMatch: vi.fn(async () => liveMatch) } as unknown as MatchesService;
+    const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
+    const proj = await registry.execute('project_score', JSON.stringify({ matchId: '61521' }));
+    expect(proj.ok).toBe(true);
+    const data = proj.data as { projectedScore: number; projectedLow: number; projectedHigh: number };
+    expect(data.projectedHigh - data.projectedLow).toBeLessThanOrEqual(2);
+    expect(data.projectedLow).toBe(data.projectedScore - 1);
+    expect(data.projectedHigh).toBe(data.projectedScore + 1);
+    expect(data.projectedScore).toBeGreaterThan(220);
+    expect(data.projectedScore).toBeLessThan(240);
   });
 
   it('exposes win probability and projected score for a match', async () => {
