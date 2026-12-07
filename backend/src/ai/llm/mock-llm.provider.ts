@@ -2676,29 +2676,51 @@ function compose(p: Parsed): string {
           lines.push(...describeChaseTargetAnswer(data, lang, p.question));
         }
       } else if (TARGET_WORDS.test(p.question)) {
-        const estTarget = data.estimatedChaseTargetIfFinishNearProjection ?? data.projectedScore;
+        // Prefer Latiyal/win-prediction band (238-240) over CRR single point.
+        const lowT = data.projectedLow ?? data.estimatedChaseTargetLow;
+        const highT = data.projectedHigh ?? data.estimatedChaseTargetHigh;
+        const midT = data.projectedScore ?? data.estimatedChaseTargetIfFinishNearProjection;
+        const band =
+          lowT != null && highT != null && Number(lowT) !== Number(highT)
+            ? `${str(lowT)}-${str(highT)}`
+            : str(midT);
+        const usedLatiyal =
+          data.projectionMethod === 'latiyal_projection' ||
+          data.projectionMethod === 'blended_latiyal_and_crr' ||
+          data.projectionMethod === 'blended_latiyal_crr_winprob' ||
+          data.latiyalProjectedScore != null;
         const winBit =
-          data.battingWinPercent != null
+          !usedLatiyal && data.battingWinPercent != null
             ? lang === 'hi'
               ? ` Live win% (~${str(data.battingWinPercent)}%) bhi mix kiya.`
               : ` Blended with live win% (~${str(data.battingWinPercent)}%).`
-            : '';
+            : usedLatiyal
+              ? lang === 'hi'
+                ? ' Live prediction/projected score line se.'
+                : ' From the live prediction/projected score line.'
+              : '';
         lines.push(
           lang === 'hi'
-            ? `Abhi pace + live win lean se estimated target around ${str(estTarget)} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Sirf estimate.`
-            : `Estimated target about ${str(estTarget)} from pace + live win lean. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Estimate only.`,
+            ? `Estimated target around ${band} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Sirf estimate.`
+            : `Estimated target about ${band}. Now ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${winBit} Estimate only.`,
         );
       } else {
+        const low = data.projectedLow;
+        const high = data.projectedHigh;
+        const band =
+          low != null && high != null && Number(low) !== Number(high)
+            ? `${str(low)}-${str(high)}`
+            : str(data.projectedScore);
         const winBit =
-          data.battingWinPercent != null
+          data.battingWinPercent != null && data.latiyalProjectedScore == null
             ? lang === 'hi'
               ? ` (win% ~${str(data.battingWinPercent)}%)`
               : ` (win% ~${str(data.battingWinPercent)}%)`
             : '';
         lines.push(
           lang === 'hi'
-            ? `Anumanit score lagbhag ${str(data.projectedScore)}${winBit} — abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}.`
-            : `Projected score about ${str(data.projectedScore)}${winBit} (now ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}).`,
+            ? `Anumanit score lagbhag ${band}${winBit} — abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}.`
+            : `Projected score about ${band}${winBit} (now ${str(data.currentScore)}/${str(data.wickets ?? '-')}, RR ${str(data.runRate)}).`,
         );
       }
       // Optional next-balls tip during 1st innings — never brand the feed vendor in the reply.

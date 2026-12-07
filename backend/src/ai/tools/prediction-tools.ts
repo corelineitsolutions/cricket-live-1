@@ -689,6 +689,28 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
+/** liveMatch often returns `[{...}]` or `{ data: {...} }` — same unwrap Latiyal parseMatchDetail uses. */
+export function unwrapLiveMatchPayload(data: unknown): Record<string, unknown> | null {
+  if (Array.isArray(data)) {
+    return asRecord(data[0]) ?? (data[0] != null ? unwrapLiveMatchPayload(data[0]) : null);
+  }
+  const root = asRecord(data);
+  if (!root) return null;
+  // Nested single match under data / match / result.
+  const nested = root.data ?? root.match ?? root.result ?? root.payload;
+  if (nested != null && nested !== data) {
+    const inner = unwrapLiveMatchPayload(nested);
+    if (inner && (Array.isArray(inner.projected_score) || inner.projected_score != null || inner.s_min != null || inner.fav_team != null)) {
+      return inner;
+    }
+    // Prefer inner when it looks like a match row (has score / overs / teams).
+    if (inner && (inner.score != null || inner.overs != null || inner.match_id != null || inner.team_a != null)) {
+      return inner;
+    }
+  }
+  return root;
+}
+
 function num(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
@@ -881,7 +903,7 @@ export function parseLiveMatchPrediction(data: unknown, match: MatchDto): {
     nextBallsWindow: null as { balls: number; runs: number } | null,
     note: null as string | null,
   };
-  const root = asRecord(data);
+  const root = unwrapLiveMatchPayload(data);
   if (!root) return empty;
   const nested = asRecord(root.prediction ?? root.predictions ?? root.predict ?? root.fav ?? root.favourite);
   const src = nested ?? root;
@@ -929,8 +951,12 @@ export function parseLiveMatchPrediction(data: unknown, match: MatchDto): {
       root?.predicted_score,
   );
 
-  const liveProj = parseLatiyalLiveProjections(data);
-  const projected = projectedScore ?? liveProj.projectedFinal;
+  const liveProj = parseLatiyalLiveProjections(root);
+  // Scalar projected_score must not be an array (num() already skips arrays); prefer final-over row.
+  const projected =
+    projectedScore ??
+    liveProj.projectedFinal ??
+    (liveProj.projectedByOver.length ? liveProj.projectedByOver[liveProj.projectedByOver.length - 1]!.mid : null);
   const powerplayProjectedRuns =
     liveProj.sessionMid != null && (liveProj.inPowerplay || (liveProj.sessionOvers != null && liveProj.sessionOvers <= 10))
       ? liveProj.sessionMid
@@ -987,7 +1013,7 @@ export function parseLatiyalLiveProjections(data: unknown): {
     projectedFinal: null as number | null,
     nextBallsWindow: null as { balls: number; runs: number } | null,
   };
-  const root = asRecord(data);
+  const root = unwrapLiveMatchPayload(data);
   if (!root) return empty;
 
   const sessionOvers = num(root.s_ovr ?? root.s_over ?? root.session_over);
@@ -1062,6 +1088,39 @@ export function pickProjectedScoreRow(
     rows.find((r) => r.over === overs - 1) ??
     null
   );
+}
+
+/**
+ * Final innings projected_score row for project_score / target asks.
+ * Never treat a small first-N checkpoint (e.g. ODI over-20 ≈90) as the full total when the
+ * live win/prediction line is clearly a full-innings band (e.g. 238-240).
+ */
+export function pickFinalProjectedRow(
+  rows: Array<{ over: number; mid: number; low: number; high: number }>,
+  oversLimit: number | null,
+  currentScore: number | null = null,
+): { over: number; mid: number; low: number; high: number } | null {
+  if (!rows.length) return null;
+  const last = rows[rows.length - 1]!;
+  if (oversLimit != null) {
+    const exact =
+      rows.find((r) => r.over === oversLimit) ??
+      rows.find((r) => r.over === oversLimit - 1) ??
+      null;
+    if (exact) return exact;
+    // Highest over that is at least ~85% of the innings (e.g. 43+ for ODI).
+    const near = [...rows].reverse().find((r) => r.over >= Math.floor(oversLimit * 0.85));
+    if (near) return near;
+    // Win/prediction line sometimes labels the FINAL total with a mid-innings `over`.
+    // Accept only when the mid looks like a full innings (well above current + short-checkpoint).
+    const minFinal =
+      currentScore != null && Number.isFinite(currentScore)
+        ? currentScore + Math.max(40, Math.round(oversLimit * 1.5))
+        : Math.round(oversLimit * 4);
+    if (last.mid >= minFinal) return last;
+    return null;
+  }
+  return last;
 }
 
 /** Latiyal projected_score / session share when blending with live RR (~70–75%). */
@@ -1155,9 +1214,9 @@ export function blendProjectedScoreWithWinProb(input: {
   }
 
   const pct = Math.min(85, Math.max(15, batPct));
-  // Map 15–85% → factor ~0.90–1.10 on remaining runs.
-  const factor = Math.round((0.9 + ((pct - 15) / 70) * 0.2) * 1000) / 1000;
-  if (Math.abs(factor - 1) < 0.01) {
+  // Map 15–85% → factor ~0.78–1.22 on remaining runs (strong enough to move CRR toward live win lean).
+  const factor = Math.round((0.78 + ((pct - 15) / 70) * 0.44) * 1000) / 1000;
+  if (Math.abs(factor - 1) < 0.015) {
     return { projectedScore: base, battingWinPercent: Math.round(pct * 10) / 10, adjusted: false, factor: 1 };
   }
   const remaining = current != null ? Math.max(0, base - current) : base;
@@ -2370,6 +2429,8 @@ export function createPredictionTools(
         projection.available && 'projectedScore' in projection ? Number(projection.projectedScore) : null;
 
       let latiyalProjected: number | null = null;
+      let latiyalProjectedLow: number | null = null;
+      let latiyalProjectedHigh: number | null = null;
       let nextBallsWindow: { balls: number; runs: number } | null = null;
       let latiyalSession: ReturnType<typeof parseLatiyalLiveProjections> | null = null;
       let liveWinTeams: Array<{ team: string; probabilityPercent: number }> = [];
@@ -2378,17 +2439,28 @@ export function createPredictionTools(
         const live = await feeds.get('liveMatch', { match_id: matchId });
         const liveProj = parseLatiyalLiveProjections(live.data);
         latiyalSession = liveProj;
-        // Prefer projected_score[] final over (20 / match limit), else any projected_score field.
-        const limitOver = limit ?? 20;
-        const atLimit =
-          liveProj.projectedByOver.find((r) => r.over === limitOver) ??
-          liveProj.projectedByOver.find((r) => r.over === 20) ??
-          liveProj.projectedByOver[liveProj.projectedByOver.length - 1];
-        if (atLimit) latiyalProjected = atLimit.mid;
-        else if (liveProj.projectedFinal != null) latiyalProjected = liveProj.projectedFinal;
+        // Final-over projected_score only (never a tiny first-N checkpoint as full innings total).
+        const atLimit = pickFinalProjectedRow(liveProj.projectedByOver, limit, score);
+        if (atLimit) {
+          latiyalProjected = atLimit.mid;
+          latiyalProjectedLow = atLimit.low;
+          latiyalProjectedHigh = atLimit.high;
+        } else if (limit != null && limit <= 20 && liveProj.projectedFinal != null) {
+          // T20/T10: last row is the innings projection when over labels are odd.
+          const last = liveProj.projectedByOver[liveProj.projectedByOver.length - 1];
+          latiyalProjected = liveProj.projectedFinal;
+          latiyalProjectedLow = last?.low ?? liveProj.projectedFinal;
+          latiyalProjectedHigh = last?.high ?? liveProj.projectedFinal;
+        }
         const parsed = parseLiveMatchPrediction(live.data, match);
         if (latiyalProjected == null && parsed.projectedScore != null && parsed.projectedScore > 0) {
-          latiyalProjected = parsed.projectedScore;
+          // Scalar / fav prediction total — only trust when it looks like a full innings (not a session tip).
+          const scoreNow = score ?? 0;
+          if (parsed.projectedScore >= scoreNow + 10) {
+            latiyalProjected = parsed.projectedScore;
+            latiyalProjectedLow = parsed.projectedScore;
+            latiyalProjectedHigh = parsed.projectedScore;
+          }
         }
         liveWinTeams = parsed.teams ?? [];
         liveFavourite = parsed.favouriteTeam;
@@ -2430,9 +2502,9 @@ export function createPredictionTools(
         | 'blended_rr_and_winprob'
         | 'blended_latiyal_crr_winprob'
         | 'unavailable' = 'unavailable';
-      // Prefer Latiyal projected_score strongly when present (user sees that on the live line).
+      // Latiyal projected_score is what the win/prediction line shows (e.g. 238-240) — prefer it over CRR.
       if (latiyalProjected != null && crrProjected != null && Number.isFinite(crrProjected)) {
-        projected = Math.round(latiyalProjected * 0.8 + crrProjected * 0.2);
+        projected = Math.round(latiyalProjected * 0.92 + crrProjected * 0.08);
         method = 'blended_latiyal_and_crr';
       } else if (latiyalProjected != null) {
         projected = latiyalProjected;
@@ -2448,7 +2520,14 @@ export function createPredictionTools(
         current?.battingTeam ||
         teamName(match, match.battingTeamSportmonksId);
 
-      if (!chasing && projected != null && Number.isFinite(projected) && (liveWinTeams.length > 0 || liveFavourite)) {
+      // Win% only nudges when we do NOT already have Latiyal's projected total (that figure already embeds the lean).
+      if (
+        !chasing &&
+        projected != null &&
+        Number.isFinite(projected) &&
+        (liveWinTeams.length > 0 || liveFavourite) &&
+        latiyalProjected == null
+      ) {
         const blended = blendProjectedScoreWithWinProb({
           projectedScore: projected,
           currentScore: score,
@@ -2459,24 +2538,52 @@ export function createPredictionTools(
         battingWinPercent = blended.battingWinPercent;
         if (blended.adjusted) {
           projected = blended.projectedScore;
+          method = 'blended_rr_and_winprob';
+        }
+      } else if (!chasing && (liveWinTeams.length > 0 || liveFavourite)) {
+        const blended = blendProjectedScoreWithWinProb({
+          projectedScore: projected ?? score ?? 0,
+          currentScore: score,
+          battingTeam: battingSide,
+          winTeams: liveWinTeams,
+          favouriteTeam: liveFavourite,
+        });
+        battingWinPercent = blended.battingWinPercent;
+        if (latiyalProjected != null && blended.adjusted) {
           method =
             method === 'blended_latiyal_and_crr' || method === 'latiyal_projection'
               ? 'blended_latiyal_crr_winprob'
-              : 'blended_rr_and_winprob';
-        } else if (blended.battingWinPercent != null) {
-          battingWinPercent = blended.battingWinPercent;
+              : method;
         }
+      }
+
+      // Surface Latiyal band (238-240) around the chosen mid when present.
+      let projectedLow: number | null = null;
+      let projectedHigh: number | null = null;
+      if (projected != null && latiyalProjected != null && latiyalProjectedLow != null && latiyalProjectedHigh != null) {
+        const delta = projected - latiyalProjected;
+        projectedLow = Math.round(latiyalProjectedLow + delta);
+        projectedHigh = Math.round(latiyalProjectedHigh + delta);
+        if (projectedHigh < projectedLow) {
+          const t = projectedLow;
+          projectedLow = projectedHigh;
+          projectedHigh = t;
+        }
+      } else if (projected != null) {
+        const band = ensureRunBand(projected, null, null, FIRST_OVERS_MIN_SPREAD);
+        projectedLow = band.low;
+        projectedHigh = band.high;
       }
 
       const methodNote =
         method === 'blended_latiyal_crr_winprob'
-          ? `${ESTIMATE_NOTE} Blended Latiyal projection + CRR, nudged with batting win% (${battingWinPercent ?? '-'}%).`
+          ? `${ESTIMATE_NOTE} Latiyal projected score (win/prediction line) blended lightly with CRR; win% noted.`
           : method === 'blended_rr_and_winprob'
             ? `${ESTIMATE_NOTE} CRR projection nudged with live batting win% (${battingWinPercent ?? '-'}%).`
             : method === 'blended_latiyal_and_crr'
-              ? `${ESTIMATE_NOTE} Blended Latiyal live projection (${latiyalProjected}) with current RR projection (${crrProjected}).`
+              ? `${ESTIMATE_NOTE} From Latiyal live projection (${latiyalProjectedLow ?? latiyalProjected}-${latiyalProjectedHigh ?? latiyalProjected}), lightly blended with CRR (${crrProjected}).`
               : method === 'latiyal_projection'
-                ? `${ESTIMATE_NOTE} From Latiyal liveMatch projected score (not only CRR).`
+                ? `${ESTIMATE_NOTE} From Latiyal liveMatch projected score (same line as win/prediction), not only CRR.`
                 : method === 'current_rr'
                   ? projection.available && 'note' in projection
                     ? String(projection.note)
@@ -2497,11 +2604,19 @@ export function createPredictionTools(
         estimatedFinalTotal: !chasing && projected != null ? projected : null,
         estimatedChaseTargetIfFinishNearProjection:
           !chasing && projected != null && Number.isFinite(projected) ? projected + 1 : null,
+        estimatedChaseTargetLow:
+          !chasing && projectedLow != null ? projectedLow + 1 : null,
+        estimatedChaseTargetHigh:
+          !chasing && projectedHigh != null ? projectedHigh + 1 : null,
         ...projection,
         available: projected != null,
         projectedScore: projected,
+        projectedLow,
+        projectedHigh,
         crrProjectedScore: crrProjected,
         latiyalProjectedScore: latiyalProjected,
+        latiyalProjectedLow,
+        latiyalProjectedHigh,
         battingWinPercent,
         winProbSource,
         winTeams: liveWinTeams,
