@@ -617,6 +617,7 @@ describe('planAskTools', () => {
       'What score might BAN reach in 50 overs?',
       'What target might BAN set?',
       'kitna target mil sakata hai',
+      'lamba score kya rahega',
     ]) {
       const calls = planAskTools(q, '15292', tools, { strict: true });
       expect(calls[0]?.name, q).toBe('project_score');

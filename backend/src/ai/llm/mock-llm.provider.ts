@@ -137,7 +137,7 @@ const CHASE_POSSIBLE_WORDS =
 const NEXT_WICKET_WORDS =
   /next\s+wicket|wicket\s+(?:kab|kb)\s+hog|kab\s+(?:wicket|out)|kb\s+(?:wicket|out)|when\s+(?:will\s+)?(?:the\s+)?next\s+wicket|अगला\s*विकेट|विकेट\s*कब/i;
 const PROJECT_SCORE_WORDS =
-  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:kitn[ae]|kya)\s+score|(?:full\s+)?innings\s*me\s*kitn|(?:nikal|bana)\s*sakat.*(?:50|20)\s*overs?|(?:50|20)\s*overs?.*(?:nikal|bana)\s*sakat|अनुमानित\s*स्कोर|कितना\s*स्कोर/i;
+  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|lamba\s+score|lamb[aei]\s+score|bada\s+score|final\s+total|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:kitn[ae]|kya)\s+score|(?:full\s+)?innings\s*me\s*kitn|(?:nikal|bana)\s*sakat.*(?:50|20)\s*overs?|(?:50|20)\s*overs?.*(?:nikal|bana)\s*sakat|अनुमानित\s*स्कोर|कितना\s*स्कोर|लंबा\s*स्कोर|बड़ा\s*स्कोर/i;
 /** "10 over me kitne run banege" / pehle N — first-N of THIS innings (not full innings project_score). */
 const FIRST_N_RUNS_ASK =
   /(?:first|pehle|pahale|pehla|पहले)\s*\d{1,3}\s*overs?|(?:\d{1,3})\s*overs?\s*me\s*(?:kitn[ae]|kitna|कितने).{0,24}(?:run|रन|bane|bana|banenge|banaye|nikal)|(?:kitn[ae]|kitna|कितने)\s*(?:run|रन).{0,16}(?:first|pehle|पहले|\d{1,3}\s*overs?)/i;
@@ -2692,22 +2692,18 @@ function compose(p: Parsed): string {
             highT = midT + 1;
           }
           const band = `${str(lowT)}-${str(highT)}`;
-          const usedLatiyal =
-            data.projectionMethod === 'latiyal_projection' ||
-            data.projectionMethod === 'blended_latiyal_and_crr' ||
-            data.projectionMethod === 'blended_latiyal_crr_winprob' ||
-            data.latiyalProjectedScore != null;
-          const sourceBit = usedLatiyal
+          const usedWinPro = data.projectionMethod === 'latiyal_projection';
+          const sourceBit = usedWinPro
             ? lang === 'hi'
-              ? ' Live projected score line se.'
-              : ' From the live projected score line.'
+              ? ' Win-pro projected score jaisa.'
+              : ' Same as the win-pro projected score.'
             : data.battingWinPercent != null
               ? lang === 'hi'
                 ? ` Live win% (~${str(data.battingWinPercent)}%) + current pace se.`
                 : ` From live win% (~${str(data.battingWinPercent)}%) + current pace.`
               : lang === 'hi'
-                ? ' Abhi sirf current pace (RR) se — win%/projected line nahi mili.'
-                : ' From current pace (RR) only — no win%/projected line yet.';
+                ? ' Abhi sirf current pace (RR) se — win-pro projected line nahi mili.'
+                : ' From current pace (RR) only — no win-pro projected line yet.';
           lines.push(
             lang === 'hi'
               ? `Estimated target around ${band} ho sakta hai. Score abhi ${str(data.currentScore)}/${str(data.wickets ?? '-')} (${str(data.overs)} ov, RR ${str(data.runRate)}).${sourceBit} Sirf estimate.`

@@ -11,6 +11,7 @@ import {
   pickFinalProjectedRow,
   tightenProjectedBand,
   unwrapLiveMatchPayload,
+  winProProjectedTotal,
   createPredictionTools,
   ensureRunBand,
   extractLiveProjectionHints,
@@ -425,45 +426,51 @@ describe('prediction helpers', () => {
   it('unwraps array-wrapped liveMatch payloads for projected_score', () => {
     const wrapped = [
       {
-        projected_score: [{ over: 50, cur_rate_score: 239, cur_rate_1_score: 238, cur_rate_3_score: 240 }],
+        projected_score: [
+          { over: 50, cur_rate_score: 207, cur_rate_1_score: 205, cur_rate_2_score: 225, cur_rate_3_score: 260 },
+        ],
         fav_team: 'Bangladesh',
       },
     ];
     expect(unwrapLiveMatchPayload(wrapped)?.fav_team).toBe('Bangladesh');
-    expect(parseLatiyalLiveProjections(wrapped).projectedFinal).toBe(239);
-    expect(parseLatiyalLiveProjections(wrapped).projectedByOver[0]).toMatchObject({
+    const parsed = parseLatiyalLiveProjections(wrapped);
+    expect(parsed.projectedFinal).toBe(207);
+    expect(parsed.predictedFinal).toBe(225);
+    expect(parsed.projectedByOver[0]).toMatchObject({
       over: 50,
-      mid: 239,
-      low: 238,
-      high: 240,
+      mid: 207,
+      predicted: 225,
+      low: 205,
+      high: 260,
     });
+    expect(winProProjectedTotal(parsed.projectedByOver[0]!)).toEqual({ mid: 225, low: 224, high: 226 });
   });
 
   it('pickFinalProjectedRow keeps ODI full totals, rejects tiny first-20 checkpoints', () => {
     expect(
       pickFinalProjectedRow(
-        [{ over: 20, mid: 90, low: 88, high: 92 }],
+        [{ over: 20, mid: 90, predicted: null, low: 88, high: 92 }],
         50,
         67,
       ),
     ).toBeNull();
     expect(
       pickFinalProjectedRow(
-        [{ over: 20, mid: 239, low: 238, high: 240 }],
+        [{ over: 20, mid: 207, predicted: 239, low: 238, high: 240 }],
         50,
         67,
       ),
-    ).toMatchObject({ mid: 239, low: 238, high: 240 });
+    ).toMatchObject({ predicted: 239, low: 238, high: 240 });
     expect(
       pickFinalProjectedRow(
         [
-          { over: 20, mid: 90, low: 88, high: 92 },
-          { over: 50, mid: 239, low: 238, high: 240 },
+          { over: 20, mid: 90, predicted: null, low: 88, high: 92 },
+          { over: 50, mid: 207, predicted: 239, low: 238, high: 240 },
         ],
         50,
         67,
       ),
-    ).toMatchObject({ over: 50, mid: 239 });
+    ).toMatchObject({ over: 50, predicted: 239 });
   });
 
   it('parses Latiyal s_min/s_max/s_ovr + projected_score[] from liveMatch', () => {
@@ -774,17 +781,22 @@ describe('prediction tools', () => {
     }
   });
 
-  it('project_score prefers Latiyal 238-240 band over CRR ~206', async () => {
+  it('project_score uses win-pro cur_rate_2 (224-226), ignores CRR cur_rate_score ~207', async () => {
     const feeds = {
       get: vi.fn(async (endpoint: string) => {
         if (endpoint === 'liveMatch') {
-          // Array-wrapped payload (common Latiyal shape) — previously dropped projections.
           return {
             endpoint,
             data: [
               {
                 projected_score: [
-                  { over: 50, cur_rate_score: 239, cur_rate_1_score: 238, cur_rate_3_score: 240 },
+                  {
+                    over: 50,
+                    cur_rate_score: 207,
+                    cur_rate_1_score: 205,
+                    cur_rate_2_score: 225,
+                    cur_rate_3_score: 260,
+                  },
                 ],
                 team_a_per: 62,
                 team_b_per: 38,
@@ -813,14 +825,14 @@ describe('prediction tools', () => {
     const liveMatch = {
       ...match,
       matchType: 'ODI',
-      score: 67,
-      wickets: 2,
-      overs: 16.2,
-      runRate: 4.1,
+      score: 101,
+      wickets: 4,
+      overs: 24.3,
+      runRate: 4.12,
       battingTeamSportmonksId: 101,
       currentInning: 1,
       target: null,
-      innings: [{ inning: 1, teamSportmonksId: 101, score: 67, wickets: 2, overs: 16.2 }],
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 101, wickets: 4, overs: 24.3 }],
     };
     const matches = { getMatch: vi.fn(async () => liveMatch) } as unknown as MatchesService;
     const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
@@ -836,15 +848,14 @@ describe('prediction tools', () => {
     };
     expect(data.crrProjectedScore).toBeGreaterThanOrEqual(200);
     expect(data.crrProjectedScore).toBeLessThan(215);
-    expect(data.latiyalProjectedScore).toBe(239);
-    expect(data.projectedScore).toBeGreaterThanOrEqual(230);
-    expect(data.projectedHigh - data.projectedLow).toBeLessThanOrEqual(4);
-    expect(data.projectedLow).toBeGreaterThanOrEqual(data.projectedScore - 2);
-    expect(data.projectedHigh).toBeLessThanOrEqual(data.projectedScore + 2);
-    expect(data.projectionMethod).toMatch(/latiyal/);
+    expect(data.latiyalProjectedScore).toBe(225);
+    expect(data.projectedScore).toBe(225);
+    expect(data.projectedLow).toBe(224);
+    expect(data.projectedHigh).toBe(226);
+    expect(data.projectionMethod).toBe('latiyal_projection');
   });
 
-  it('project_score collapses wide Latiyal scenario band 205-260 to ~mid±1', async () => {
+  it('project_score without cur_rate_2 falls back to CRR, not fake win-pro line', async () => {
     const feeds = {
       get: vi.fn(async (endpoint: string) => {
         if (endpoint === 'liveMatch') {
@@ -853,7 +864,7 @@ describe('prediction tools', () => {
             data: [
               {
                 projected_score: [
-                  { over: 50, cur_rate_score: 232, cur_rate_1_score: 205, cur_rate_3_score: 260 },
+                  { over: 50, cur_rate_score: 207, cur_rate_1_score: 205, cur_rate_3_score: 260 },
                 ],
               },
             ],
@@ -868,25 +879,28 @@ describe('prediction tools', () => {
     const liveMatch = {
       ...match,
       matchType: 'ODI',
-      score: 97,
+      score: 101,
       wickets: 4,
-      overs: 23,
-      runRate: 4.22,
+      overs: 24.3,
+      runRate: 4.12,
       battingTeamSportmonksId: 101,
       currentInning: 1,
       target: null,
-      innings: [{ inning: 1, teamSportmonksId: 101, score: 97, wickets: 4, overs: 23 }],
+      innings: [{ inning: 1, teamSportmonksId: 101, score: 101, wickets: 4, overs: 24.3 }],
     };
     const matches = { getMatch: vi.fn(async () => liveMatch) } as unknown as MatchesService;
     const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
     const proj = await registry.execute('project_score', JSON.stringify({ matchId: '61521' }));
     expect(proj.ok).toBe(true);
-    const data = proj.data as { projectedScore: number; projectedLow: number; projectedHigh: number };
-    expect(data.projectedHigh - data.projectedLow).toBeLessThanOrEqual(2);
-    expect(data.projectedLow).toBe(data.projectedScore - 1);
-    expect(data.projectedHigh).toBe(data.projectedScore + 1);
-    expect(data.projectedScore).toBeGreaterThan(220);
-    expect(data.projectedScore).toBeLessThan(240);
+    const data = proj.data as {
+      projectedScore: number;
+      projectionMethod: string;
+      latiyalProjectedScore: number | null;
+    };
+    expect(data.projectionMethod).toBe('current_rr');
+    expect(data.latiyalProjectedScore).toBeNull();
+    expect(data.projectedScore).toBeGreaterThanOrEqual(200);
+    expect(data.projectedScore).toBeLessThan(215);
   });
 
   it('exposes win probability and projected score for a match', async () => {
