@@ -272,8 +272,11 @@ export function expandTeamAlias(team: string): string[] {
     afghanistan: ['afghanistan', 'afg'],
     wi: ['west indies', 'wi'],
     'west indies': ['west indies', 'wi'],
-    dcp: ['dubai capitals', 'dcp'],
-    'dubai capitals': ['dubai capitals', 'dcp'],
+    dcp: ['dubai capitals', 'dcp', 'dc'],
+    // Ambiguous short code — include both ILT Dubai and IPL Delhi so pair match can hit either.
+    dc: ['dubai capitals', 'dcp', 'dc', 'delhi capitals'],
+    'dubai capitals': ['dubai capitals', 'dcp', 'dc'],
+    'delhi capitals': ['delhi capitals', 'dc'],
     mie: ['mi emirates', 'mie'],
     'mi emirates': ['mi emirates', 'mie'],
     dv: ['desert vipers', 'dv'],
@@ -327,6 +330,109 @@ export function expandTeamAlias(team: string): string[] {
   const key = t.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
   const compact = key.replace(/[\s-]/g, '');
   return map[key] ?? map[compact] ?? map[t] ?? [t];
+}
+
+export type ResolvedFixturePair = {
+  matchId: string;
+  teamA: string;
+  teamB: string;
+  source: 'live' | 'upcoming' | 'recent';
+  raw: Record<string, unknown>;
+};
+
+/** Score how well a user team token matches one side of a Latiyal fixture (short-code preferred). */
+export function scoreTeamAgainstFixtureSide(
+  raw: Record<string, unknown>,
+  needle: string,
+  side: 'a' | 'b',
+): number {
+  const n = needle.trim().toLowerCase().replace(/\./g, '');
+  if (!n) return 0;
+  const name = typeof raw[`team_${side}`] === 'string' ? String(raw[`team_${side}`]).toLowerCase() : '';
+  const short =
+    typeof raw[`team_${side}_short`] === 'string'
+      ? String(raw[`team_${side}_short`])
+          .toLowerCase()
+          .replace(/\./g, '')
+      : '';
+  const compact = (s: string) => s.replace(/[\s-]/g, '');
+  let score = 0;
+  if (short && (short === n || compact(short) === compact(n))) score += 100;
+  if (name && (name === n || name.includes(n) || (n.length >= 4 && n.includes(name)))) score += 45;
+  for (const alias of expandTeamAlias(needle)) {
+    if (short && (short === alias || compact(short) === compact(alias))) score += 90;
+    if (name && (name === alias || name.includes(alias))) score += 40;
+  }
+  return score;
+}
+
+/** Best assignment score for team1+team2 against a fixture (0 = no usable match). */
+export function scoreFixturePair(raw: Record<string, unknown>, team1: string, team2: string): number {
+  const a1 = scoreTeamAgainstFixtureSide(raw, team1, 'a');
+  const b2 = scoreTeamAgainstFixtureSide(raw, team2, 'b');
+  const b1 = scoreTeamAgainstFixtureSide(raw, team1, 'b');
+  const a2 = scoreTeamAgainstFixtureSide(raw, team2, 'a');
+  const ab = a1 + b2;
+  const ba = b1 + a2;
+  const best = Math.max(ab, ba);
+  const team1Best = Math.max(a1, b1);
+  const team2Best = Math.max(a2, b2);
+  // Both sides must look real (avoids one strong short-code + garbage).
+  if (team1Best < 40 || team2Best < 40) return 0;
+  return best;
+}
+
+function fixtureTeamLabel(raw: Record<string, unknown>, side: 'a' | 'b'): string {
+  const name = raw[`team_${side}`];
+  const short = raw[`team_${side}_short`];
+  if (typeof name === 'string' && name.trim()) return name.trim();
+  if (typeof short === 'string' && short.trim()) return short.trim();
+  return side === 'a' ? 'Team A' : 'Team B';
+}
+
+/**
+ * Auto-resolve short / messy team tokens (DC, SW, …) against today's Latiyal
+ * live → upcoming → recent boards. Prefers exact board short-codes over static maps.
+ */
+export async function resolveFixturePair(
+  feeds: FeedsService,
+  team1: string,
+  team2: string,
+  opts: { prefer?: Array<'live' | 'upcoming' | 'recent'> } = {},
+): Promise<ResolvedFixturePair | null> {
+  const order = opts.prefer ?? ['live', 'upcoming', 'recent'];
+  const endpoint: Record<'live' | 'upcoming' | 'recent', 'liveMatchList' | 'upcomingMatches' | 'recentMatches'> = {
+    live: 'liveMatchList',
+    upcoming: 'upcomingMatches',
+    recent: 'recentMatches',
+  };
+  let best: { score: number; hit: ResolvedFixturePair } | null = null;
+  for (const src of order) {
+    try {
+      const feed = await feeds.get(endpoint[src], {});
+      for (const m of parseMatchList(feed.data)?.matches ?? []) {
+        const base = scoreFixturePair(m.raw, team1, team2);
+        if (base <= 0) continue;
+        const score = base + (src === 'live' ? 25 : src === 'upcoming' ? 12 : 0);
+        if (!best || score > best.score) {
+          best = {
+            score,
+            hit: {
+              matchId: String(m.id),
+              teamA: fixtureTeamLabel(m.raw, 'a'),
+              teamB: fixtureTeamLabel(m.raw, 'b'),
+              source: src,
+              raw: m.raw,
+            },
+          };
+        }
+      }
+      if (src === 'live' && best && best.score >= 140) return best.hit;
+    } catch {
+      /* optional feed */
+    }
+  }
+  return best?.hit ?? null;
 }
 
 function sideMatchesAliases(raw: Record<string, unknown>, aliases: string[]): boolean {

@@ -320,6 +320,13 @@ export class AiService {
         toolsUsed: result.toolsUsed,
         answer: result.answer,
       });
+      // Good H2H / WC / career answers → save for fingerprint replay (do not wait for a weak ask).
+      void this.training.learnDurableSuccess({
+        question: dto.question,
+        language,
+        answer: result.answer,
+        toolsUsed: result.toolsUsed,
+      });
       // Weak / Needs-review → try auto-learn a durable answer for the next repeat.
       if (askNeedsReview({ outcome: 'answered', toolsUsed: result.toolsUsed, answer: result.answer })) {
         void this.queueAutoLearn(dto.question, language, dto.matchId ?? null, result.answer);
@@ -379,6 +386,40 @@ export class AiService {
 
   async tokensUsedToday(): Promise<number | null> {
     return this.usage.tokensUsedToday().catch(() => null);
+  }
+
+  /**
+   * Admin: harvest durable fingerprints from the Ask training log into the learned cache.
+   * Re-runs stable tools / knowledge only (never freezes live score).
+   */
+  async backfillLearnedAsks(limit = 2000, maxLearn = 150) {
+    const available = new Set(this.tools.definitions().map((t) => t.name));
+    const gateway = this.gateway;
+    return this.training.backfillFromLog({
+      limit,
+      maxLearn,
+      compose: async (question, language) => {
+        const knowledge = directKnowledgeAnswer(question, language);
+        if (knowledge) return { answer: knowledge, toolsUsed: [], toolPlan: [] };
+        if (!gateway) return null;
+
+        const plan = planAskTools(question, null, available, { strict: true });
+        if (!plan.length || plan.some((c) => LIVE_VOLATILE_TOOLS.has(c.name))) return null;
+
+        const result = await gateway.answerWithForcedTools(
+          {
+            question,
+            language,
+            matchId: null,
+            maxOutputTokens: this.config.llmMaxOutputTokens,
+            signal: AbortSignal.timeout(Math.min(this.config.aiRequestTimeoutMs, 20_000)),
+          },
+          plan,
+        );
+        if (isWeakAskAnswer(result.answer)) return null;
+        return { answer: result.answer, toolsUsed: result.toolsUsed, toolPlan: plan };
+      },
+    });
   }
 
   /** Background: turn a Needs-review ask into a cached answer for the next identical fingerprint. */

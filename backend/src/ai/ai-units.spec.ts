@@ -618,6 +618,8 @@ describe('planAskTools', () => {
       'What target might BAN set?',
       'kitna target mil sakata hai',
       'lamba score kya rahega',
+      'ind kitna run marega',
+      'india kitne run banegi',
     ]) {
       const calls = planAskTools(q, '15292', tools, { strict: true });
       expect(calls[0]?.name, q).toBe('project_score');
@@ -625,6 +627,18 @@ describe('planAskTools', () => {
     expect(planAskTools('How many runs in the next 6 overs?', '15292', tools, { strict: true })[0]?.name).toBe(
       'project_next_overs',
     );
+  });
+
+  it('maps DC vs SW win asks to Dubai Capitals and keeps Hindi-mein cricket asks off the language stub', () => {
+    const tools = new Set(['get_win_probability', 'get_match', 'suggest_fantasy_xi']);
+    const win = planAskTools('DC vs sw ine donon teamon mein Aaj Kaun Sa team jitega', null, tools, { strict: true });
+    expect(win[0]?.name).toBe('get_win_probability');
+    expect(JSON.parse(win[0]!.arguments)).toMatchObject({ team1: 'Dubai Capitals', team2: 'Sharjah Warriors' });
+
+    expect(directClarifyAnswer('same answer Hindi mein', 'en')).toMatch(/previous answer|सेव नहीं/i);
+    expect(
+      directClarifyAnswer('DC vs sw ine donon teamon mein Aaj Kaun Sa team jitega Hindi mein', 'hi'),
+    ).toBeNull();
   });
 
   it('routes chase finish timing to get_match, not project_score session tip', () => {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { askFingerprint, askNeedsReview, isWeakAskAnswer } from './ai-training.service';
+import {
+  askFingerprint,
+  askNeedsReview,
+  isDurableLearnableAsk,
+  isWeakAskAnswer,
+} from './ai-training.service';
 
 describe('askFingerprint / needs review', () => {
   it('normalizes punctuation so dream11 variants share a key', () => {
@@ -19,5 +24,33 @@ describe('askFingerprint / needs review', () => {
         answer: 'Open a match and ask again so I can use the live score for this question.',
       }),
     ).toBe(true);
+  });
+
+  it('marks H2H / event answers as durable learnable, never live score', () => {
+    expect(
+      isDurableLearnableAsk({
+        toolsUsed: ['get_head_to_head'],
+        answer: '• कुल रिकॉर्ड (T20): 7 मैच — ADKR 4 जीत, GLG 3 जीत',
+      }),
+    ).toBe(true);
+    expect(
+      isDurableLearnableAsk({
+        toolsUsed: ['get_event_results'],
+        answer: 'Australia won the 2023 Men\'s ODI World Cup.',
+      }),
+    ).toBe(true);
+    expect(
+      isDurableLearnableAsk({
+        toolsUsed: ['get_match', 'get_win_probability'],
+        answer: 'BAN 119/4 (31 ov).',
+      }),
+    ).toBe(false);
+    expect(
+      isDurableLearnableAsk({
+        toolsUsed: ['project_score'],
+        answer: 'Estimated target around 222-224.',
+      }),
+    ).toBe(false);
+    expect(isDurableLearnableAsk({ toolsUsed: [], answer: 'Australia won the 2023 Men\'s ODI World Cup.' })).toBe(true);
   });
 });

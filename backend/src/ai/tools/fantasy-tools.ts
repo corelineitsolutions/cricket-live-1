@@ -3,7 +3,7 @@ import type { HistoryFormat, HistoryQueryService } from '../../history/history-q
 import { asRecord, parseMatchList } from '../../latiyal/latiyal.validation';
 import type { MatchesService } from '../../matches/matches.service';
 import { AiTool, parseMatchId } from './ai-tool.types';
-import { expandTeamAlias } from './live-tools';
+import { expandTeamAlias, resolveFixturePair } from './live-tools';
 
 const ESTIMATE_NOTE =
   'Estimate / suggestion only — not official Dream11 tips or betting advice. Prefer confirmed Playing XI when published.';
@@ -123,6 +123,113 @@ export function buildXiFromLiveForm(input: {
   return { xi, captain: xi[0]?.name ?? null, viceCaptain: xi[1]?.name ?? null };
 }
 
+const SPIN_NAME =
+  /ashwin|jadeja|kuldeep|chahal|zampa|rashid|narine|hasaranga|mendis|bishnoi|axar|santner|swepson|lyon|murphy|tahir|ajib|danish|spin|left.?arm.?ortho|leg.?spin|off.?spin/i;
+const PACE_NAME =
+  /bumrah|starc|boult|rabada|archer|nortje|shami|siraj|hazlewood|cummins|jordan|holder|shaheen|nasseem|pace|fast|seam|inswinger/i;
+
+/** Infer spin vs pace lean from Latiyal pitch/venue text. */
+export function pitchBowlingLean(pitchText: string | null | undefined): 'spin' | 'pace' | 'unknown' {
+  const t = (pitchText ?? '').toLowerCase();
+  if (!t.trim()) return 'unknown';
+  const spinHit = /spin|spinner|turning|turn\b|slow\s*track|dusty|grip|खुराक|स्पिन/.test(t);
+  const paceHit = /pace|fast|seam|bounc|green|hard\s*track|carry|पेस|सीम/.test(t);
+  if (spinHit && !paceHit) return 'spin';
+  if (paceHit && !spinHit) return 'pace';
+  if (spinHit && paceHit) return /assist(?:s|ing)?\s+spin|spin[- ]friendly|spinners?\s+will/.test(t) ? 'spin' : 'unknown';
+  return 'unknown';
+}
+
+function walkPitchBlob(node: unknown, depth = 0): string | null {
+  if (depth > 8 || node == null) return null;
+  if (typeof node === 'string') {
+    const t = node.trim();
+    return t.length >= 12 && /pitch|spin|pace|seam|bounc|turn|track|wicket|surface/i.test(t) ? t : null;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = walkPitchBlob(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (typeof node !== 'object') return null;
+  const row = node as Record<string, unknown>;
+  for (const key of ['pitch_report', 'pitchReport', 'pitch', 'pitch_condition', 'pitchCondition', 'surface', 'wicket']) {
+    const hit = walkPitchBlob(row[key], depth + 1);
+    if (hit) return hit;
+  }
+  for (const v of Object.values(row)) {
+    const hit = walkPitchBlob(v, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function bowlingStyleHint(name: string, role?: string | null): 'spin' | 'pace' | 'unknown' {
+  const blob = `${name} ${role ?? ''}`;
+  if (SPIN_NAME.test(blob) || /\b(?:sp|sla|lb|lbg|ob)\b/i.test(role ?? '')) return 'spin';
+  if (PACE_NAME.test(blob) || /\b(?:rf|rm|lf|lm|pace|fast)\b/i.test(role ?? '')) return 'pace';
+  return 'unknown';
+}
+
+function buildFocusedPicks(input: {
+  focus: 'batter' | 'bowler';
+  teamA: string;
+  teamB: string;
+  a: Awaited<ReturnType<HistoryQueryService['teamRecentPlayers']>>;
+  b: Awaited<ReturnType<HistoryQueryService['teamRecentPlayers']>>;
+  pitchLean?: 'spin' | 'pace' | 'unknown';
+  roleByName?: Map<string, string | null>;
+}): Array<{ name: string; team: string; reason: string }> {
+  if (input.focus === 'batter') {
+    const batPool = [
+      ...input.a.batters.map((p) => ({ name: p.player, team: input.teamA, runs: p.runs })),
+      ...input.b.batters.map((p) => ({ name: p.player, team: input.teamB, runs: p.runs })),
+    ].sort((x, y) => y.runs - x.runs);
+    return batPool.slice(0, 3).map((p) => ({
+      name: p.name,
+      team: p.team,
+      reason: `on form (~${p.runs} archive runs) — top run lean`,
+    }));
+  }
+
+  const bowlPool = [
+    ...input.a.bowlers.map((p) => ({ name: p.player, team: input.teamA, wickets: p.wickets })),
+    ...input.b.bowlers.map((p) => ({ name: p.player, team: input.teamB, wickets: p.wickets })),
+  ].sort((x, y) => y.wickets - x.wickets);
+
+  const lean = input.pitchLean ?? 'unknown';
+  const ranked = bowlPool.map((p) => {
+    const role = input.roleByName?.get(p.name.toLowerCase()) ?? null;
+    const style = bowlingStyleHint(p.name, role);
+    let boost = 0;
+    let note = `recent bowling form (~${p.wickets} wkts)`;
+    if (lean === 'spin') {
+      if (style === 'spin') {
+        boost = 40;
+        note += ' — pitch looks spin-friendly, spinner lean';
+      } else if (style === 'pace') {
+        boost = -25;
+        note += ' — form strong but pitch may favour spin';
+      } else {
+        note += ' — pitch lean spin; style unclear';
+      }
+    } else if (lean === 'pace') {
+      if (style === 'pace') {
+        boost = 40;
+        note += ' — pitch looks pace/seam-friendly';
+      } else if (style === 'spin') {
+        boost = -15;
+        note += ' — form strong; pitch may favour pace';
+      }
+    }
+    return { name: p.name, team: p.team, reason: note, score: p.wickets * 10 + boost };
+  });
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked.slice(0, 3).map(({ name, team, reason }) => ({ name, team, reason }));
+}
+
 function buildXiFromHistory(input: {
   teamA: string;
   teamB: string;
@@ -194,13 +301,15 @@ export function createFantasyTools(
     team2: string | null;
     format: 'T20' | 'ODI' | 'Test' | null;
     leagueHint: string | null;
+    focus: 'xi' | 'batter' | 'bowler';
   }> = {
     definition: {
       name: 'suggest_fantasy_xi',
       description:
-        'Dream11 / fantasy / expert XI / "top 11 khiladi" / who will perform / ILT best player for a match. ' +
-        'Prefers Latiyal playing XI / squads when published; otherwise builds a suggested XI from Cricsheet archive form. ' +
-        'Not a guarantee. Pass matchId when the user has a match open, or team1+team2, or leagueHint=ILT20.',
+        'Dream11 / fantasy / expert XI / "top 11 khiladi" / who will perform / who scores most runs / who takes most wickets. ' +
+        'Prefers Latiyal playing XI / squads when published; otherwise ranks Cricsheet archive form. ' +
+        'focus=batter|bowler returns top form leans (bowler also uses pitch spin/pace text when present). ' +
+        'Not a guarantee. Pass matchId, or team1+team2, or leagueHint=ILT20.',
       parameters: {
         type: 'object',
         properties: {
@@ -209,6 +318,11 @@ export function createFantasyTools(
           team2: { type: 'string', description: 'Optional opponent, e.g. England.' },
           format: { type: 'string', enum: ['T20', 'ODI', 'Test'] },
           leagueHint: { type: 'string', description: 'Optional league, e.g. ILT20.' },
+          focus: {
+            type: 'string',
+            enum: ['xi', 'batter', 'bowler'],
+            description: 'xi = full fantasy XI; batter = top run scorers; bowler = top wicket leans.',
+          },
         },
         additionalProperties: false,
       },
@@ -235,9 +349,11 @@ export function createFantasyTools(
         typeof raw.leagueHint === 'string' && raw.leagueHint.trim().length >= 2 && raw.leagueHint.trim().length <= 40
           ? raw.leagueHint.trim()
           : null;
-      return { matchId, team1, team2, format, leagueHint };
+      const focus =
+        raw.focus === 'batter' || raw.focus === 'bowler' || raw.focus === 'xi' ? raw.focus : 'xi';
+      return { matchId, team1, team2, format, leagueHint, focus };
     },
-    run: async ({ matchId, team1, team2, format, leagueHint }) => {
+    run: async ({ matchId, team1, team2, format, leagueHint, focus }) => {
       let resolvedMatchId = matchId;
       let teamA = team1;
       let teamB = team2;
@@ -257,25 +373,31 @@ export function createFantasyTools(
           /* keep teams from args */
         }
       } else if (team1 && team2) {
-        const findPair = async (
-          endpoint: 'liveMatchList' | 'upcomingMatches' | 'recentMatches',
-        ): Promise<{ id: number; raw: Record<string, unknown> } | null> => {
-          const feed = await feeds.get(endpoint, {});
-          const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => pairMatches(m.raw, team1, team2));
-          return hit ? { id: hit.id, raw: hit.raw } : null;
-        };
         try {
-          // Fantasy / points asks are usually pre-match — prefer upcoming, then live.
-          const upHit = await findPair('upcomingMatches');
-          const liveHit = upHit ? null : await findPair('liveMatchList');
-          const recentHit = liveHit || upHit ? null : await findPair('recentMatches');
-          const hit = upHit ?? liveHit ?? recentHit;
+          // Auto-match short codes (DC/SW/…) against live → upcoming → recent boards.
+          const hit = await resolveFixturePair(feeds, team1, team2, {
+            prefer: ['upcoming', 'live', 'recent'],
+          });
           if (hit) {
-            resolvedMatchId = String(hit.id);
-            teamA = teamLabel(hit.raw, 'a');
-            teamB = teamLabel(hit.raw, 'b');
+            resolvedMatchId = hit.matchId;
+            teamA = hit.teamA;
+            teamB = hit.teamB;
             matchType = typeof hit.raw.match_type === 'string' ? hit.raw.match_type : matchType;
-            matchSource = upHit ? 'upcoming' : liveHit ? 'live' : 'recent';
+            matchSource = hit.source;
+          } else {
+            // Fallback: older exact pairMatches path.
+            for (const endpoint of ['upcomingMatches', 'liveMatchList', 'recentMatches'] as const) {
+              const feed = await feeds.get(endpoint, {});
+              const m = (parseMatchList(feed.data)?.matches ?? []).find((row) => pairMatches(row.raw, team1, team2));
+              if (m) {
+                resolvedMatchId = String(m.id);
+                teamA = teamLabel(m.raw, 'a');
+                teamB = teamLabel(m.raw, 'b');
+                matchType = typeof m.raw.match_type === 'string' ? m.raw.match_type : matchType;
+                matchSource = endpoint === 'upcomingMatches' ? 'upcoming' : endpoint === 'liveMatchList' ? 'live' : 'recent';
+                break;
+              }
+            }
           }
         } catch {
           /* optional feeds */
@@ -368,12 +490,13 @@ export function createFantasyTools(
         );
       const histGender: 'male' | 'female' = womenFixture ? 'female' : 'male';
 
-      // Prefer API XI when we have enough names.
-      if (playingXi.length >= 8) {
+      // Prefer API XI when we have enough names (full XI asks only — form focus needs archive ranks).
+      if (focus === 'xi' && playingXi.length >= 8) {
         const names = playingXi.slice(0, 11).map((p) => p.name);
         return {
           available: true,
           source: 'latiyal_playing_xi',
+          focus: 'xi',
           matchId: resolvedMatchId,
           matchSource,
           teams: [teamA, teamB],
@@ -391,10 +514,11 @@ export function createFantasyTools(
         };
       }
 
-      if (squads.length >= 8 && !history) {
+      if (focus === 'xi' && squads.length >= 8 && !history) {
         return {
           available: true,
           source: 'latiyal_squads',
+          focus: 'xi',
           matchId: resolvedMatchId,
           matchSource,
           teams: [teamA, teamB],
@@ -447,12 +571,76 @@ export function createFantasyTools(
           );
         };
         const [formA, formB] = await Promise.all([loadForm(teamA), loadForm(teamB)]);
+
+        if (focus === 'batter' || focus === 'bowler') {
+          let pitchLean: 'spin' | 'pace' | 'unknown' = 'unknown';
+          let pitchText: string | null = null;
+          if (focus === 'bowler' && resolvedMatchId) {
+            const mid = Number(resolvedMatchId);
+            if (Number.isInteger(mid) && mid > 0) {
+              for (const endpoint of ['matchInfo', 'liveMatch'] as const) {
+                try {
+                  const feed = await feeds.get(endpoint, { match_id: mid });
+                  pitchText = walkPitchBlob(feed.data);
+                  if (pitchText) break;
+                } catch {
+                  /* optional */
+                }
+              }
+              pitchLean = pitchBowlingLean(pitchText);
+            }
+          }
+          const roleByName = new Map<string, string | null>();
+          for (const p of [...playingXi, ...squads]) {
+            roleByName.set(p.name.toLowerCase(), p.role ?? null);
+          }
+          const picks = buildFocusedPicks({
+            focus,
+            teamA,
+            teamB,
+            a: formA,
+            b: formB,
+            pitchLean,
+            roleByName,
+          });
+          if (picks.length > 0) {
+            return {
+              available: true,
+              source: 'history_form_focus',
+              focus,
+              matchId: resolvedMatchId,
+              matchSource,
+              teams: [teamA, teamB],
+              format: histFormat,
+              playingXi,
+              squads: squads.slice(0, 30),
+              teamForm: { [teamA]: formA, [teamB]: formB },
+              suggestedXi: picks,
+              captain: picks[0]?.name ?? null,
+              viceCaptain: picks[1]?.name ?? null,
+              pitchLean,
+              pitchText: pitchText ? pitchText.slice(0, 240) : null,
+              note:
+                ESTIMATE_NOTE +
+                (focus === 'batter'
+                  ? ' Top run leans from recent archive form.'
+                  : pitchLean === 'spin'
+                    ? ' Top wicket leans from form; pitch text looks spin-friendly so spinners are boosted.'
+                    : pitchLean === 'pace'
+                      ? ' Top wicket leans from form; pitch text looks pace/seam-friendly.'
+                      : ' Top wicket leans from recent bowling form (pitch lean unclear).'),
+              feedNotes,
+            };
+          }
+        }
+
         const built = buildXiFromHistory({ teamA, teamB, a: formA, b: formB });
         // Accept partial archive XI (6+) when official fantasy XI is not published yet.
         if (built.xi.length >= 6) {
           return {
             available: true,
             source: playingXi.length || squads.length ? 'blended_api_and_history' : 'history_form',
+            focus: 'xi',
             matchId: resolvedMatchId,
             matchSource,
             teams: [teamA, teamB],

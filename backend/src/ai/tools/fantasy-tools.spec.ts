@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildXiFromLiveForm, parseFantasyPlayerFeed } from './fantasy-tools';
+import { buildXiFromLiveForm, parseFantasyPlayerFeed, pitchBowlingLean } from './fantasy-tools';
+import { scoreFixturePair } from './live-tools';
 import { guessFantasyTeam, planAskTools, wantsFantasyXi } from '../llm/mock-llm.provider';
 
 describe('fantasy XI routing', () => {
-  const tools = new Set(['suggest_fantasy_xi', 'get_event_titles', 'get_event_leaders', 'get_event_results', 'get_match', 'get_player_history']);
+  const tools = new Set(['suggest_fantasy_xi', 'get_event_titles', 'get_event_leaders', 'get_event_results', 'get_match', 'get_player_history', 'project_score', 'get_win_probability']);
 
   it('detects Dream11 / top-11 / performance asks', () => {
     expect(wantsFantasyXi('t20 eng. vs. aus. teem. dream. 11')).toBe(true);
@@ -18,6 +19,36 @@ describe('fantasy XI routing', () => {
     expect(wantsFantasyXi('INDW-u19 is time mein कौन-कौन Sa player point dega')).toBe(true);
     expect(wantsFantasyXi('in dream team')).toBe(true);
     expect(wantsFantasyXi('today ilt match best player')).toBe(true);
+    expect(wantsFantasyXi('kon jada run marega')).toBe(true);
+    expect(wantsFantasyXi('kon jada wicket lega')).toBe(true);
+  });
+
+  it('routes top batter/bowler form asks with focus, not project_score', () => {
+    const bat = planAskTools('DC vs SW kon jada run marega', null, tools, { strict: true });
+    expect(bat[0]?.name).toBe('suggest_fantasy_xi');
+    expect(JSON.parse(bat[0]!.arguments)).toMatchObject({
+      focus: 'batter',
+      team1: 'Dubai Capitals',
+      team2: 'Sharjah Warriors',
+    });
+    const bowl = planAskTools('kon jada wicket lega', '15292', tools, { strict: true });
+    expect(bowl[0]?.name).toBe('suggest_fantasy_xi');
+    expect(JSON.parse(bowl[0]!.arguments)).toMatchObject({ focus: 'bowler', matchId: '15292' });
+    const total = planAskTools('kitane run marega', '15292', tools, { strict: true });
+    expect(total[0]?.name).toBe('project_score');
+  });
+
+  it('scores DC vs SW against Dubai Capitals fixture automatically', () => {
+    const raw = {
+      team_a: 'Dubai Capitals',
+      team_a_short: 'DC',
+      team_b: 'Sharjah Warriorz',
+      team_b_short: 'SW',
+    };
+    expect(scoreFixturePair(raw, 'DC', 'SW')).toBeGreaterThan(100);
+    expect(scoreFixturePair(raw, 'dc', 'sw')).toBeGreaterThan(100);
+    expect(pitchBowlingLean('Dusty surface, spinners will enjoy turn')).toBe('spin');
+    expect(pitchBowlingLean('Green track with good bounce for pacers')).toBe('pace');
   });
 
   it('routes fantasy asks to suggest_fantasy_xi not event titles/leaders', () => {

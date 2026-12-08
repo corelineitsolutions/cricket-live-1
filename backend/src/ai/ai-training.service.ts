@@ -14,12 +14,38 @@ const LIVE_VOLATILE_TOOLS = new Set([
   'get_match',
   'get_scorecard',
   'get_recent_commentary',
+  'get_live_matches',
+  'get_upcoming_matches',
+  'get_recent_matches',
   'project_score',
   'project_next_overs',
   'get_first_overs_score',
   'get_win_probability',
   'get_toss_prediction',
   'calculate_required_rate',
+  'suggest_fantasy_xi',
+  'get_pitch_conditions',
+]);
+
+/**
+ * Archive / knowledge tools safe to freeze as a fixed replay answer.
+ * H2H, WC results, career history, ICC tables, etc.
+ */
+const LEARNABLE_STABLE_TOOLS = new Set([
+  'get_head_to_head',
+  'get_event_results',
+  'get_event_titles',
+  'get_event_leaders',
+  'get_format_leaders',
+  'get_event_standings',
+  'get_event_team_matches',
+  'get_event_extremes',
+  'get_event_awards',
+  'get_event_phase_stats',
+  'get_venue_history',
+  'get_team_phase_stats',
+  'get_player_history',
+  'get_icc_rankings',
 ]);
 
 export interface TrainingQuestionInput {
@@ -70,6 +96,19 @@ export function askNeedsReview(input: {
     toolsUsed.length === 0 ||
     isWeakAskAnswer(input.answer)
   );
+}
+
+/** True when this ask can be saved for fingerprint replay (never live score). */
+export function isDurableLearnableAsk(input: {
+  toolsUsed?: string[];
+  answer?: string | null;
+}): boolean {
+  if (isWeakAskAnswer(input.answer)) return false;
+  const tools = (input.toolsUsed ?? []).filter((t) => t && t !== 'learned_ask');
+  if (tools.some((t) => LIVE_VOLATILE_TOOLS.has(t))) return false;
+  // Direct knowledge (no tools) is fine.
+  if (tools.length === 0) return true;
+  return tools.every((t) => LEARNABLE_STABLE_TOOLS.has(t));
 }
 
 /**
@@ -254,6 +293,48 @@ export class AiTrainingService {
   }
 
   /**
+   * Save a good durable answer immediately (H2H / WC / career / knowledge).
+   * Fire-and-forget — does not re-run tools.
+   */
+  async learnDurableSuccess(input: {
+    question: string;
+    language: string;
+    answer: string;
+    toolsUsed?: string[];
+    toolPlan?: LlmToolCall[] | null;
+  }): Promise<void> {
+    if (!this.config.aiLogQuestions || !this.config.aiAutoLearn) return;
+    if (
+      !isDurableLearnableAsk({
+        toolsUsed: input.toolsUsed,
+        answer: input.answer,
+      })
+    ) {
+      return;
+    }
+    const fingerprint = askFingerprint(input.question);
+    if (!fingerprint || this.learning.has(fingerprint)) return;
+    this.learning.add(fingerprint);
+    try {
+      const existing = await this.prisma.aiLearnedAsk.findUnique({ where: { fingerprint } });
+      if (existing?.fixedAnswer && !isWeakAskAnswer(existing.fixedAnswer)) return;
+      await this.saveLearned({
+        question: input.question,
+        language: input.language,
+        fixedAnswer: input.answer,
+        toolPlan: input.toolPlan ?? null,
+        source: 'auto',
+      });
+    } catch (error) {
+      logEvent(this.logger, 'warn', 'ai-auto-learn-durable-failed', {
+        message: error instanceof Error ? error.message : 'unknown',
+      });
+    } finally {
+      this.learning.delete(fingerprint);
+    }
+  }
+
+  /**
    * After a weak / Needs-review answer, try to learn a durable reply (knowledge or stable tools).
    * Fire-and-forget from the ask path — never blocks the user.
    */
@@ -265,7 +346,6 @@ export class AiTrainingService {
     composeBetter: () => Promise<{ answer: string; toolsUsed: string[]; toolPlan: LlmToolCall[] } | null>;
   }): Promise<void> {
     if (!this.config.aiLogQuestions || !this.config.aiAutoLearn) return;
-    if (!isWeakAskAnswer(input.previousAnswer)) return;
 
     const fingerprint = askFingerprint(input.question);
     if (!fingerprint || this.learning.has(fingerprint)) return;
@@ -274,10 +354,17 @@ export class AiTrainingService {
       const existing = await this.prisma.aiLearnedAsk.findUnique({ where: { fingerprint } });
       if (existing?.fixedAnswer && !isWeakAskAnswer(existing.fixedAnswer)) return;
 
+      // Success path is handled by learnDurableSuccess; only heal weak / Needs-review here.
+      if (!isWeakAskAnswer(input.previousAnswer)) return;
+
       const better = await input.composeBetter();
       if (!better || isWeakAskAnswer(better.answer)) return;
-      if (better.toolPlan.some((c) => LIVE_VOLATILE_TOOLS.has(c.name))) {
-        // Don't freeze live score snapshots; only keep if we also have a non-live plan.
+      if (
+        !isDurableLearnableAsk({
+          toolsUsed: better.toolPlan.map((c) => c.name),
+          answer: better.answer,
+        })
+      ) {
         return;
       }
       await this.saveLearned({
@@ -294,6 +381,128 @@ export class AiTrainingService {
     } finally {
       this.learning.delete(fingerprint);
     }
+  }
+
+  /**
+   * Backfill learned cache from the Ask training log (5k+ rows).
+   * Scans many log rows, learns unique durable fingerprints (stable tools / knowledge only).
+   * Caps compose work per call so admin requests stay responsive — click again to continue.
+   */
+  async backfillFromLog(input: {
+    limit?: number;
+    maxLearn?: number;
+    compose: (question: string, language: 'en' | 'hi') => Promise<{
+      answer: string;
+      toolsUsed: string[];
+      toolPlan: LlmToolCall[];
+    } | null>;
+  }): Promise<{ scanned: number; unique: number; learned: number; skipped: number }> {
+    if (!this.config.aiLogQuestions || !this.config.aiAutoLearn) {
+      return { scanned: 0, unique: 0, learned: 0, skipped: 0 };
+    }
+    const take = Math.min(Math.max(input.limit ?? 2000, 1), 5000);
+    const maxLearn = Math.min(Math.max(input.maxLearn ?? 150, 1), 300);
+    const rows = await this.prisma.aiTrainingQuestion.findMany({
+      where: { outcome: 'answered' },
+      orderBy: { createdAt: 'desc' },
+      take,
+      select: { question: true, language: true, toolsUsed: true, answerPreview: true },
+    });
+
+    const byFp = new Map<
+      string,
+      { question: string; language: 'en' | 'hi'; toolsUsed: string[]; answerPreview: string | null }
+    >();
+    for (const row of rows) {
+      const fp = askFingerprint(row.question);
+      if (!fp || byFp.has(fp)) continue;
+      const tools = Array.isArray(row.toolsUsed)
+        ? row.toolsUsed.filter((t): t is string => typeof t === 'string')
+        : [];
+      const looksLive = tools.some((t) => LIVE_VOLATILE_TOOLS.has(t));
+      if (looksLive) continue;
+      if (tools.length > 0 && !tools.every((t) => LEARNABLE_STABLE_TOOLS.has(t) || t === 'learned_ask')) {
+        continue;
+      }
+      byFp.set(fp, {
+        question: row.question,
+        language: row.language === 'hi' ? 'hi' : 'en',
+        toolsUsed: tools,
+        answerPreview: row.answerPreview?.trim() || null,
+      });
+    }
+
+    let learned = 0;
+    let skipped = 0;
+    for (const [fp, item] of byFp) {
+      if (learned >= maxLearn) break;
+      if (this.learning.has(fp)) {
+        skipped += 1;
+        continue;
+      }
+      this.learning.add(fp);
+      try {
+        const existing = await this.prisma.aiLearnedAsk.findUnique({ where: { fingerprint: fp } });
+        if (existing?.fixedAnswer && !isWeakAskAnswer(existing.fixedAnswer)) {
+          skipped += 1;
+          continue;
+        }
+
+        // Short complete previews can be saved without a tool re-run.
+        const preview = item.answerPreview;
+        if (
+          preview &&
+          preview.length < 280 &&
+          isDurableLearnableAsk({ toolsUsed: item.toolsUsed, answer: preview })
+        ) {
+          const saved = await this.saveLearned({
+            question: item.question,
+            language: item.language,
+            fixedAnswer: preview,
+            toolPlan: null,
+            source: 'auto',
+          });
+          if (saved) {
+            learned += 1;
+            continue;
+          }
+        }
+
+        const composed = await input.compose(item.question, item.language);
+        if (
+          !composed ||
+          !isDurableLearnableAsk({
+            toolsUsed: composed.toolPlan.map((c) => c.name),
+            answer: composed.answer,
+          })
+        ) {
+          skipped += 1;
+          continue;
+        }
+        const saved = await this.saveLearned({
+          question: item.question,
+          language: item.language,
+          fixedAnswer: composed.answer,
+          toolPlan: composed.toolPlan,
+          source: 'auto',
+        });
+        if (saved) learned += 1;
+        else skipped += 1;
+      } catch {
+        skipped += 1;
+      } finally {
+        this.learning.delete(fp);
+      }
+    }
+
+    logEvent(this.logger, 'log', 'ai-auto-learn-backfill', {
+      scanned: rows.length,
+      unique: byFp.size,
+      learned,
+      skipped,
+      maxLearn,
+    });
+    return { scanned: rows.length, unique: byFp.size, learned, skipped };
   }
 }
 
@@ -313,4 +522,4 @@ function parseToolPlan(raw: unknown): LlmToolCall[] | null {
   return out.length ? out : null;
 }
 
-export { LIVE_VOLATILE_TOOLS };
+export { LIVE_VOLATILE_TOOLS, LEARNABLE_STABLE_TOOLS };

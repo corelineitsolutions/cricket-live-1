@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
@@ -32,6 +32,24 @@ class AiTrainingQueryDto {
   @Transform(({ value }) => value === true || value === 'true' || value === '1')
   @IsBoolean()
   needsReview?: boolean;
+}
+
+class AiBackfillQueryDto {
+  @ApiPropertyOptional({ default: 2000, minimum: 1, maximum: 5000, description: 'Training-log rows to scan' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5000)
+  limit: number = 2000;
+
+  @ApiPropertyOptional({ default: 150, minimum: 1, maximum: 300, description: 'Max new learned rows this call' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(300)
+  maxLearn: number = 150;
 }
 
 @ApiTags('Admin AI')
@@ -100,10 +118,21 @@ export class AdminAiController {
   @ApiOperation({
     summary: 'Auto-learned Ask answers',
     description:
-      'Fingerprinted questions that were Needs-review then auto-healed (AI_LOG_QUESTIONS + AI_AUTO_LEARN). Replay on repeat asks.',
+      'Fingerprinted durable asks (H2H / events / career / knowledge) saved for replay. Live score tools are never frozen.',
   })
   @ApiOkResponse({ description: 'Learned ask cache.' })
   async learnedAsks(@Query() query: AiTrainingQueryDto) {
     return this.training.listLearned(query.limit);
+  }
+
+  @Post('learned-asks/backfill')
+  @ApiOperation({
+    summary: 'Backfill learned asks from the training log',
+    description:
+      'Scans Ask logs (up to 5k) for unique durable fingerprints (H2H, WC, career, …), saves short complete previews or re-composes with stable tools. Caps learns per call — run again to continue.',
+  })
+  @ApiOkResponse({ description: 'Backfill counts.' })
+  async backfillLearnedAsks(@Query() query: AiBackfillQueryDto) {
+    return this.ai.backfillLearnedAsks(query.limit, query.maxLearn);
   }
 }

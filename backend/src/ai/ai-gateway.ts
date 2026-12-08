@@ -8,6 +8,8 @@ import {
   directKnowledgeAnswer,
   normalizeAskQuestion,
   planAskTools,
+  hasCricketAskSubstance,
+  stripLanguageSwitch,
   wantsLanguageSwitch,
   wantsPersonalBio,
 } from './llm/mock-llm.provider';
@@ -144,11 +146,16 @@ export class AiGateway {
     const normalizedQuestion = normalizeAskQuestion(input.question);
     const switchLang = wantsLanguageSwitch(normalizedQuestion) ?? wantsLanguageSwitch(input.question);
     const language = switchLang ?? input.language;
-    const effective: GatewayInput = { ...input, question: normalizedQuestion, language };
+    // "… jitega Hindi mein" → strip the switch phrase and still run the cricket plan.
+    const questionForPlan =
+      switchLang && hasCricketAskSubstance(normalizedQuestion)
+        ? stripLanguageSwitch(normalizedQuestion) || normalizedQuestion
+        : normalizedQuestion;
+    const effective: GatewayInput = { ...input, question: questionForPlan, language };
 
-    // Meta/tester prompts or language-switch without a match — answer offline (never LLM refuse).
+    // Bare language-switch / tester meta — answer offline (never LLM refuse).
     if (!(effective.matchId && switchLang)) {
-      const clarify = directClarifyAnswer(effective.question, language);
+      const clarify = directClarifyAnswer(normalizedQuestion, language);
       if (clarify) {
         return {
           answer: clarify,

@@ -137,7 +137,7 @@ const CHASE_POSSIBLE_WORDS =
 const NEXT_WICKET_WORDS =
   /next\s+wicket|wicket\s+(?:kab|kb)\s+hog|kab\s+(?:wicket|out)|kb\s+(?:wicket|out)|when\s+(?:will\s+)?(?:the\s+)?next\s+wicket|अगला\s*विकेट|विकेट\s*कब/i;
 const PROJECT_SCORE_WORDS =
-  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|lamba\s+score|lamb[aei]\s+score|bada\s+score|final\s+total|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:kitn[ae]|kya)\s+score|(?:full\s+)?innings\s*me\s*kitn|(?:nikal|bana)\s*sakat.*(?:50|20)\s*overs?|(?:50|20)\s*overs?.*(?:nikal|bana)\s*sakat|अनुमानित\s*स्कोर|कितना\s*स्कोर|लंबा\s*स्कोर|बड़ा\s*स्कोर/i;
+  /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|lamba\s+score|lamb[aei]\s+score|bada\s+score|final\s+total|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:kitn[ae]|kya)\s+score|(?:full\s+)?innings\s*me\s*kitn|(?:nikal|bana)\s*sakat.*(?:50|20)\s*overs?|(?:50|20)\s*overs?.*(?:nikal|bana)\s*sakat|kitn[aei]\s*(?:run|runs|रन).{0,20}(?:mareg[aei]|baneg[aei]|banenge|kareg[aei]|karengi|nikaleg[aei]|nikalegi)|(?:run|runs|रन)\s*(?:mareg[aei]|baneg[aei]|banenge|kareg[aei])|अनुमानित\s*स्कोर|कितना\s*स्कोर|कितने\s*रन|लंबा\s*स्कोर|बड़ा\s*स्कोर/i;
 /** "10 over me kitne run banege" / pehle N — first-N of THIS innings (not full innings project_score). */
 const FIRST_N_RUNS_ASK =
   /(?:first|pehle|pahale|pehla|पहले)\s*\d{1,3}\s*overs?|(?:\d{1,3})\s*overs?\s*me\s*(?:kitn[ae]|kitna|कितने).{0,24}(?:run|रन|bane|bana|banenge|banaye|nikal)|(?:kitn[ae]|kitna|कितने)\s*(?:run|रन).{0,16}(?:first|pehle|पहले|\d{1,3}\s*overs?)/i;
@@ -174,7 +174,15 @@ const ILT_LEAGUE_WORDS =
   /\bilt\b|\bilt20\b|i\s*l\s*t\s*20|international\s+league\s*(?:t20)?|uae\s*t20|il\s*t20/i;
 /** Fixture "who will fire / top player" without Dream11 keywords — still fantasy/form when teams named. */
 const FIXTURE_PLAYER_FORM_WORDS =
-  /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट\s*देगा|ज्यादा\s*पॉ?इंट|kaun\s*sa\s+player.{0,24}point|kaun\s*kaun\s*sa\s+player|कौन[-\s]*कौन\s*sa\s+player|कौन\s*सा\s+प्लेयर/i;
+  /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट\s*देगा|ज्यादा\s*पॉ?इंट|kaun\s*sa\s+player.{0,24}point|kaun\s*kaun\s*sa\s+player|कौन[-\s]*कौन\s*sa\s+player|कौन\s*सा\s+प्लेयर|kon\s+jada\s+run|kaun\s+jada\s+run|kon\s+jyada\s+run|kaun\s+jyada\s+run|jada\s+run\s+mareg|jyada\s+run\s+mareg|sabse\s+(?:jyada|jada)\s+run|most\s+runs?\s+(?:today|aaj|in\s+this)|who\s+will\s+score\s+the\s+most|kon\s+jada\s+wicket|kaun\s+jada\s+wicket|kon\s+jyada\s+wicket|jada\s+wicket\s+leg|jyada\s+wicket\s+leg|sabse\s+(?:jyada|jada)\s+wicket|most\s+wickets?\s+(?:today|aaj)|who\s+will\s+take\s+the\s+most\s+wicket|कौन\s*ज्यादा\s*रन|कौन\s*ज्यादा\s*विकेट/i;
+
+/** Top run-scorer lean (not full innings project_score). */
+const TOP_BATTER_FORM_ASK =
+  /kon\s+jada\s+run|kaun\s+jada\s+run|kon\s+jyada\s+run|kaun\s+jyada\s+run|jada\s+run\s+mareg|jyada\s+run\s+mareg|sabse\s+(?:jyada|jada)\s+run|most\s+runs?\s+(?:today|aaj|in\s+(?:this|the)\s+match)|who\s+will\s+score\s+the\s+most|top\s+(?:5\s+)?batters?|कौन\s*ज्यादा\s*रन/i;
+
+/** Top wicket-taker lean (form + pitch spin/pace). */
+const TOP_BOWLER_FORM_ASK =
+  /kon\s+jada\s+wicket|kaun\s+jada\s+wicket|kon\s+jyada\s+wicket|jada\s+wicket\s+leg|jyada\s+wicket\s+leg|sabse\s+(?:jyada|jada)\s+wicket|most\s+wickets?\s+(?:today|aaj)|who\s+will\s+take\s+the\s+most\s+wicket|top\s+(?:5\s+)?bowlers?|कौन\s*ज्यादा\s*विकेट/i;
 /** Fantasy / Dream11 style — never treat as a player name. */
 const FANTASY_WORDS = new RegExp(
   `(?:${FANTASY_RULES_WORDS.source})|(?:${FANTASY_XI_WORDS.source})|\\bfantasy\\b`,
@@ -263,11 +271,26 @@ function expandAskTeam(raw: string): string {
   return TEAM_CODE_EXPAND[key] ?? TEAM_CODE_EXPAND[compact] ?? raw.trim();
 }
 
+/** ILT short codes — "DC vs SW" means Dubai Capitals, not Delhi Capitals. */
+const ILT_SIDE =
+  /dubai\s+capitals|mi\s+emirates|desert\s+vipers|abu\s+dhabi\s+knight|gulf\s+giants|sharjah\s+warrior|dcp|mie|dv|adkr|gg|\bsw\b/i;
+
+function disambiguateDcPair(a: string, b: string): [string, string] {
+  const fix = (x: string, other: string) => {
+    if (!/^dc$/i.test(x)) return x;
+    // Paired with an ILT side (SW / MIE / …) → Dubai Capitals, not Delhi Capitals.
+    if (ILT_SIDE.test(other) || /^sw$/i.test(other)) return 'Dubai Capitals';
+    return x;
+  };
+  return [fix(a, b), fix(b, a)];
+}
+
 function guessTeamPair(question: string): [string, string] | null {
   const m = TEAM_PAIR_RE.exec(question) ?? TEAMS_VS.exec(question);
   if (m) {
-    const a = expandAskTeam(m[1].replace(/[.\-]+$/g, ''));
-    const b = expandAskTeam(m[2].replace(/[.\-]+$/g, ''));
+    let a = expandAskTeam(m[1].replace(/[.\-]+$/g, ''));
+    let b = expandAskTeam(m[2].replace(/[.\-]+$/g, ''));
+    [a, b] = disambiguateDcPair(a, b);
     if (a.length >= 2 && b.length >= 2) {
       if (!/^(match|details|result|score|the|a|an|kal|yesterday|team|teem)$/i.test(a) &&
           !/^(match|details|result|score|the|a|an|kal|yesterday|team|teem)$/i.test(b)) {
@@ -278,7 +301,7 @@ function guessTeamPair(question: string): [string, string] | null {
   // "Australia England aaj ke match" / "eng aus dream11" / "PS-W BH-W" without explicit vs.
   // Prefer longer youth/women codes before bare "ind"/"eng". Avoid bare "sa" (Hinglish "kaun sa").
   const known =
-    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|south\s+africa\s+a|england\s+a|rsa-a|eng-a|sa-a|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates|sharjah\s+warrior[sz]?)\b/gi;
+    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|south\s+africa\s+a|england\s+a|rsa-a|eng-a|sa-a|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|\bdc\b|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates|sharjah\s+warrior[sz]?)\b/gi;
   const found: string[] = [];
   let hit: RegExpExecArray | null;
   while ((hit = known.exec(question)) && found.length < 2) {
@@ -288,7 +311,11 @@ function guessTeamPair(question: string): [string, string] | null {
     const exp = expandAskTeam(raw);
     if (!found.some((f) => f.toLowerCase() === exp.toLowerCase())) found.push(exp);
   }
-  return found.length === 2 ? [found[0]!, found[1]!] : null;
+  if (found.length === 2) {
+    const [a, b] = disambiguateDcPair(found[0]!, found[1]!);
+    return [a, b];
+  }
+  return null;
 }
 
 export function wantsPersonalBio(question: string): boolean {
@@ -318,9 +345,11 @@ export function wantsFantasyXi(question: string): boolean {
   if (ILT_LEAGUE_WORDS.test(q) && (FIXTURE_PLAYER_FORM_WORDS.test(q) || /best|top|player|khiladi|fantasy|dream|xi|11/i.test(q))) {
     return true;
   }
-  // "konsa player chalega" / fixture top batters — form XI when a pair (or open match) is in play.
-  // Keep bare "top players in T20" on ICC rankings (no team pair).
-  if (FIXTURE_PLAYER_FORM_WORDS.test(q) && (guessTeamPair(q) || guessFantasyTeam(q))) return true;
+  // "konsa player chalega" / "kon jada run|wicket" — form when teams named OR match is open (plan passes matchId).
+  if (FIXTURE_PLAYER_FORM_WORDS.test(q)) {
+    if (guessTeamPair(q) || guessFantasyTeam(q)) return true;
+    if (TOP_BATTER_FORM_ASK.test(q) || TOP_BOWLER_FORM_ASK.test(q)) return true;
+  }
   return false;
 }
 
@@ -473,13 +502,45 @@ export function wantsLanguageSwitch(question: string): 'en' | 'hi' | null {
   return null;
 }
 
+/** Drop "Hindi mein" / "in English" so the cricket ask can still be planned. */
+export function stripLanguageSwitch(question: string): string {
+  return question
+    .replace(LANGUAGE_SWITCH_EN, ' ')
+    .replace(LANGUAGE_SWITCH_HI, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** True when the remaining text still looks like a cricket ask (not a bare language switch). */
+export function hasCricketAskSubstance(question: string): boolean {
+  const q = stripLanguageSwitch(normalizeAskQuestion(question));
+  if (q.length < 6) return false;
+  return (
+    wantsWinAsk(q) ||
+    wantsFantasyXi(q) ||
+    wantsTossAsk(q) ||
+    wantsPitchAsk(q) ||
+    PROJECT_SCORE_WORDS.test(q) ||
+    TARGET_WORDS.test(q) ||
+    FIRST_N_RUNS_ASK.test(q) ||
+    FIRST_OVERS_WORDS.test(q) ||
+    NEXT_OVERS_WORDS.test(q) ||
+    NEXT_BALLS_WORDS.test(q) ||
+    CHASE_POSSIBLE_WORDS.test(q) ||
+    LIVE_TARGET_STATUS_WORDS.test(q) ||
+    guessTeamPair(q) != null ||
+    /\b(?:score|match|team|player|wicket|over|toss|dream|fantasy|h2h|head|ipl|t20|odi|test|रन|मैच|टीम|विकेट)\b/i.test(q)
+  );
+}
+
 /**
- * Offline clarify for meta/tester prompts or language-switch without a match.
+ * Offline clarify for meta/tester prompts or bare language-switch without cricket content.
  * Returns null when the normal tool plan should run.
  */
 export function directClarifyAnswer(question: string, language: 'en' | 'hi'): string | null {
   const switchTo = wantsLanguageSwitch(question);
-  if (switchTo) {
+  // "… kaun jitega Hindi mein" → still answer the cricket ask (gateway strips + switches lang).
+  if (switchTo && !hasCricketAskSubstance(question)) {
     return switchTo === 'hi' || language === 'hi'
       ? 'पिछला जवाब सेव नहीं रहता। क्रिकेट सवाल फिर पूछें — मैं उसी भाषा में जवाब दूंगा।'
       : 'I do not keep the previous answer. Ask your cricket question again and I will answer in that language.';
@@ -1076,7 +1137,7 @@ export function planAskTools(
       ];
     }
   }
-  // Dream11 / fantasy XI / "top 11 khiladi" / who will perform — before event titles / leaders.
+  // Dream11 / fantasy XI / "top 11" / kon jada run|wicket — before event titles / leaders.
   // Toss + fantasy are usually pre-match; prefer upcoming fixture resolution inside the tools.
   if (wantsFantasyXi(p.question) && available.has('suggest_fantasy_xi')) {
     const pair = guessTeamPair(p.question);
@@ -1100,6 +1161,9 @@ export function planAskTools(
     }
     if (format) args.format = format;
     if (ilt) args.leagueHint = 'ILT20';
+    // Team total "kitane run marega" stays on project_score; player "kon jada run marega" is batter focus.
+    if (TOP_BOWLER_FORM_ASK.test(p.question)) args.focus = 'bowler';
+    else if (TOP_BATTER_FORM_ASK.test(p.question)) args.focus = 'batter';
     return [{ id: 'mock_1', name: 'suggest_fantasy_xi', arguments: JSON.stringify(args) }];
   }
   // Pitch / ground conditions for this match (Latiyal venue + scoring pattern).
@@ -2566,14 +2630,27 @@ function compose(p: Parsed): string {
         }
       } else if (!data.available || (usableTeams.length === 0 && !fav)) {
         const hypo = /अगर|if\b|gir\s*ja|wickets?\s+fall|lose\s+two\s+wickets|दो\s*विकेट/i.test(p.question);
+        const note = str(data.note).trim();
+        const teamsHint = ((data.matchTeams as unknown[]) ?? [])
+          .map((t) => str(t).trim())
+          .filter(Boolean)
+          .join(' vs ');
         lines.push(
           lang === 'hi'
             ? hypo
               ? 'काल्पनिक विकेट के बाद जीत% फिर से मॉडल नहीं होता। फिलहाल लाइव अनुमान फीड में नहीं मिला।'
-              : 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
+              : teamsHint
+                ? `${teamsHint} की लाइव जीत% अभी फीड में नहीं मिली — मैच शुरू होने / अपडेट के बाद फिर पूछें।`
+                : note && /no live\/upcoming/i.test(note)
+                  ? 'यह टीम जोड़ी लाइव/अपकमिंग लिस्ट में नहीं मिली — मैच खोलकर फिर पूछें।'
+                  : 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
             : hypo
               ? 'I cannot remodel win% after hypothetical wickets yet. The live feed has no win estimate right now.'
-              : 'Win chance not available yet (no live estimate from the feed).',
+              : teamsHint
+                ? `Live win% for ${teamsHint} is not in the feed yet — ask again once the match has a prediction.`
+                : note && /no live\/upcoming/i.test(note)
+                  ? 'That team pair is not on the live/upcoming list — open the match and ask again.'
+                  : 'Win chance not available yet (no live estimate from the feed).',
         );
       } else if (usableTeams.length > 0) {
         const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);
@@ -2992,7 +3069,10 @@ function compose(p: Parsed): string {
       const vs = teams.filter(Boolean).join(lang === 'hi' ? ' बनाम ' : ' vs ') || 'this match';
       const xi = (data.suggestedXi as Array<Record<string, unknown>> | undefined) ?? [];
       const source = str(data.source);
+      const focus = str(data.focus) || 'xi';
       const formAsk =
+        focus === 'batter' ||
+        focus === 'bowler' ||
         FIXTURE_PLAYER_FORM_WORDS.test(p.question) ||
         /chalega|top\s+(?:5\s+)?(?:batter|player)|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट/i.test(p.question);
       if (!data.available || xi.length === 0) {
@@ -3000,6 +3080,40 @@ function compose(p: Parsed): string {
           lang === 'hi'
             ? `${vs} के लिए इस मैच की Fantasy XI अभी API में नहीं है, और पुराना फॉर्म/टॉप 11 भी नहीं मिला। Playing XI आने पर फिर पूछें।`
             : `No Fantasy XI for ${vs} in this match's API yet, and archive form/top 11 was also empty. Ask again when Playing XI is published.`,
+        );
+      } else if (focus === 'batter' || focus === 'bowler') {
+        lines.push(
+          lang === 'hi'
+            ? focus === 'batter'
+              ? `${vs} — फॉर्म से ज्यादा रन के lean (अनुमान):`
+              : `${vs} — फॉर्म से ज्यादा विकेट के lean (अनुमान):`
+            : focus === 'batter'
+              ? `${vs} — top run-scorer leans from recent form (estimate):`
+              : `${vs} — top wicket leans from recent form (estimate):`,
+        );
+        xi.slice(0, 3).forEach((row, i) => {
+          const why = row.reason ? ` — ${str(row.reason)}` : '';
+          const bit = row.team ? ` (${str(row.team)})` : '';
+          lines.push(`${i + 1}. ${str(row.name)}${bit}${why}`);
+        });
+        const lean = str(data.pitchLean);
+        if (focus === 'bowler' && lean === 'spin') {
+          lines.push(
+            lang === 'hi'
+              ? 'आज की पिच स्पिन-फ्रेंडली लगती है — तेज गेंदबाज फॉर्म में हों तो भी स्पिनर को प्राथमिकता।'
+              : 'Pitch text looks spin-friendly — preferring spinners even if a pacer led last-match wickets.',
+          );
+        } else if (focus === 'bowler' && lean === 'pace') {
+          lines.push(
+            lang === 'hi'
+              ? 'आज की पिच पेस/सीम के अनुकूल लगती है — तेज गेंदबाजों का lean।'
+              : 'Pitch text looks pace/seam-friendly — leaning fast bowlers.',
+          );
+        }
+        lines.push(
+          lang === 'hi'
+            ? 'पुराने मैच फॉर्म + पिच संकेत पर आधारित — गारंटी नहीं।'
+            : 'Based on past-match form + pitch cues — not a guarantee.',
         );
       } else if (formAsk) {
         const src = str(data.source);

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { PageHeader } from '@/components/layout/header';
 import { Button } from '@/components/ui/button';
 import { type Column, DataTable } from '@/components/ui/data-table';
@@ -7,6 +8,7 @@ import { MetricCard, UsageBar } from '@/components/ui/metric-card';
 import { DescriptionList, Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, InlineNotice, LoadingState } from '@/components/ui/states';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { apiRequest } from '@/lib/api';
 import { formatInterval, formatNumber } from '@/lib/format';
 import { useApi } from '@/lib/use-api';
 
@@ -146,6 +148,8 @@ export default function AiPage() {
   const { data, error, loading, refreshing, reload } = useApi<AiOverview>('/admin/ai/overview', { pollMs: REFRESH_MS });
   const training = useApi<TrainingList>('/admin/ai/training-questions?limit=100', { pollMs: REFRESH_MS });
   const learned = useApi<LearnedList>('/admin/ai/learned-asks?limit=50', { pollMs: REFRESH_MS });
+  const [backfillBusy, setBackfillBusy] = useState(false);
+  const [backfillMsg, setBackfillMsg] = useState<string | null>(null);
 
   if (loading) return <LoadingState label="Loading AI assistant…" />;
   if (!data) {
@@ -156,6 +160,28 @@ export default function AiPage() {
       </>
     );
   }
+
+  const runBackfill = async () => {
+    setBackfillBusy(true);
+    setBackfillMsg(null);
+    try {
+      const { data: result } = await apiRequest<{
+        scanned: number;
+        unique: number;
+        learned: number;
+        skipped: number;
+      }>('/admin/ai/learned-asks/backfill', { method: 'POST', query: { limit: 5000, maxLearn: 150 } });
+      setBackfillMsg(
+        `Backfill done: scanned ${formatNumber(result.scanned)}, unique ${formatNumber(result.unique)}, learned ${formatNumber(result.learned)}, skipped ${formatNumber(result.skipped)}. Click again if more remain.`,
+      );
+      learned.reload();
+      training.reload();
+    } catch (err) {
+      setBackfillMsg(err instanceof Error ? err.message : 'Backfill failed');
+    } finally {
+      setBackfillBusy(false);
+    }
+  };
 
   const { status, limits } = data;
   const today = (data.today ?? []).reduce<UsageCounters | null>((sum, row) => {
@@ -312,10 +338,18 @@ export default function AiPage() {
           title="Auto-learned answers"
           description={
             training.data?.autoLearnEnabled
-              ? `Repeat fingerprints replay a saved answer (${formatNumber(training.data.learnedCount ?? learned.data?.items.length ?? 0)} learned). Live score tools are never frozen.`
-              : 'Enable AI_LOG_QUESTIONS=true (and AI_AUTO_LEARN=true) so Needs-review asks can auto-save a better answer for next time.'
+              ? `Durable asks (H2H, events, career, knowledge) save on success and replay on repeat (${formatNumber(training.data.learnedCount ?? learned.data?.items.length ?? 0)} learned). Live score is never frozen.`
+              : 'Enable AI_LOG_QUESTIONS=true (and AI_AUTO_LEARN=true) so durable asks auto-save for next time.'
+          }
+          actions={
+            status.logQuestions && training.data?.autoLearnEnabled ? (
+              <Button type="button" variant="secondary" disabled={backfillBusy} onClick={() => void runBackfill()}>
+                {backfillBusy ? 'Backfilling…' : 'Backfill from log'}
+              </Button>
+            ) : undefined
           }
         >
+          {backfillMsg ? <InlineNotice tone="info">{backfillMsg}</InlineNotice> : null}
           {!status.logQuestions ? (
             <EmptyState title="Logging is off" description="Auto-learn needs AI_LOG_QUESTIONS=true." />
           ) : learned.error && !learned.data ? (
@@ -335,12 +369,12 @@ export default function AiPage() {
               ]}
               rows={learned.data.items}
               rowKey={(r) => r.id}
-              busy={learned.refreshing}
+              busy={learned.refreshing || backfillBusy}
             />
           ) : (
             <EmptyState
               title="Nothing learned yet"
-              description="When a user ask is flagged Needs review, the API retries offline knowledge / stable tools and stores a good answer for the next identical question."
+              description="Good H2H / event / career answers save automatically. Or click Backfill from log to harvest unique fingerprints from the Ask history."
             />
           )}
         </Panel>

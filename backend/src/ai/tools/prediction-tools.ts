@@ -7,7 +7,7 @@ import type { MatchesService } from '../../matches/matches.service';
 import { AiTool, parseIntInRange, parseMatchId } from './ai-tool.types';
 import { oversToBalls } from './calculator-tools';
 import { formatOf } from './history-tools';
-import { expandTeamAlias, summarizeMatch } from './live-tools';
+import { expandTeamAlias, resolveFixturePair, summarizeMatch } from './live-tools';
 
 const ESTIMATE_NOTE = 'Estimate only — not a guarantee. Do not treat this as betting advice.';
 
@@ -1788,28 +1788,13 @@ export function createPredictionTools(
     run: async ({ matchId, team1, team2 }) => {
       let resolvedMatchId = matchId;
 
-      const sideHit = (raw: Record<string, unknown>, needle: string): boolean => {
-        const aliases = expandTeamAlias(needle);
-        const names = [raw.team_a, raw.team_b, raw.team_a_short, raw.team_b_short]
-          .filter((v): v is string => typeof v === 'string')
-          .map((v) => v.toLowerCase());
-        return aliases.some((alias) => names.some((h) => h === alias || h.includes(alias)));
-      };
-      const pairHit = (raw: Record<string, unknown>, a: string, b: string) => sideHit(raw, a) && sideHit(raw, b);
-
-      // Pre-match / no open screen: resolve live first, then upcoming.
+      // Pre-match / no open screen: auto-match short codes against live → upcoming boards.
       if (!resolvedMatchId && team1 && team2) {
-        for (const endpoint of ['liveMatchList', 'upcomingMatches'] as const) {
-          try {
-            const feed = await feeds.get(endpoint, {});
-            const hit = (parseMatchList(feed.data)?.matches ?? []).find((m) => pairHit(m.raw, team1, team2));
-            if (hit) {
-              resolvedMatchId = String(hit.id);
-              break;
-            }
-          } catch {
-            /* optional */
-          }
+        try {
+          const hit = await resolveFixturePair(feeds, team1, team2, { prefer: ['live', 'upcoming', 'recent'] });
+          if (hit) resolvedMatchId = hit.matchId;
+        } catch {
+          /* optional */
         }
       }
 
@@ -1828,7 +1813,23 @@ export function createPredictionTools(
         };
       }
 
-      const match = await matches.getMatch(resolvedMatchId);
+      let match: Awaited<ReturnType<typeof matches.getMatch>>;
+      try {
+        match = await matches.getMatch(resolvedMatchId);
+      } catch {
+        return {
+          matchId: resolvedMatchId,
+          matchTeams: [team1, team2].filter(Boolean),
+          available: false,
+          kind: 'match_win',
+          teams: [],
+          note:
+            team1 && team2
+              ? `Could not load ${team1} vs ${team2} for a win outlook right now.`
+              : 'Match not available for win probability right now.',
+          rawShape: 'not_found',
+        };
+      }
       let stale = false;
       try {
         const feed = await feeds.get('matchProbHistory', { match_id: resolvedMatchId });
