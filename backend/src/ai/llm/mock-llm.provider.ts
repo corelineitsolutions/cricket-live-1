@@ -2653,14 +2653,8 @@ function compose(p: Parsed): string {
       if (data.available && usableTeams.length > 0) {
         const parts = formatWinParts(usableTeams);
         if (pureChance) {
-          lines.push(
-            lang === 'hi'
-              ? `लाइव जीत संभावना:\n${parts.map((p) => `• ${p}`).join('\n')}`
-              : `Live win chance:\n${parts.map((p) => `• ${p}`).join('\n')}`,
-          );
-          if (usableTeams.some((t) => isDrawLabel(str(t.team)))) {
-            lines.push(lang === 'hi' ? '(टेस्ट में ड्रॉ विकल्प शामिल है।)' : '(Draw included for this Test.)');
-          }
+          // Chip answer: only team / Draw percentages — no extra footer.
+          for (const part of parts) lines.push(`• ${part}`);
         } else if (CHASE_POSSIBLE_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question) || hasMatchTool) {
           lines.push(
             lang === 'hi'
@@ -2674,34 +2668,8 @@ function compose(p: Parsed): string {
               : `Estimated win chance is about ${parts.join(', ')}.`,
           );
         }
-      } else if (!hasMatchTool || pureChance) {
-        const hypo = /अगर|if\b|gir\s*ja|wickets?\s+fall|lose\s+two\s+wickets|दो\s*विकेट/i.test(p.question);
-        const note = str(data.note).trim();
-        const teamsHint = ((data.matchTeams as unknown[]) ?? [])
-          .map((t) => str(t).trim())
-          .filter(Boolean)
-          .join(' vs ');
-        if (fav && !hypo) {
-          lines.push(lang === 'hi' ? `अभी फेवरेट ${fav} लग रहा है (exact % फीड में नहीं मिला).` : `${fav} look favoured right now (exact % not in the feed).`);
-        } else {
-          lines.push(
-            lang === 'hi'
-              ? hypo
-                ? 'काल्पनिक विकेट के बाद जीत% फिर से मॉडल नहीं होता। फिलहाल लाइव अनुमान फीड में नहीं मिला।'
-                : teamsHint
-                  ? `${teamsHint} की लाइव जीत% अभी फीड में नहीं मिली — मैच शुरू होने / अपडेट के बाद फिर पूछें।`
-                  : note && /no live\/upcoming/i.test(note)
-                    ? 'यह टीम जोड़ी लाइव/अपकमिंग लिस्ट में नहीं मिली — मैच खोलकर फिर पूछें।'
-                    : 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
-              : hypo
-                ? 'I cannot remodel win% after hypothetical wickets yet. The live feed has no win estimate right now.'
-                : teamsHint
-                  ? `Live win% for ${teamsHint} is not in the feed yet — ask again once the match has a prediction.`
-                  : note && /no live\/upcoming/i.test(note)
-                    ? 'That team pair is not on the live/upcoming list — open the match and ask again.'
-                    : 'Win chance not available yet (no live estimate from the feed).',
-          );
-        }
+      } else if (fav) {
+        lines.push(lang === 'hi' ? `• ${fav}` : `• ${fav}`);
       }
     } else if (name === 'get_toss_prediction') {
       if (data.tossComplete && data.tossWinner) {

@@ -1562,6 +1562,222 @@ export function withTestDrawOption(
   return out;
 }
 
+function clampPct(n: number): number {
+  return Math.max(1, Math.min(97, Math.round(n * 10) / 10));
+}
+
+function normalizeThreeWay(a: number, b: number, draw: number): [number, number, number] {
+  const raw = [Math.max(0, a), Math.max(0, b), Math.max(0, draw)];
+  const sum = raw[0]! + raw[1]! + raw[2]!;
+  if (sum <= 0) return [33.3, 33.3, 33.4];
+  const scaled = raw.map((x) => (x / sum) * 100);
+  const r0 = Math.round(scaled[0]! * 10) / 10;
+  const r1 = Math.round(scaled[1]! * 10) / 10;
+  const r2 = Math.round((100 - r0 - r1) * 10) / 10;
+  return [r0, r1, r2];
+}
+
+function teamLabelFromId(match: MatchDto, id: number | null | undefined): string | null {
+  if (id == null) return null;
+  if (match.localTeam.sportmonksId === id) return match.localTeam.name;
+  if (match.visitorTeam.sportmonksId === id) return match.visitorTeam.name;
+  return null;
+}
+
+/**
+ * When Latiyal has no fav%/prob history, lean win/draw from the live scoreboard.
+ * Tests include Draw (often dominant mid-match). Estimate only — not official odds.
+ */
+export function estimateWinProbabilityFromMatch(match: MatchDto): {
+  available: boolean;
+  teams: Array<{ team: string; probabilityPercent: number }>;
+  favouriteTeam: string | null;
+  note: string;
+  rawShape: string;
+} | null {
+  const teamA = match.localTeam.name?.trim() || 'Team A';
+  const teamB = match.visitorTeam.name?.trim() || 'Team B';
+  if (match.isFinished) {
+    const winner = teamLabelFromId(match, match.winnerTeamSportmonksId);
+    if (winner) {
+      const other = winner === teamA ? teamB : teamA;
+      return {
+        available: true,
+        teams: [
+          { team: winner, probabilityPercent: 100 },
+          { team: other, probabilityPercent: 0 },
+        ],
+        favouriteTeam: winner,
+        note: 'Match finished.',
+        rawShape: 'finished',
+      };
+    }
+  }
+  if (!match.isLive && (match.innings?.length ?? 0) === 0) return null;
+
+  const isTest = /test|5.?day|fc|first.?class|mdm/i.test(match.matchType ?? '');
+  const batting = teamLabelFromId(match, match.battingTeamSportmonksId) ?? teamA;
+  const bowling = batting === teamA ? teamB : teamA;
+  const wkts = match.wickets ?? 0;
+  const wktsLeft = Math.max(0, 10 - wkts);
+  const inningsN = Math.max(match.currentInning ?? 0, match.innings?.length ?? 0);
+  const noteText = match.note ?? '';
+  const trailM = /trail(?:s|ing)?\s+by\s+(\d+)/i.exec(noteText);
+  const leadM = /lead(?:s|ing)?\s+by\s+(\d+)/i.exec(noteText);
+  const trailBy = trailM ? Number(trailM[1]) : null;
+  const leadBy = leadM ? Number(leadM[1]) : null;
+
+  if (isTest) {
+    let batWin = 20;
+    let bowlWin = 20;
+    let draw = 60;
+
+    // 4th-innings chase
+    if (inningsN >= 4 && match.runsRequired != null) {
+      const need = match.runsRequired;
+      if (need <= 40 && wktsLeft >= 4) {
+        batWin = 72;
+        draw = 12;
+        bowlWin = 16;
+      } else if (need <= 100 && wktsLeft >= 5) {
+        batWin = 48;
+        draw = 22;
+        bowlWin = 30;
+      } else if (need <= 180 && wktsLeft >= 4) {
+        batWin = 32;
+        draw = 28;
+        bowlWin = 40;
+      } else if (need > 280 || wktsLeft <= 2) {
+        batWin = 12;
+        draw = 18;
+        bowlWin = 70;
+      } else {
+        batWin = 28;
+        draw = 30;
+        bowlWin = 42;
+      }
+    } else if (trailBy != null) {
+      // Batting side still behind (classic 1st/2nd dig). Close trail + wickets → heavy draw.
+      if (trailBy <= 25 && wktsLeft >= 4) {
+        draw = 70;
+        batWin = 18;
+        bowlWin = 12;
+      } else if (trailBy <= 60 && wktsLeft >= 5) {
+        draw = 66;
+        batWin = 20;
+        bowlWin = 14;
+      } else if (trailBy <= 100 && wktsLeft >= 3) {
+        draw = 58;
+        batWin = 16;
+        bowlWin = 26;
+      } else if (trailBy > 200 || (trailBy > 120 && wktsLeft <= 3)) {
+        draw = 42;
+        batWin = 10;
+        bowlWin = 48;
+      } else {
+        draw = 55;
+        batWin = 15;
+        bowlWin = 30;
+      }
+    } else if (leadBy != null) {
+      if (leadBy >= 250 && wktsLeft >= 2) {
+        draw = 22;
+        batWin = 58;
+        bowlWin = 20;
+      } else if (leadBy >= 120) {
+        draw = 32;
+        batWin = 48;
+        bowlWin = 20;
+      } else if (leadBy <= 40 && wktsLeft >= 4) {
+        draw = 68;
+        batWin = 20;
+        bowlWin = 12;
+      } else {
+        draw = 52;
+        batWin = 30;
+        bowlWin = 18;
+      }
+    } else if (inningsN <= 1) {
+      draw = 48;
+      batWin = 28;
+      bowlWin = 24;
+    }
+
+    const [bPct, oPct, dPct] = normalizeThreeWay(batWin, bowlWin, draw);
+    const teams = [
+      { team: batting, probabilityPercent: bPct },
+      { team: bowling, probabilityPercent: oPct },
+      { team: 'Draw', probabilityPercent: dPct },
+    ].sort((x, y) => y.probabilityPercent - x.probabilityPercent);
+    const favouriteTeam = teams[0]!.team === 'Draw' ? null : teams[0]!.team;
+    return {
+      available: true,
+      teams,
+      favouriteTeam,
+      note: 'Estimated from live score (Latiyal win% feed empty).',
+      rawShape: 'live_score_estimate',
+    };
+  }
+
+  // Limited overs — chase math when target is live.
+  if (match.target != null && match.runsRequired != null) {
+    const need = Math.max(0, match.runsRequired);
+    const balls = match.ballsRemaining;
+    const rrr = match.requiredRunRate;
+    let chaseWin = 50;
+    if (balls != null && balls > 0) {
+      const reqPerBall = need / balls;
+      if (need <= 10 && wktsLeft >= 2) chaseWin = 88;
+      else if (reqPerBall <= 0.9 && wktsLeft >= 4) chaseWin = 72;
+      else if (reqPerBall <= 1.2 && wktsLeft >= 3) chaseWin = 58;
+      else if (reqPerBall <= 1.6 && wktsLeft >= 3) chaseWin = 42;
+      else if (reqPerBall > 2.2 || wktsLeft <= 1) chaseWin = 12;
+      else chaseWin = 30;
+    } else if (rrr != null) {
+      if (rrr <= 6 && wktsLeft >= 4) chaseWin = 70;
+      else if (rrr <= 8 && wktsLeft >= 3) chaseWin = 55;
+      else if (rrr <= 10) chaseWin = 40;
+      else if (rrr > 14 || wktsLeft <= 1) chaseWin = 15;
+      else chaseWin = 32;
+    } else if (need <= 20 && wktsLeft >= 3) chaseWin = 80;
+    else if (need > 80 && wktsLeft <= 2) chaseWin = 18;
+
+    const batPct = clampPct(chaseWin);
+    const bowlPct = clampPct(100 - batPct);
+    const teams = [
+      { team: batting, probabilityPercent: batPct },
+      { team: bowling, probabilityPercent: bowlPct },
+    ].sort((x, y) => y.probabilityPercent - x.probabilityPercent);
+    return {
+      available: true,
+      teams,
+      favouriteTeam: teams[0]!.team,
+      note: 'Estimated from live chase (Latiyal win% feed empty).',
+      rawShape: 'live_score_estimate',
+    };
+  }
+
+  // LO first innings — mild lean from run rate / wickets only.
+  const rr = match.runRate;
+  let batLean = 50;
+  if (rr != null && rr >= 9 && wkts <= 3) batLean = 58;
+  else if (rr != null && rr <= 5.5 && wkts >= 5) batLean = 38;
+  else if (wkts >= 7) batLean = 40;
+  const batPct = clampPct(batLean);
+  const bowlPct = clampPct(100 - batPct);
+  const teams = [
+    { team: batting, probabilityPercent: batPct },
+    { team: bowling, probabilityPercent: bowlPct },
+  ].sort((x, y) => y.probabilityPercent - x.probabilityPercent);
+  return {
+    available: true,
+    teams,
+    favouriteTeam: teams[0]!.team,
+    note: 'Estimated from live score (Latiyal win% feed empty).',
+    rawShape: 'live_score_estimate',
+  };
+}
+
 /**
  * Best-effort parse of Latiyal matchProbHistory payloads.
  * Accepts arrays of team/prob rows, { data: [...] }, or objects with team1/team2 probs.
@@ -1912,7 +2128,8 @@ export function createPredictionTools(
       try {
         const live = await feeds.get('liveMatch', { match_id: resolvedMatchId });
         const fromLive = parseLiveMatchPrediction(live.data, match);
-        if (fromLive.available && (fromLive.teams.length > 0 || fromLive.favouriteTeam)) {
+        // Need real team % rows — favourite-only / projected-score-only is not enough for win-chance chips.
+        if (fromLive.available && fromLive.teams.length > 0) {
           return {
             matchId: resolvedMatchId,
             matchTeams: [match.localTeam.name, match.visitorTeam.name],
@@ -1930,6 +2147,20 @@ export function createPredictionTools(
       } catch {
         /* ignore */
       }
+
+      const estimated = estimateWinProbabilityFromMatch(match);
+      if (estimated?.available) {
+        return {
+          matchId: resolvedMatchId,
+          matchTeams: [match.localTeam.name, match.visitorTeam.name],
+          isLive: match.isLive,
+          isFinished: match.isFinished,
+          stale,
+          kind: 'match_win',
+          ...estimated,
+        };
+      }
+
       return {
         matchId: resolvedMatchId,
         matchTeams: [match.localTeam.name, match.visitorTeam.name],
@@ -1938,8 +2169,7 @@ export function createPredictionTools(
         available: false,
         kind: 'match_win',
         teams: [],
-        note:
-          'Live win-probability / prediction is not available for this match yet (common before the match starts or if Latiyal has no fav%). Do not invent percentages.',
+        note: 'Win outlook not available for this match yet.',
         rawShape: 'unavailable',
       };
     },

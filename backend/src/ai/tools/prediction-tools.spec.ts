@@ -15,6 +15,7 @@ import {
   parseInningsTotalMarket,
   createPredictionTools,
   ensureRunBand,
+  estimateWinProbabilityFromMatch,
   extractLiveProjectionHints,
   oversLimitFor,
   parseLatiyalLiveProjections,
@@ -146,6 +147,31 @@ describe('prediction helpers', () => {
     // Two-side Test remainder → inferred Draw when feed omits draw_per.
     const inferred = parseLiveMatchPrediction({ team_a_per: 40, team_b_per: 35 }, testMatch);
     expect(inferred.teams.some((t) => t.team === 'Draw' && t.probabilityPercent === 25)).toBe(true);
+  });
+
+  it('estimates Test win/draw from live trail when Latiyal % is missing', () => {
+    const liveTest = {
+      ...match,
+      matchType: 'Test',
+      isLive: true,
+      currentInning: 2,
+      battingTeamSportmonksId: 202,
+      score: 363,
+      wickets: 6,
+      overs: 135,
+      note: 'New Zealand TRAIL BY 16 RUNS',
+      innings: [
+        { inning: 1, teamSportmonksId: 101, score: 379, wickets: 10, overs: 112.5 },
+        { inning: 2, teamSportmonksId: 202, score: 363, wickets: 6, overs: 135 },
+      ],
+    } as typeof match;
+    const est = estimateWinProbabilityFromMatch(liveTest as never);
+    expect(est?.available).toBe(true);
+    const draw = est!.teams.find((t) => t.team === 'Draw');
+    expect(draw?.probabilityPercent).toBeGreaterThanOrEqual(65);
+    expect(est!.teams.map((t) => t.team)).toEqual(
+      expect.arrayContaining(['Delhi Royals', 'Mumbai Strikers', 'Draw']),
+    );
   });
 
   it('parses liveMatch prediction fields when present', () => {
@@ -1050,12 +1076,16 @@ describe('prediction tools', () => {
     expect((proj.data as { projectedScore: number }).projectedScore).toBeGreaterThan(120);
   });
 
-  it('marks win probability unavailable when the feed fails', async () => {
+  it('falls back to live-score win% estimate when Latiyal win feeds fail', async () => {
     const feeds = { get: vi.fn(async () => { throw new Error('down'); }) } as unknown as FeedsService;
     const matches = { getMatch: vi.fn(async () => match) } as unknown as MatchesService;
     const registry = new AiToolRegistry(createPredictionTools(matches, feeds));
     const win = await registry.execute('get_win_probability', JSON.stringify({ matchId: '61521' }));
-    expect(win.data).toMatchObject({ available: false });
+    expect(win.data).toMatchObject({
+      available: true,
+      rawShape: 'live_score_estimate',
+    });
+    expect((win.data as { teams: unknown[] }).teams.length).toBeGreaterThanOrEqual(2);
   });
 
   it('returns toss comparison when the toss is not done yet', async () => {
