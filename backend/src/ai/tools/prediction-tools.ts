@@ -1579,8 +1579,14 @@ function normalizeThreeWay(a: number, b: number, draw: number): [number, number,
 
 function teamLabelFromId(match: MatchDto, id: number | null | undefined): string | null {
   if (id == null) return null;
-  if (match.localTeam.sportmonksId === id) return match.localTeam.name;
-  if (match.visitorTeam.sportmonksId === id) return match.visitorTeam.name;
+  if (match.localTeam.sportmonksId === id) {
+    const n = match.localTeam.name?.trim();
+    return n || match.localTeam.shortName?.trim() || null;
+  }
+  if (match.visitorTeam.sportmonksId === id) {
+    const n = match.visitorTeam.name?.trim();
+    return n || match.visitorTeam.shortName?.trim() || null;
+  }
   return null;
 }
 
@@ -1595,8 +1601,10 @@ export function estimateWinProbabilityFromMatch(match: MatchDto): {
   note: string;
   rawShape: string;
 } | null {
-  const teamA = match.localTeam.name?.trim() || 'Team A';
-  const teamB = match.visitorTeam.name?.trim() || 'Team B';
+  const teamA =
+    match.localTeam.name?.trim() || match.localTeam.shortName?.trim() || 'Team A';
+  const teamB =
+    match.visitorTeam.name?.trim() || match.visitorTeam.shortName?.trim() || 'Team B';
   if (match.isFinished) {
     const winner = teamLabelFromId(match, match.winnerTeamSportmonksId);
     if (winner) {
@@ -1616,8 +1624,8 @@ export function estimateWinProbabilityFromMatch(match: MatchDto): {
   if (!match.isLive && (match.innings?.length ?? 0) === 0) return null;
 
   const isTest = /test|5.?day|fc|first.?class|mdm/i.test(match.matchType ?? '');
-  const batting = teamLabelFromId(match, match.battingTeamSportmonksId) ?? teamA;
-  const bowling = batting === teamA ? teamB : teamA;
+  const batting = teamLabelFromId(match, match.battingTeamSportmonksId) || teamA;
+  const bowling = batting === teamA ? teamB : batting === teamB ? teamA : teamB;
   const wkts = match.wickets ?? 0;
   const wktsLeft = Math.max(0, 10 - wkts);
   const inningsN = Math.max(match.currentInning ?? 0, match.innings?.length ?? 0);

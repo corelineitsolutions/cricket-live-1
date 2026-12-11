@@ -2653,8 +2653,26 @@ function compose(p: Parsed): string {
       if (data.available && usableTeams.length > 0) {
         const parts = formatWinParts(usableTeams);
         if (pureChance) {
-          // Chip answer: only team / Draw percentages — no extra footer.
-          for (const part of parts) lines.push(`• ${part}`);
+          // One-line chip: Draw → "ड्रॉ की संभावना X%"; else only the favoured team name.
+          const ranked = [...usableTeams].sort(
+            (a, b) => Number(b.probabilityPercent ?? 0) - Number(a.probabilityPercent ?? 0),
+          );
+          const top = ranked[0]!;
+          const topLabel = str(top.team).trim();
+          const topPct = str(top.probabilityPercent).trim();
+          if (isDrawLabel(topLabel)) {
+            lines.push(lang === 'hi' ? `ड्रॉ की संभावना ${topPct}%` : `Draw chance ${topPct}%`);
+          } else {
+            const matchSides = ((data.matchTeams as unknown[]) ?? [])
+              .map((t) => str(t).trim())
+              .filter(Boolean);
+            const name =
+              topLabel ||
+              fav ||
+              matchSides.find((s) => !isDrawLabel(s)) ||
+              (lang === 'hi' ? 'फेवरेट टीम' : 'Favoured team');
+            lines.push(name);
+          }
         } else if (CHASE_POSSIBLE_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question) || hasMatchTool) {
           lines.push(
             lang === 'hi'
@@ -2669,7 +2687,7 @@ function compose(p: Parsed): string {
           );
         }
       } else if (fav) {
-        lines.push(lang === 'hi' ? `• ${fav}` : `• ${fav}`);
+        lines.push(fav);
       }
     } else if (name === 'get_toss_prediction') {
       if (data.tossComplete && data.tossWinner) {

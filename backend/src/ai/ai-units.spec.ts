@@ -447,6 +447,54 @@ describe('planAskTools', () => {
     expect(answer).not.toMatch(/75 runs/i);
   });
 
+  it('composes win-chance chips as draw% or only favoured team name', async () => {
+    const { composeAskAnswer } = await import('./llm/mock-llm.provider');
+    const drawAns = composeAskAnswer(
+      [
+        { role: 'user', content: 'AUS बनाम NZ की जीत संभावना क्या है?' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'get_win_probability',
+          content: JSON.stringify({
+            available: true,
+            teams: [
+              { team: 'Draw', probabilityPercent: 70 },
+              { team: 'New Zealand', probabilityPercent: 18 },
+              { team: 'Australia', probabilityPercent: 12 },
+            ],
+          }),
+        },
+      ],
+      'hi',
+    );
+    expect(drawAns).toMatch(/ड्रॉ की संभावना 70%/);
+    expect(drawAns).not.toMatch(/Australia/);
+
+    const teamAns = composeAskAnswer(
+      [
+        { role: 'user', content: 'RSA-W बनाम IND-W की जीत संभावना क्या है?' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'get_win_probability',
+          content: JSON.stringify({
+            available: true,
+            matchTeams: ['South Africa Women', 'India Women'],
+            teams: [
+              { team: 'India Women', probabilityPercent: 48 },
+              { team: 'Draw', probabilityPercent: 32 },
+              { team: 'South Africa Women', probabilityPercent: 20 },
+            ],
+          }),
+        },
+      ],
+      'hi',
+    );
+    expect(teamAns.trim()).toBe('India Women');
+    expect(teamAns).not.toMatch(/%/);
+  });
+
   it('routes live target+RR and language-switch to get_match', () => {
     const tools = new Set([...available, 'get_match', 'project_score']);
     expect(planAskTools('target kitna mila aur run rate kya chahiye', '14835', tools, { strict: true })[0]?.name).toBe(
