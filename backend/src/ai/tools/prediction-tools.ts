@@ -922,16 +922,21 @@ export function parseLiveMatchPrediction(data: unknown, match: MatchDto): {
       ? null
       : favResolved;
 
-  const teams: Array<{ team: string; probabilityPercent: number }> = [];
+  let teams: Array<{ team: string; probabilityPercent: number }> = [];
   const p1 = num(src.team_a_per ?? src.team_a_win ?? src.team1_prob ?? src.teama_win ?? src.a_win ?? src.win_team_a);
   const p2 = num(src.team_b_per ?? src.team_b_win ?? src.team2_prob ?? src.teamb_win ?? src.b_win ?? src.win_team_b);
   if (p1 !== null && p2 !== null) {
-    const n1 = p1 > 1 ? p1 : p1 * 100;
-    const n2 = p2 > 1 ? p2 : p2 * 100;
-    teams.push(
-      { team: match.localTeam.name ?? 'Team A', probabilityPercent: Math.round(n1 * 10) / 10 },
-      { team: match.visitorTeam.name ?? 'Team B', probabilityPercent: Math.round(n2 * 10) / 10 },
+    teams = withTestDrawOption(
+      [
+        { team: match.localTeam.name ?? 'Team A', probabilityPercent: toWinPercent(p1) },
+        { team: match.visitorTeam.name ?? 'Team B', probabilityPercent: toWinPercent(p2) },
+      ],
+      src,
+      match,
     );
+  } else {
+    const drawOnly = readDrawPercent(src);
+    if (drawOnly !== null) teams = [{ team: 'Draw', probabilityPercent: drawOnly }];
   }
   const projectedScore = num(
     src.projected_score ??
@@ -1494,7 +1499,11 @@ function pickTeamLabel(row: Record<string, unknown>, match: MatchDto): string | 
   const byId = num(row.team_id ?? row.teamId ?? row.team_sportmonks_id ?? row.sportmonksId);
   if (byId !== null) return teamName(match, byId);
   for (const key of ['team', 'team_name', 'teamName', 'name'] as const) {
-    if (typeof row[key] === 'string' && row[key].trim()) return (row[key] as string).trim();
+    if (typeof row[key] === 'string' && row[key].trim()) {
+      const label = (row[key] as string).trim();
+      if (/^(the\s+)?(draw|tie|tied|ड्रॉ|ड्रा)$/i.test(label)) return 'Draw';
+      return label;
+    }
   }
   return null;
 }
@@ -1506,6 +1515,51 @@ function pickProb(row: Record<string, unknown>): number | null {
     return n > 1 && n <= 100 ? Math.round(n * 10) / 10 : Math.round(n * 1000) / 10;
   }
   return null;
+}
+
+function toWinPercent(n: number): number {
+  return Math.round((n > 1 ? n : n * 100) * 10) / 10;
+}
+
+function readDrawPercent(src: Record<string, unknown>): number | null {
+  const n = num(
+    src.draw_per ??
+      src.draw_prob ??
+      src.draw ??
+      src.draw_percent ??
+      src.drawPercent ??
+      src.tie_per ??
+      src.tie_prob ??
+      src.tie ??
+      src.tie_percent ??
+      src.draw_win ??
+      src.d_win,
+  );
+  return n === null ? null : toWinPercent(n);
+}
+
+/** Attach Draw for Tests when Latiyal sends draw% or two win% leave a clear remainder. */
+export function withTestDrawOption(
+  teams: Array<{ team: string; probabilityPercent: number }>,
+  src: Record<string, unknown> | null,
+  match: MatchDto,
+): Array<{ team: string; probabilityPercent: number }> {
+  const out = teams.map((t) => ({ ...t }));
+  if (out.some((t) => /^(the\s+)?(draw|tie|tied|ड्रॉ|ड्रा)$/i.test(t.team.trim()))) return out;
+  if (src) {
+    const draw = readDrawPercent(src);
+    if (draw !== null) {
+      out.push({ team: 'Draw', probabilityPercent: draw });
+      return out;
+    }
+  }
+  const isTest = /test/i.test(match.matchType ?? '');
+  if (!isTest || out.length !== 2) return out;
+  const sum = out[0]!.probabilityPercent + out[1]!.probabilityPercent;
+  if (sum >= 40 && sum <= 96.5) {
+    out.push({ team: 'Draw', probabilityPercent: Math.round((100 - sum) * 10) / 10 });
+  }
+  return out;
 }
 
 /**
@@ -1547,14 +1601,16 @@ export function parseMatchProbHistory(data: unknown, match: MatchDto): {
       root.team2_prob ?? root.team2Prob ?? root.visitor_prob ?? root.away_prob ?? root.team2 ?? root.teamb_win ?? root.teamB,
     );
     if (t1 !== null && t2 !== null) {
-      const p1 = t1 > 1 ? t1 : t1 * 100;
-      const p2 = t2 > 1 ? t2 : t2 * 100;
       return {
         available: true,
-        teams: [
-          { team: match.localTeam.name ?? 'Team 1', probabilityPercent: Math.round(p1 * 10) / 10 },
-          { team: match.visitorTeam.name ?? 'Team 2', probabilityPercent: Math.round(p2 * 10) / 10 },
-        ],
+        teams: withTestDrawOption(
+          [
+            { team: match.localTeam.name ?? 'Team 1', probabilityPercent: toWinPercent(t1) },
+            { team: match.visitorTeam.name ?? 'Team 2', probabilityPercent: toWinPercent(t2) },
+          ],
+          root,
+          match,
+        ),
         note: ESTIMATE_NOTE + ' Source: Latiyal matchProbHistory.',
         rawShape: 'object_pair',
       };
@@ -1582,14 +1638,16 @@ export function parseMatchProbHistory(data: unknown, match: MatchDto): {
       const t1 = num(lastRec.team1_prob ?? lastRec.team1 ?? lastRec.teama ?? lastRec.a ?? lastRec.prob1);
       const t2 = num(lastRec.team2_prob ?? lastRec.team2 ?? lastRec.teamb ?? lastRec.b ?? lastRec.prob2);
       if (t1 !== null && t2 !== null) {
-        const p1 = t1 > 1 ? t1 : t1 * 100;
-        const p2 = t2 > 1 ? t2 : t2 * 100;
         return {
           available: true,
-          teams: [
-            { team: match.localTeam.name ?? 'Team 1', probabilityPercent: Math.round(p1 * 10) / 10 },
-            { team: match.visitorTeam.name ?? 'Team 2', probabilityPercent: Math.round(p2 * 10) / 10 },
-          ],
+          teams: withTestDrawOption(
+            [
+              { team: match.localTeam.name ?? 'Team 1', probabilityPercent: toWinPercent(t1) },
+              { team: match.visitorTeam.name ?? 'Team 2', probabilityPercent: toWinPercent(t2) },
+            ],
+            lastRec,
+            match,
+          ),
           note: ESTIMATE_NOTE + ' Source: Latiyal matchProbHistory (latest point).',
           rawShape: 'series_pair',
         };
@@ -1614,9 +1672,10 @@ export function parseMatchProbHistory(data: unknown, match: MatchDto): {
     return empty('array', 'Latiyal win-probability rows were present but no team/percentage fields matched.');
   }
 
+  const rootForDraw = asRecord(data);
   return {
     available: true,
-    teams,
+    teams: withTestDrawOption(teams, rootForDraw, match),
     note: ESTIMATE_NOTE + ' Source: Latiyal matchProbHistory (latest point).',
     rawShape: 'array',
   };

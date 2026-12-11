@@ -129,7 +129,11 @@ const PERSONAL_BIO_WORDS =
 const TOSS_WORDS =
   /\btoss\b|टॉस|toss\s+kon|kon\s+.*\btoss|toss\s+jit|jit\s+.*\btoss|who\s+(?:will\s+)?win\s+the\s+toss|toss\s+kon\s+jit|how\s+win\s+toss/i;
 const WIN_PROB_WORDS =
-  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+kon\s+jit|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|जीत(?:ने)?\s*की\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+jit|yah\s+match.{0,20}jit|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
+  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+kon\s+jit|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+jit|yah\s+match.{0,20}jit|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
+
+/** Chip-style "win chance / जीत संभावना" — answer with % only (not score dump). */
+const PURE_WIN_CHANCE_ASK =
+  /win\s*chance|win\s*prob(?:ability)?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना/i;
 /** "Target chase ho sakata / run ho sakate kya" — AllCric-style chase outlook (not dry target line). */
 const CHASE_POSSIBLE_WORDS =
   /(?:target\s+)?chase\s+ho\s+saka?t[aei]?|chase\s+(?:ho\s+)?saka?t[aei]?|kya\s+chase|can\s+(?:they|we)\s+chase|chase\s+possible|possible\s+to\s+chase|run\s+ho\s+saka?t[aei]?|runs?\s+ho\s+saka?t[aei]?|ban\s+jayega\s+kya|jeet\s+saka?t[aei]?|win\s+ho\s+saka?t[aei]?|chase\s+kar\s+saka?t[aei]?|kya\s+ban\s+saka?t[aei]?|possible\s+hai\s+kya|mushkil\s+hai\s+kya/i;
@@ -1112,6 +1116,28 @@ export function planAskTools(
   const p: Parsed = { question, matchId, lang: 'en', toolMessages: [] };
   // Match-winner BEFORE fantasy/toss — "kon jitega" must never become toss or Dream11.
   if (wantsWinAsk(p.question) && (available.has('get_win_probability') || available.has('get_match'))) {
+    // Chip "जीत संभावना / win chance" → % only (include Draw on Tests). Skip score dump.
+    if (PURE_WIN_CHANCE_ASK.test(p.question) && available.has('get_win_probability')) {
+      if (p.matchId) {
+        return [
+          {
+            id: 'mock_1',
+            name: 'get_win_probability',
+            arguments: JSON.stringify({ matchId: p.matchId }),
+          },
+        ];
+      }
+      const pair = guessTeamPair(p.question);
+      if (pair) {
+        return [
+          {
+            id: 'mock_1',
+            name: 'get_win_probability',
+            arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
+          },
+        ];
+      }
+    }
     if (p.matchId) {
       const calls: LlmToolCall[] = [];
       if (available.has('get_match')) {
@@ -2605,62 +2631,77 @@ function compose(p: Parsed): string {
           : `${str(data.runsNeeded)} runs from ${str(data.ballsRemaining)} balls (${str(data.oversRemaining)} overs) needs ${str(data.requiredRunRate)} runs per over (${str(data.runsPerBall)} per ball). This is arithmetic only, not a win probability.`,
       );
     } else if (name === 'get_win_probability') {
-      // Chase-possible / match-position asks already get a full outlook from get_match — only append a short %.
+      // Keep Draw/Tie rows for Tests; filter other junk favourites.
       const teams = (data.teams as Array<Record<string, unknown>> | undefined) ?? [];
       const fav = sanitizeFavouriteLabel(data.favouriteTeam, data.matchTeams as unknown[] | undefined);
+      const isDrawLabel = (label: string) => /^(the\s+)?(draw|tie|tied|ड्रॉ|ड्रा)$/i.test(label.trim());
       const usableTeams = teams.filter((t) => {
         const label = str(t.team).trim();
-        return label && !isJunkFavourite(label);
+        if (!label) return false;
+        if (isDrawLabel(label)) return true;
+        return !isJunkFavourite(label);
       });
+      const formatWinParts = (rows: Array<Record<string, unknown>>) =>
+        rows.map((t) => {
+          const label = str(t.team).trim();
+          const name = isDrawLabel(label) ? (lang === 'hi' ? 'ड्रॉ' : 'Draw') : label;
+          return `${name} ${str(t.probabilityPercent)}%`;
+        });
       const hasMatchTool = p.toolMessages.some((t) => t.name === 'get_match' && !t.data.error);
-      if (CHASE_POSSIBLE_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question) || hasMatchTool) {
-        if (data.available && usableTeams.length > 0) {
-          const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);
+      const pureChance = PURE_WIN_CHANCE_ASK.test(p.question);
+
+      if (data.available && usableTeams.length > 0) {
+        const parts = formatWinParts(usableTeams);
+        if (pureChance) {
+          lines.push(
+            lang === 'hi'
+              ? `लाइव जीत संभावना:\n${parts.map((p) => `• ${p}`).join('\n')}`
+              : `Live win chance:\n${parts.map((p) => `• ${p}`).join('\n')}`,
+          );
+          if (usableTeams.some((t) => isDrawLabel(str(t.team)))) {
+            lines.push(lang === 'hi' ? '(टेस्ट में ड्रॉ विकल्प शामिल है।)' : '(Draw included for this Test.)');
+          }
+        } else if (CHASE_POSSIBLE_WORDS.test(p.question) || MATCH_POSITION_WORDS.test(p.question) || hasMatchTool) {
           lines.push(
             lang === 'hi'
               ? `लाइव जीत संभावना लगभग ${parts.join(', ')} है.`
               : `Live win chance is about ${parts.join(', ')}.`,
           );
-        } else if (!hasMatchTool) {
+        } else {
           lines.push(
             lang === 'hi'
-              ? 'लाइव जीत% फीड में नहीं मिला — स्कोर और RRR से स्थिति देखें।'
-              : 'Live win% is not in the feed right now — judge from the score and required rate.',
+              ? `अनुमानित जीत संभावना लगभग ${parts.join(', ')} है.`
+              : `Estimated win chance is about ${parts.join(', ')}.`,
           );
         }
-      } else if (!data.available || (usableTeams.length === 0 && !fav)) {
+      } else if (!hasMatchTool || pureChance) {
         const hypo = /अगर|if\b|gir\s*ja|wickets?\s+fall|lose\s+two\s+wickets|दो\s*विकेट/i.test(p.question);
         const note = str(data.note).trim();
         const teamsHint = ((data.matchTeams as unknown[]) ?? [])
           .map((t) => str(t).trim())
           .filter(Boolean)
           .join(' vs ');
-        lines.push(
-          lang === 'hi'
-            ? hypo
-              ? 'काल्पनिक विकेट के बाद जीत% फिर से मॉडल नहीं होता। फिलहाल लाइव अनुमान फीड में नहीं मिला।'
-              : teamsHint
-                ? `${teamsHint} की लाइव जीत% अभी फीड में नहीं मिली — मैच शुरू होने / अपडेट के बाद फिर पूछें।`
-                : note && /no live\/upcoming/i.test(note)
-                  ? 'यह टीम जोड़ी लाइव/अपकमिंग लिस्ट में नहीं मिली — मैच खोलकर फिर पूछें।'
-                  : 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
-            : hypo
-              ? 'I cannot remodel win% after hypothetical wickets yet. The live feed has no win estimate right now.'
-              : teamsHint
-                ? `Live win% for ${teamsHint} is not in the feed yet — ask again once the match has a prediction.`
-                : note && /no live\/upcoming/i.test(note)
-                  ? 'That team pair is not on the live/upcoming list — open the match and ask again.'
-                  : 'Win chance not available yet (no live estimate from the feed).',
-        );
-      } else if (usableTeams.length > 0) {
-        const parts = usableTeams.map((t) => `${str(t.team)} ${str(t.probabilityPercent)}%`);
-        lines.push(
-          lang === 'hi'
-            ? `अनुमानित जीत संभावना लगभग ${parts.join(', ')} है.`
-            : `Estimated win chance is about ${parts.join(', ')}.`,
-        );
-      } else if (fav) {
-        lines.push(lang === 'hi' ? `अभी फेवरेट ${fav} लग रहा है.` : `${fav} look favoured right now.`);
+        if (fav && !hypo) {
+          lines.push(lang === 'hi' ? `अभी फेवरेट ${fav} लग रहा है (exact % फीड में नहीं मिला).` : `${fav} look favoured right now (exact % not in the feed).`);
+        } else {
+          lines.push(
+            lang === 'hi'
+              ? hypo
+                ? 'काल्पनिक विकेट के बाद जीत% फिर से मॉडल नहीं होता। फिलहाल लाइव अनुमान फीड में नहीं मिला।'
+                : teamsHint
+                  ? `${teamsHint} की लाइव जीत% अभी फीड में नहीं मिली — मैच शुरू होने / अपडेट के बाद फिर पूछें।`
+                  : note && /no live\/upcoming/i.test(note)
+                    ? 'यह टीम जोड़ी लाइव/अपकमिंग लिस्ट में नहीं मिली — मैच खोलकर फिर पूछें।'
+                    : 'जीत संभावना अभी उपलब्ध नहीं है (लाइव अनुमान नहीं मिला)।'
+              : hypo
+                ? 'I cannot remodel win% after hypothetical wickets yet. The live feed has no win estimate right now.'
+                : teamsHint
+                  ? `Live win% for ${teamsHint} is not in the feed yet — ask again once the match has a prediction.`
+                  : note && /no live\/upcoming/i.test(note)
+                    ? 'That team pair is not on the live/upcoming list — open the match and ask again.'
+                    : 'Win chance not available yet (no live estimate from the feed).',
+          );
+        }
       }
     } else if (name === 'get_toss_prediction') {
       if (data.tossComplete && data.tossWinner) {
@@ -3189,6 +3230,8 @@ function compose(p: Parsed): string {
     } else if (name === 'get_match') {
       if (NEXT_WICKET_WORDS.test(p.question)) {
         lines.push(...describeNextWicketOutlook(data, lang));
+      } else if (PURE_WIN_CHANCE_ASK.test(p.question)) {
+        // Win-chance chips are answered by get_win_probability (% / Draw) — skip score dump.
       } else if (
         CHASE_POSSIBLE_WORDS.test(p.question) ||
         WIN_PROB_WORDS.test(p.question) ||

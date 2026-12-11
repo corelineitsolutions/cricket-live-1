@@ -540,6 +540,15 @@ describe('planAskTools', () => {
       team1: 'MI Emirates',
       team2: 'Sharjah Warriors',
     });
+    // Admin/app chip wording: "AUS बनाम NZ की जीत संभावना क्या है?" (की before जीत).
+    for (const q of [
+      'AUS बनाम NZ की जीत संभावना क्या है?',
+      'RSA-W बनाम IND-W की जीत संभावना क्या है?',
+      'What is the win chance for Australia vs New Zealand?',
+    ]) {
+      const calls = planAskTools(q, '14193', available, { strict: true });
+      expect(calls.map((c) => c.name), q).toEqual(['get_win_probability']);
+    }
     expect(planAskTools('match kon jit sakta', '14193', available, { strict: true })[0]?.name).toBe(
       'get_win_probability',
     );

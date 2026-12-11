@@ -129,6 +129,25 @@ describe('prediction helpers', () => {
     }
   });
 
+  it('parses Test liveMatch win% with Draw option', () => {
+    const testMatch = { ...match, matchType: 'Test' };
+    const parsed = parseLiveMatchPrediction(
+      { team_a_per: 38, team_b_per: 27, draw_per: 35, fav_team: 'The Draw' },
+      testMatch,
+    );
+    expect(parsed.available).toBe(true);
+    expect(parsed.teams).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ team: 'Delhi Royals', probabilityPercent: 38 }),
+        expect.objectContaining({ team: 'Mumbai Strikers', probabilityPercent: 27 }),
+        expect.objectContaining({ team: 'Draw', probabilityPercent: 35 }),
+      ]),
+    );
+    // Two-side Test remainder → inferred Draw when feed omits draw_per.
+    const inferred = parseLiveMatchPrediction({ team_a_per: 40, team_b_per: 35 }, testMatch);
+    expect(inferred.teams.some((t) => t.team === 'Draw' && t.probabilityPercent === 25)).toBe(true);
+  });
+
   it('parses liveMatch prediction fields when present', () => {
     const parsed = parseLiveMatchPrediction(
       {
