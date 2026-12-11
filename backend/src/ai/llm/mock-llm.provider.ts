@@ -2659,9 +2659,8 @@ function compose(p: Parsed): string {
           );
           const top = ranked[0]!;
           const topLabel = str(top.team).trim();
-          const topPct = str(top.probabilityPercent).trim();
           if (isDrawLabel(topLabel)) {
-            lines.push(lang === 'hi' ? `ड्रॉ की संभावना ${topPct}%` : `Draw chance ${topPct}%`);
+            lines.push(lang === 'hi' ? 'ड्रॉ की संभावना' : 'Draw likely');
           } else {
             const matchSides = ((data.matchTeams as unknown[]) ?? [])
               .map((t) => str(t).trim())

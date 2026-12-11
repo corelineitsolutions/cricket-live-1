@@ -468,8 +468,8 @@ describe('planAskTools', () => {
       ],
       'hi',
     );
-    expect(drawAns).toMatch(/ड्रॉ की संभावना 70%/);
-    expect(drawAns).not.toMatch(/Australia/);
+    expect(drawAns.trim()).toBe('ड्रॉ की संभावना');
+    expect(drawAns).not.toMatch(/%|Australia/);
 
     const teamAns = composeAskAnswer(
       [
