@@ -7,7 +7,8 @@ import type { MatchesService } from '../../matches/matches.service';
 import { AiTool, parseIntInRange, parseMatchId } from './ai-tool.types';
 import { oversToBalls } from './calculator-tools';
 import { formatOf } from './history-tools';
-import { expandTeamAlias, resolveFixturePair, summarizeMatch } from './live-tools';
+import { parseFantasyPlayerFeed } from './fantasy-tools';
+import { expandTeamAlias, liveMatchFits, resolveFixturePair, summarizeMatch } from './live-tools';
 
 const ESTIMATE_NOTE = 'Estimate only — not a guarantee. Do not treat this as betting advice.';
 
@@ -3725,7 +3726,12 @@ export function createPredictionTools(
       balls != null ? `Next ${balls} balls ${matchId}` : `Next ${overs} overs ${matchId}`,
   };
 
-  const getPitchConditions: AiTool<{ matchId: string | null }> = {
+  const getPitchConditions: AiTool<{
+    matchId: string | null;
+    league: string | null;
+    team: string | null;
+    includeTeams: boolean;
+  }> = {
     definition: {
       name: 'get_pitch_conditions',
       description:
@@ -3736,21 +3742,35 @@ export function createPredictionTools(
         type: 'object',
         properties: {
           matchId: { type: 'string', description: 'Optional numeric match id; uses a live match when omitted.' },
+          league: { type: 'string', description: 'Optional league (e.g. "Big Bash") to pick the live match.' },
+          team: { type: 'string', description: 'Optional team name/code to pick the live match.' },
+          includeTeams: {
+            type: 'boolean',
+            description: 'Also return the Playing XI / squads (use for "ground and team info").',
+          },
         },
         additionalProperties: false,
       },
     },
     parse: (raw) => {
-      if (raw.matchId === undefined || raw.matchId === null || raw.matchId === '') return { matchId: null };
+      const shortText = (v: unknown): string | null =>
+        typeof v === 'string' && v.trim().length >= 2 && v.trim().length <= 40 ? v.trim() : null;
+      const league = shortText(raw.league);
+      const team = shortText(raw.team);
+      const includeTeams = raw.includeTeams === true;
+      if (raw.matchId === undefined || raw.matchId === null || raw.matchId === '') {
+        return { matchId: null, league, team, includeTeams };
+      }
       const matchId = parseMatchId(raw.matchId);
-      return matchId ? { matchId } : 'matchId must be a numeric id';
+      return matchId ? { matchId, league, team, includeTeams } : 'matchId must be a numeric id';
     },
-    run: async ({ matchId }) => {
+    run: async ({ matchId, league, team, includeTeams }) => {
       let resolved = matchId;
       if (!resolved) {
         try {
           const live = await matches.getLive();
-          const first = live.matches[0];
+          const fit = live.matches.filter((m) => liveMatchFits(m, { league, team }));
+          const first = fit[0] ?? (league || team ? undefined : live.matches[0]);
           if (first) resolved = String(first.matchId);
         } catch {
           /* optional */
@@ -3884,10 +3904,39 @@ export function createPredictionTools(
         tossDecision,
       });
 
+      let teamsInfo: Array<{ team: string; source: 'playing_xi' | 'squad'; players: string[] }> | null = null;
+      if (includeTeams) {
+        const readPlayers = async (endpoint: 'playingXiByMatchId' | 'squadsByMatchId') => {
+          try {
+            const feed = await feeds.get(endpoint, { match_id: Number(resolved) });
+            return parseFantasyPlayerFeed(feed.data);
+          } catch {
+            return [];
+          }
+        };
+        let source: 'playing_xi' | 'squad' = 'playing_xi';
+        let players = await readPlayers('playingXiByMatchId');
+        if (players.length === 0) {
+          source = 'squad';
+          players = await readPlayers('squadsByMatchId');
+        }
+        const byTeam = new Map<string, string[]>();
+        for (const p of players) {
+          const key = p.team ?? 'Team';
+          byTeam.set(key, [...(byTeam.get(key) ?? []), p.name]);
+        }
+        teamsInfo = [...byTeam.entries()].map(([t, names]) => ({
+          team: t === 'Team' && byTeam.size === 1 ? `${teamA} / ${teamB}` : t,
+          source,
+          players: names.slice(0, 15),
+        }));
+      }
+
       const available = Boolean(pitchText || weatherText || scoring.available || venueName);
       return {
         available,
         matchId: resolved,
+        teamsInfo,
         teams: [teamA, teamB],
         venue: { id: venueId, name: venueName, city },
         matchType: match.matchType,
@@ -3904,7 +3953,8 @@ export function createPredictionTools(
         venueDetailKeys: venueDetail ? Object.keys(venueDetail).slice(0, 20) : [],
       };
     },
-    label: ({ matchId }) => (matchId ? `Pitch conditions ${matchId}` : 'Pitch conditions'),
+    label: ({ matchId, includeTeams }) =>
+      (matchId ? `Pitch conditions ${matchId}` : 'Pitch conditions') + (includeTeams ? ' + teams' : ''),
   };
 
   return [

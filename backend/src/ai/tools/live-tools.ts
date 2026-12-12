@@ -539,6 +539,7 @@ async function collectUpcomingFromFeeds(
   feeds: FeedsService,
   team: string | null,
   gender: 'male' | 'female',
+  league: string | null = null,
 ): Promise<{ matches: LatiyalMatch[]; stale: boolean }> {
   const byId = new Map<number, LatiyalMatch>();
   let stale = false;
@@ -568,7 +569,9 @@ async function collectUpcomingFromFeeds(
   for (const row of seriesCandidates) {
     const id = seriesIdOf(row);
     if (!id || seenSeries.has(id)) continue;
-    if (!seriesMatchesTeam(seriesTitleOf(row), team, gender)) continue;
+    if (league) {
+      if (!leagueMatchesBlob(league, seriesTitleOf(row))) continue;
+    } else if (!seriesMatchesTeam(seriesTitleOf(row), team, gender)) continue;
     seenSeries.add(id);
     seriesIds.push(id);
     if (seriesIds.length >= MAX_SERIES_LOOKUPS) break;
@@ -584,20 +587,169 @@ async function collectUpcomingFromFeeds(
   return { matches: [...byId.values()], stale };
 }
 
+const BBL_TEAMS =
+  /renegades|scorchers|brisbane\s+heat|adelaide\s+strikers|sydney\s+sixers|sydney\s+thunder|melbourne\s+stars|hobart\s+hurricanes/i;
+
+const LEAGUE_ALIASES: Array<{ key: RegExp; blob: RegExp }> = [
+  { key: /\bipl\b|indian\s+premier/i, blob: /indian\s+premier|\bipl\b/i },
+  { key: /\bpsl\b|pakistan\s+super/i, blob: /pakistan\s+super|\bpsl\b/i },
+  { key: /\bcpl\b|caribbean/i, blob: /caribbean|\bcpl\b/i },
+  { key: /\bsa20\b/i, blob: /\bsa20\b/i },
+  { key: /\bilt20\b|international\s+league/i, blob: /\bilt20\b|international\s+league/i },
+  { key: /\bbpl\b|bangladesh\s+premier/i, blob: /bangladesh\s+premier|\bbpl\b/i },
+  { key: /\blpl\b|lanka\s+premier/i, blob: /lanka\s+premier|\blpl\b/i },
+  { key: /\bmlc\b|major\s+league/i, blob: /major\s+league|\bmlc\b/i },
+  { key: /the\s+hundred|\bhundred\b/i, blob: /hundred/i },
+  { key: /\bwpl\b|women'?s\s+premier/i, blob: /women'?s\s+premier|\bwpl\b/i },
+];
+
+/** True when a league ask (e.g. "Big Bash", "IPL") fits a series/league/team text blob. */
+export function leagueMatchesBlob(league: string, blob: string): boolean {
+  const l = league.toLowerCase();
+  const b = blob.toLowerCase();
+  if (/big\s*bash|\bw?bbl\b/.test(l)) {
+    const wantsWomen = /wbbl|women/.test(l);
+    const isWomen = /women|\bwbbl\b|-w\b/.test(b);
+    if (wantsWomen !== isWomen) return false;
+    return /big\s*bash|\bw?bbl\b/.test(b) || BBL_TEAMS.test(b);
+  }
+  for (const alias of LEAGUE_ALIASES) {
+    if (alias.key.test(l)) return alias.blob.test(b);
+  }
+  const tokens = l
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !['league', 'cup', 'the', 'match', 'matches'].includes(t));
+  return tokens.length > 0 && tokens.every((t) => b.includes(t));
+}
+
+function liveMatchBlob(m: MatchDto): string {
+  return [
+    m.league?.name,
+    m.localTeam.name,
+    m.localTeam.shortName,
+    m.visitorTeam.name,
+    m.visitorTeam.shortName,
+  ]
+    .filter((v): v is string => typeof v === 'string' && v.length > 0)
+    .join(' ');
+}
+
+/** League and/or team filter for live boards (`resolveLiveMatch` in other tools). */
+export function liveMatchFits(m: MatchDto, opts: { league?: string | null; team?: string | null }): boolean {
+  if (opts.league && !leagueMatchesBlob(opts.league, liveMatchBlob(m))) return false;
+  if (opts.team) {
+    const blob = liveMatchBlob(m).toLowerCase();
+    if (!expandTeamAlias(opts.team).some((a) => blob.includes(a))) return false;
+  }
+  return true;
+}
+
+function startMillis(value: unknown): number {
+  const t = typeof value === 'string' || typeof value === 'number' ? Date.parse(String(value)) : NaN;
+  return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER;
+}
+
 export function createLiveTools(
   matches: MatchesService,
   details: MatchDetailService,
   feeds?: FeedsService,
 ): AiTool[] {
-  const getLiveMatches: AiTool<Record<string, never>> = {
+  const getLiveMatches: AiTool<{ league: string | null; team: string | null; index: number | null }> = {
     definition: {
       name: 'get_live_matches',
-      description: 'Matches in play right now with scores and match ids.',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      description:
+        'Matches in play right now with scores and match ids. Optional league (e.g. "Big Bash", "IPL"), team and ' +
+        'index (1 = first match of the day) to answer about ONE match only. With a league and nothing live it ' +
+        'returns that league\'s next upcoming matches instead.',
+      parameters: {
+        type: 'object',
+        properties: {
+          league: { type: 'string', description: 'Optional league / series name, e.g. "Big Bash".' },
+          team: { type: 'string', description: 'Optional team name or code.' },
+          index: { type: 'integer', description: 'Optional 1-based position (1 = first match of the day).' },
+        },
+        additionalProperties: false,
+      },
     },
-    parse: () => ({}),
-    run: async () => summarizeLive(await matches.getLive()),
-    label: () => 'Live matches',
+    parse: (raw) => {
+      const text = (v: unknown, label: string): string | null => {
+        if (v === undefined || v === null || v === '') return null;
+        if (typeof v !== 'string' || v.trim().length < 2 || v.trim().length > 40) return `${label} must be 2-40 characters`;
+        return v.trim();
+      };
+      const league = text(raw.league, 'league');
+      if (league && /must be/.test(league)) return league;
+      const team = text(raw.team, 'team');
+      if (team && /must be/.test(team)) return team;
+      let index: number | null = null;
+      if (raw.index !== undefined && raw.index !== null && raw.index !== '') {
+        const n = Number(raw.index);
+        if (!Number.isInteger(n) || n < 1 || n > 20) return 'index must be 1-20';
+        index = n;
+      }
+      return { league, team, index };
+    },
+    run: async ({ league, team, index }) => {
+      const board = await matches.getLive();
+      if (!league && !team && index == null) return summarizeLive(board);
+
+      const live = board.matches
+        .filter((m) => liveMatchFits(m, { league, team }))
+        .sort((a, b) => startMillis(a.startTime) - startMillis(b.startTime));
+      const picked = index != null ? live.slice(index - 1, index) : live;
+      const out = {
+        count: picked.length,
+        filtered: { league, team, index, totalLive: board.matches.length },
+        stale: board.stale,
+        updatedAt: board.updatedAt,
+        matches: picked.slice(0, MAX_LIVE_MATCHES).map((m) => {
+          const s = summarizeMatch(m);
+          return {
+            matchId: s.matchId,
+            teams: s.teams,
+            matchType: s.matchType,
+            league: s.league,
+            venue: s.venue,
+            startTime: s.startTime,
+            statusDetail: s.statusDetail,
+            innings: s.innings,
+            note: s.note,
+          };
+        }),
+        upcoming: [] as Array<Record<string, unknown>>,
+      };
+      // Nothing live for this league → show what is scheduled next (same league, 1 match when index given).
+      if (out.count === 0 && league && feeds) {
+        try {
+          const collected = await collectUpcomingFromFeeds(feeds, team, 'male', league);
+          const rows = collected.matches
+            .filter((m) => {
+              const blob = [teamText(m.raw, 'a'), teamText(m.raw, 'b'), typeof m.raw.series === 'string' ? m.raw.series : '']
+                .join(' ');
+              return leagueMatchesBlob(league, blob) && (!team || matchesTeamFilter(m.raw, team));
+            })
+            .map((m) => ({
+              matchId: m.id,
+              teams: [teamText(m.raw, 'a'), teamText(m.raw, 'b')],
+              series: typeof m.raw.series === 'string' ? m.raw.series : null,
+              date: typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null,
+              time: typeof m.raw.match_time === 'string' ? m.raw.match_time : null,
+              venue: typeof m.raw.venue === 'string' ? m.raw.venue : null,
+              sortKey: upcomingSortKey(
+                typeof m.raw.date_wise === 'string' ? m.raw.date_wise : null,
+                typeof m.raw.match_time === 'string' ? m.raw.match_time : null,
+              ),
+            }))
+            .sort((a, b) => a.sortKey - b.sortKey);
+          out.upcoming = (index != null ? rows.slice(index - 1, index) : rows.slice(0, 3)) as Array<Record<string, unknown>>;
+        } catch {
+          /* optional */
+        }
+      }
+      return out;
+    },
+    label: ({ league, team }) => `Live matches${league ? `: ${league}` : team ? `: ${team}` : ''}`,
   };
 
   const getUpcomingMatches: AiTool<{

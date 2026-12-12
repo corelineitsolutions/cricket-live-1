@@ -382,6 +382,70 @@ export function wantsPitchAsk(question: string): boolean {
   return false;
 }
 
+const GROUND_ASK = /ground|stadium|venue|pitch|मैदान|पिच|स्टेडियम/i;
+const TEAM_INFO_ASK =
+  /(?:pur[ei]|poor[ei]|full|whole|both|dono|दोनों|पूरी)\s*team|team\s*(?:ki|ka|ke|ki\s*)?\s*(?:jankari|info|details?|list|players?)|squads?|playing\s*(?:xi|11|eleven)|players?\s*list|टीम\s*(?:की|का|के)?\s*(?:जानकारी|लिस्ट|खिलाड़ी)|खिलाड़ी/i;
+
+/** "Ground aur pure team ki jankari" → pitch/venue report plus both teams' XI/squad. */
+export function wantsGroundTeamInfo(question: string): boolean {
+  const q = normalizeAskQuestion(question);
+  return GROUND_ASK.test(q) && TEAM_INFO_ASK.test(q) && !/short[- ]pitched|bouncer/i.test(q);
+}
+
+const LEAGUE_ASK_RE: Array<[RegExp, string]> = [
+  [/\bwbbl\b|women'?s?\s*big\s*bash|महिला\s*बिग\s*बैश/i, 'WBBL'],
+  [/big\s*bash|bigbash|\bbbl\b|बिग\s*बैश/i, 'Big Bash'],
+  [/\bipl\b|indian\s+premier|आईपीएल|आयपीएल/i, 'IPL'],
+  [/\bpsl\b|pakistan\s+super/i, 'PSL'],
+  [/\bcpl\b|caribbean\s+premier/i, 'CPL'],
+  [/\bsa20\b/i, 'SA20'],
+  [/\bilt20\b/i, 'ILT20'],
+  [/\bbpl\b|bangladesh\s+premier/i, 'BPL'],
+  [/\blpl\b|lanka\s+premier/i, 'LPL'],
+  [/\bmlc\b|major\s+league\s+cricket/i, 'MLC'],
+  [/the\s+hundred/i, 'The Hundred'],
+  [/\bwpl\b|women'?s\s+premier/i, 'WPL'],
+];
+
+/** Domestic franchise league named in the ask (Big Bash, IPL …). */
+export function guessLeagueAsk(question: string): string | null {
+  const q = normalizeAskQuestion(question);
+  for (const [re, label] of LEAGUE_ASK_RE) if (re.test(q)) return label;
+  return null;
+}
+
+/** "1st match", "first match", "pehla match", "पहला मैच" → 1 (1-based). */
+export function guessMatchOrdinal(question: string): number | null {
+  const q = normalizeAskQuestion(question);
+  const words: Array<[RegExp, number]> = [
+    [/\b(?:1st|first|pehla|pehle|pahla|pahle)\b|पहला|पहले/i, 1],
+    [/\b(?:2nd|second|dusra|doosra)\b|दूसरा/i, 2],
+    [/\b(?:3rd|third|teesra|tisra)\b|तीसरा/i, 3],
+    [/\b(?:4th|fourth|chautha)\b|चौथा/i, 4],
+  ];
+  const hasMatch = /match|मैच/i.test(q);
+  if (!hasMatch) return null;
+  for (const [re, n] of words) if (re.test(q)) return n;
+  return null;
+}
+
+/**
+ * League fixture ask: "bigbash ka aaj 1st match ki info", "only bigbash league".
+ * Archive asks (winners, stats, standings) are excluded — those use history tools.
+ */
+export function wantsLeagueMatchInfo(question: string): boolean {
+  const q = normalizeAskQuestion(question);
+  if (!guessLeagueAsk(q)) return false;
+  if (/winner|champion|title|history|record|stats?|standings?|points\s*table|orange|purple|most\s+(?:runs|wickets)|who\s+won|jeet|जीत|विजेता|trophy/i.test(q)) {
+    return false;
+  }
+  return (
+    guessMatchOrdinal(q) != null ||
+    /\b(?:only|sirf|bas)\b|सिर्फ|केवल/i.test(q) ||
+    (/match|मैच/i.test(q) && /\b(?:aaj|today|abhi|now|live|next)\b|आज|अभी|लाइव|info|jankari|जानकारी|details?/i.test(q))
+  );
+}
+
 /** Single team code/name for fantasy asks (e.g. INDW-u19 … point dega). */
 export function guessFantasyTeam(question: string): string | null {
   const pair = guessTeamPair(question);
@@ -1203,9 +1267,12 @@ export function planAskTools(
     return [{ id: 'mock_1', name: 'suggest_fantasy_xi', arguments: JSON.stringify(args) }];
   }
   // Pitch / ground conditions for this match (Latiyal venue + scoring pattern).
-  if (wantsPitchAsk(p.question) && available.has('get_pitch_conditions')) {
+  if ((wantsPitchAsk(p.question) || wantsGroundTeamInfo(p.question)) && available.has('get_pitch_conditions')) {
     const args: Record<string, unknown> = {};
     if (p.matchId) args.matchId = p.matchId;
+    const league = guessLeagueAsk(p.question);
+    if (league && !p.matchId) args.league = league;
+    if (wantsGroundTeamInfo(p.question)) args.includeTeams = true;
     return [{ id: 'mock_1', name: 'get_pitch_conditions', arguments: JSON.stringify(args) }];
   }
   const rate = rateQuestion(p.question);
@@ -1351,6 +1418,13 @@ export function planAskTools(
     if (available.has('get_live_matches')) {
       return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
     }
+  }
+  // League fixture ask ("bigbash 1st match info", "only bigbash") → just that league / that one match.
+  if (wantsLeagueMatchInfo(p.question) && available.has('get_live_matches')) {
+    const args: Record<string, unknown> = { league: guessLeagueAsk(p.question) };
+    const ordinal = guessMatchOrdinal(p.question);
+    if (ordinal) args.index = ordinal;
+    return [{ id: 'mock_1', name: 'get_live_matches', arguments: JSON.stringify(args) }];
   }
   // Upcoming before live — "Indian upcoming ODI" must never fall through to the live Test board.
   if (UPCOMING_MATCHES_WORDS.test(p.question) && available.has('get_upcoming_matches')) {
@@ -2981,7 +3055,35 @@ function compose(p: Parsed): string {
       }
     } else if (name === 'get_live_matches') {
       const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
-      if (matches.length === 0) {
+      const filter = data.filtered as { league?: string | null; team?: string | null } | undefined;
+      if (filter) {
+        const hi = lang === 'hi';
+        const label = filter.league || filter.team || (hi ? 'मैच' : 'Match');
+        const upcoming = (data.upcoming as Array<Record<string, unknown>> | undefined) ?? [];
+        if (matches.length > 0) {
+          for (const m of matches.slice(0, 3)) {
+            const vs = ((m.teams as unknown[] | undefined) ?? []).map(str).filter(Boolean).join(' vs ');
+            const innings = (m.innings as Array<Record<string, unknown>> | undefined) ?? [];
+            const score = innings.map((i) => `${str(i.team)} ${str(i.score)} (${str(i.overs)})`).join(', ');
+            lines.push(`${label}: ${vs} — ${hi ? 'लाइव' : 'Live'}`);
+            if (score) lines.push(`${hi ? 'स्कोर' : 'Score'}: ${score}`);
+            if (str(m.venue)) lines.push(`${hi ? 'मैदान' : 'Venue'}: ${str(m.venue)}`);
+          }
+        } else if (upcoming.length > 0) {
+          for (const m of upcoming.slice(0, 3)) {
+            const vs = ((m.teams as unknown[] | undefined) ?? []).map(str).filter(Boolean).join(' vs ');
+            const when = [str(m.date), str(m.time)].filter(Boolean).join(' ');
+            lines.push(`${label}: ${vs}${when ? ` — ${when}` : ''}`);
+            if (str(m.venue)) lines.push(`${hi ? 'मैदान' : 'Venue'}: ${str(m.venue)}`);
+          }
+        } else {
+          lines.push(
+            hi
+              ? `${label} का कोई लाइव या आने वाला मैच अभी फीड में नहीं मिला।`
+              : `No live or upcoming ${label} match found in the feed right now.`,
+          );
+        }
+      } else if (matches.length === 0) {
         lines.push(lang === 'hi' ? 'अभी कोई मैच लाइव नहीं है।' : 'No matches are live right now.');
       } else if (TOSS_WORDS.test(p.question)) {
         const tossLines: string[] = [];
@@ -3099,6 +3201,23 @@ function compose(p: Parsed): string {
             ? 'अनुमान है (Latiyal पिच/वेन्यू डेटा) — मैच का नतीजा तय नहीं।'
             : 'Estimate from Latiyal pitch/venue data — not a guaranteed match result.',
         );
+      }
+      const teamsInfo = data.teamsInfo as Array<Record<string, unknown>> | null | undefined;
+      if (Array.isArray(teamsInfo)) {
+        if (teamsInfo.length === 0) {
+          lines.push(
+            hi
+              ? `• टीम: ${vs} — Playing XI/स्क्वाड अभी फीड में नहीं है।`
+              : `• Teams: ${vs} — Playing XI / squads are not in the feed yet.`,
+          );
+        }
+        for (const t of teamsInfo) {
+          const kind =
+            t.source === 'playing_xi'
+              ? hi ? 'Playing XI' : 'Playing XI'
+              : hi ? 'स्क्वाड (XI कन्फर्म नहीं)' : 'squad (XI not confirmed)';
+          lines.push(`• ${str(t.team)} — ${kind}: ${((t.players as unknown[]) ?? []).map(str).join(', ')}`);
+        }
       }
     } else if (name === 'suggest_fantasy_xi') {
       const teams = (data.teams as Array<string | null> | undefined) ?? [];

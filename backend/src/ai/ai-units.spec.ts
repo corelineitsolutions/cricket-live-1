@@ -332,6 +332,24 @@ describe('planAskTools', () => {
     }
   });
 
+  it('routes league match asks to one filtered match and ground+team asks to pitch with teams', () => {
+    const tools = new Set([...available, 'get_live_matches', 'get_pitch_conditions', 'get_upcoming_matches']);
+    const first = planAskTools('bigbash league ka aaj 1st match ki info do all', null, tools, { strict: true });
+    expect(first[0]?.name).toBe('get_live_matches');
+    expect(JSON.parse(first[0]!.arguments)).toMatchObject({ league: 'Big Bash', index: 1 });
+
+    const only = planAskTools('only bigbash league', null, tools, { strict: true });
+    expect(only[0]?.name).toBe('get_live_matches');
+    expect(JSON.parse(only[0]!.arguments)).toMatchObject({ league: 'Big Bash' });
+
+    const ground = planAskTools('Ground aur pure team ki jankari do', null, tools, { strict: true });
+    expect(ground[0]?.name).toBe('get_pitch_conditions');
+    expect(JSON.parse(ground[0]!.arguments)).toMatchObject({ includeTeams: true });
+
+    // Archive league asks must not become live-board asks.
+    expect(planAskTools('IPL 2024 winner', null, tools, { strict: true })[0]?.name).not.toBe('get_live_matches');
+  });
+
   it('routes Hindi head-to-head chips to get_head_to_head via matchId', () => {
     const tools = new Set([...available, 'get_head_to_head', 'get_match']);
     for (const q of ['AP और MUM का हेड-टू-हेड?', 'INDA-W और ENGA- W का हेड-टू-हेड?', 'head to head record']) {
