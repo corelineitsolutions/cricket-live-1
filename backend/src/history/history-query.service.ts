@@ -1482,6 +1482,25 @@ export class HistoryQueryService {
       'england a': ['England A'],
       dcp: ['Dubai Capitals'],
       'dubai capitals': ['Dubai Capitals'],
+      // BBL / WBBL franchises (short codes from live boards).
+      mlr: ['Melbourne Renegades', 'Melbourne Renegades Women'],
+      'mlr-w': ['Melbourne Renegades Women', 'Melbourne Renegades'],
+      'melbourne renegades': ['Melbourne Renegades', 'Melbourne Renegades Women'],
+      'melbourne renegades women': ['Melbourne Renegades Women', 'Melbourne Renegades'],
+      prs: ['Perth Scorchers', 'Perth Scorchers Women'],
+      'prs-w': ['Perth Scorchers Women', 'Perth Scorchers'],
+      mls: ['Melbourne Stars', 'Melbourne Stars Women'],
+      'mls-w': ['Melbourne Stars Women', 'Melbourne Stars'],
+      sss: ['Sydney Sixers', 'Sydney Sixers Women'],
+      'sss-w': ['Sydney Sixers Women', 'Sydney Sixers'],
+      syt: ['Sydney Thunder', 'Sydney Thunder Women'],
+      'syt-w': ['Sydney Thunder Women', 'Sydney Thunder'],
+      ads: ['Adelaide Strikers', 'Adelaide Strikers Women'],
+      'ads-w': ['Adelaide Strikers Women', 'Adelaide Strikers'],
+      hbh: ['Hobart Hurricanes', 'Hobart Hurricanes Women'],
+      'hbh-w': ['Hobart Hurricanes Women', 'Hobart Hurricanes'],
+      brh: ['Brisbane Heat', 'Brisbane Heat Women'],
+      'brh-w': ['Brisbane Heat Women', 'Brisbane Heat'],
     };
     const key = trimmed.toLowerCase().replace(/\./g, '');
     const candidates = [...new Set([trimmed, ...(aliases[key] ?? [])])];
@@ -1780,7 +1799,14 @@ export class HistoryQueryService {
   async teamRecentPlayers(
     teamName: string,
     format: HistoryFormat | null,
-    opts: { gender?: 'male' | 'female' | null; batLimit?: number; bowlLimit?: number; recentMatches?: number } = {},
+    opts: {
+      gender?: 'male' | 'female' | null;
+      batLimit?: number;
+      bowlLimit?: number;
+      recentMatches?: number;
+      /** Only matches vs this side (head-to-head form). Gender is taken from those matches. */
+      opponentName?: string | null;
+    } = {},
   ): Promise<{
     team: string;
     format: HistoryFormat | null;
@@ -1796,7 +1822,9 @@ export class HistoryQueryService {
     };
     if (teamIds.length === 0) return empty;
 
-    const gender = opts.gender ?? 'male';
+    const opponentIds = opts.opponentName ? await this.teamsByName(opts.opponentName) : [];
+    const h2h = opponentIds.length > 0;
+    let gender: 'male' | 'female' = opts.gender ?? 'male';
     const batLimit = Math.min(Math.max(opts.batLimit ?? 8, 1), 12);
     const bowlLimit = Math.min(Math.max(opts.bowlLimit ?? 6, 1), 10);
     const recentMatches = Math.min(Math.max(opts.recentMatches ?? 20, 5), 40);
@@ -1804,15 +1832,27 @@ export class HistoryQueryService {
 
     const recent = await this.prisma.histMatch.findMany({
       where: {
-        OR: [{ team1Id: { in: teamIds } }, { team2Id: { in: teamIds } }],
+        ...(h2h
+          ? {
+              OR: [
+                { team1Id: { in: teamIds }, team2Id: { in: opponentIds } },
+                { team1Id: { in: opponentIds }, team2Id: { in: teamIds } },
+              ],
+            }
+          : { OR: [{ team1Id: { in: teamIds } }, { team2Id: { in: teamIds } }] }),
         ...(matchTypeFilter ? { matchType: matchTypeFilter } : {}),
-        gender,
+        // Head-to-head: any gender, then lean on whichever gender those fixtures were.
+        ...(h2h && !opts.gender ? {} : { gender }),
       },
       orderBy: { startDate: 'desc' },
       take: recentMatches,
-      select: { id: true },
+      select: { id: true, gender: true },
     });
     if (recent.length === 0) return empty;
+    if (h2h && !opts.gender) {
+      const female = recent.filter((m) => m.gender === 'female').length;
+      gender = female > recent.length / 2 ? 'female' : 'male';
+    }
     const matchIds = recent.map((m) => m.id);
     const appeared = await this.prisma.histMatchPlayer.findMany({
       where: { matchId: { in: matchIds }, teamId: { in: teamIds } },
@@ -1822,22 +1862,42 @@ export class HistoryQueryService {
     if (personIds.length === 0) return empty;
 
     const matchTypes = format === 'T20' ? ['IT20', 'T20'] : format === 'ODI' ? ['ODI', 'ODM'] : format === 'Test' ? ['Test', 'MDM'] : ['IT20', 'T20', 'ODI'];
-    const [batRows, bowlRows, people] = await Promise.all([
-      this.prisma.histAggPlayerBatting.findMany({
-        where: { personId: { in: personIds }, matchType: { in: matchTypes }, gender, teamType: 'international' },
-        orderBy: { runs: 'desc' },
-        take: batLimit * 2,
-      }),
-      this.prisma.histAggPlayerBowling.findMany({
-        where: { personId: { in: personIds }, matchType: { in: matchTypes }, gender, teamType: 'international' },
-        orderBy: { wickets: 'desc' },
-        take: bowlLimit * 2,
-      }),
-      this.prisma.histPerson.findMany({
-        where: { id: { in: personIds } },
-        select: { id: true, name: true },
-      }),
-    ]);
+    const loadAgg = async (teamType: string | null) => {
+      const teamFilter = teamType ? { teamType } : {};
+      return Promise.all([
+        this.prisma.histAggPlayerBatting.findMany({
+          where: { personId: { in: personIds }, matchType: { in: matchTypes }, gender, ...teamFilter },
+          orderBy: { runs: 'desc' },
+          take: batLimit * 4,
+        }),
+        this.prisma.histAggPlayerBowling.findMany({
+          where: { personId: { in: personIds }, matchType: { in: matchTypes }, gender, ...teamFilter },
+          orderBy: { wickets: 'desc' },
+          take: bowlLimit * 4,
+        }),
+      ]);
+    };
+    // International aggregates first; franchise sides (BBL/WBBL/ILT) fall back to any team type.
+    let [batRows, bowlRows] = await loadAgg('international');
+    if (batRows.length + bowlRows.length < 6) {
+      const [anyBat, anyBowl] = await loadAgg(null);
+      const bestBat = new Map<string, (typeof anyBat)[number]>();
+      for (const r of [...batRows, ...anyBat]) {
+        const cur = bestBat.get(r.personId);
+        if (!cur || r.runs > cur.runs) bestBat.set(r.personId, r);
+      }
+      const bestBowl = new Map<string, (typeof anyBowl)[number]>();
+      for (const r of [...bowlRows, ...anyBowl]) {
+        const cur = bestBowl.get(r.personId);
+        if (!cur || r.wickets > cur.wickets) bestBowl.set(r.personId, r);
+      }
+      batRows = [...bestBat.values()].sort((a, b) => b.runs - a.runs);
+      bowlRows = [...bestBowl.values()].sort((a, b) => b.wickets - a.wickets);
+    }
+    const people = await this.prisma.histPerson.findMany({
+      where: { id: { in: personIds } },
+      select: { id: true, name: true },
+    });
     const byId = new Map(people.map((p) => [p.id, p.name]));
     const batters = batRows.slice(0, batLimit).map((r) => ({
       player: byId.get(r.personId) ?? r.personId,

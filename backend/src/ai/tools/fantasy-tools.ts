@@ -538,7 +538,9 @@ export function createFantasyTools(
 
       // History / form fallback when this match's Playing XI is not out yet (pre-match OK).
       if (history && teamA && teamB) {
-        const formOpts = { batLimit: 10, bowlLimit: 8, gender: histGender as 'male' | 'female' };
+        // Franchise boards (WBBL/BBL) often omit "Women" in the label — try both genders, best data wins.
+        const genderOrder: Array<'male' | 'female'> =
+          histGender === 'female' ? ['female', 'male'] : ['male', 'female'];
         const formatsToTry: Array<HistoryFormat | null> = [
           histFormat,
           histFormat === 'T20' ? null : 'T20',
@@ -553,12 +555,18 @@ export function createFantasyTools(
           if (/\bu-?19\b|\ba\b/i.test(team)) {
             names.push(team.replace(/\s*u-?19.*$/i, '').replace(/\s+a\s*$/i, '').trim());
           }
-          for (const name of names.filter(Boolean)) {
-            for (const fmt of formatsToTry) {
-              const form = await history.teamRecentPlayers(name, fmt, formOpts);
-              const score = form.batters.length + form.bowlers.length;
-              if (!best || score > best.batters.length + best.bowlers.length) best = form;
-              if (score >= 6) return form;
+          for (const gender of genderOrder) {
+            for (const name of names.filter(Boolean)) {
+              for (const fmt of formatsToTry) {
+                const form = await history.teamRecentPlayers(name, fmt, {
+                  batLimit: 10,
+                  bowlLimit: 8,
+                  gender,
+                });
+                const score = form.batters.length + form.bowlers.length;
+                if (!best || score > best.batters.length + best.bowlers.length) best = form;
+                if (score >= 6) return form;
+              }
             }
           }
           return (
@@ -570,7 +578,40 @@ export function createFantasyTools(
             }
           );
         };
-        const [formA, formB] = await Promise.all([loadForm(teamA), loadForm(teamB)]);
+        let [formA, formB] = await Promise.all([loadForm(teamA), loadForm(teamB)]);
+
+        // Thin form (new franchise name / odd code) → use players from their past head-to-head matches.
+        const thin = (f: typeof formA) => f.batters.length + f.bowlers.length < 6;
+        let usedH2h = false;
+        if (thin(formA) || thin(formB)) {
+          const loadH2h = async (team: string, opponent: string) => {
+            let best: typeof formA | null = null;
+            for (const fmt of formatsToTry) {
+              const form = await history.teamRecentPlayers(team, fmt, {
+                batLimit: 10,
+                bowlLimit: 8,
+                recentMatches: 30,
+                opponentName: opponent,
+              });
+              const score = form.batters.length + form.bowlers.length;
+              if (!best || score > best.batters.length + best.bowlers.length) best = form;
+              if (score >= 6) return form;
+            }
+            return best ?? { team, format: histFormat, batters: [], bowlers: [] };
+          };
+          const [h2hA, h2hB] = await Promise.all([
+            thin(formA) ? loadH2h(teamA, teamB) : Promise.resolve(formA),
+            thin(formB) ? loadH2h(teamB, teamA) : Promise.resolve(formB),
+          ]);
+          if (h2hA.batters.length + h2hA.bowlers.length > formA.batters.length + formA.bowlers.length) {
+            formA = h2hA;
+            usedH2h = true;
+          }
+          if (h2hB.batters.length + h2hB.bowlers.length > formB.batters.length + formB.bowlers.length) {
+            formB = h2hB;
+            usedH2h = true;
+          }
+        }
 
         if (focus === 'batter' || focus === 'bowler') {
           let pitchLean: 'spin' | 'pace' | 'unknown' = 'unknown';
@@ -639,7 +680,11 @@ export function createFantasyTools(
         if (built.xi.length >= 6) {
           return {
             available: true,
-            source: playingXi.length || squads.length ? 'blended_api_and_history' : 'history_form',
+            source: usedH2h
+              ? 'history_h2h'
+              : playingXi.length || squads.length
+                ? 'blended_api_and_history'
+                : 'history_form',
             focus: 'xi',
             matchId: resolvedMatchId,
             matchSource,
@@ -653,9 +698,11 @@ export function createFantasyTools(
             viceCaptain: built.viceCaptain,
             note:
               ESTIMATE_NOTE +
-              (playingXi.length || squads.length
-                ? ' API squad/XI incomplete — ranked with archive form.'
-                : ' This match Playing XI not out yet — using older archive form / top players.'),
+              (usedH2h
+                ? ' Playing XI not out yet — picked from players in past head-to-head matches between these teams.'
+                : playingXi.length || squads.length
+                  ? ' API squad/XI incomplete — ranked with archive form.'
+                  : ' This match Playing XI not out yet — using older archive form / top players.'),
             feedNotes,
           };
         }

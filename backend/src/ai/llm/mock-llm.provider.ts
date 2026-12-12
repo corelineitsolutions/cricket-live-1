@@ -238,6 +238,16 @@ const TEAM_CODE_EXPAND: Record<string, string> = {
   'eng-a': 'England A',
   'eng a': 'England A',
   warriorz: 'Sharjah Warriors',
+  mlr: 'Melbourne Renegades',
+  'mlr-w': 'Melbourne Renegades Women',
+  prs: 'Perth Scorchers',
+  'prs-w': 'Perth Scorchers Women',
+  mls: 'Melbourne Stars',
+  sss: 'Sydney Sixers',
+  syt: 'Sydney Thunder',
+  ads: 'Adelaide Strikers',
+  hbh: 'Hobart Hurricanes',
+  brh: 'Brisbane Heat',
   // WBBL women franchises (users type PS-W / PSW / BH W).
   'ps-w': 'Perth Scorchers Women',
   psw: 'Perth Scorchers Women',
@@ -305,7 +315,7 @@ function guessTeamPair(question: string): [string, string] | null {
   // "Australia England aaj ke match" / "eng aus dream11" / "PS-W BH-W" without explicit vs.
   // Prefer longer youth/women codes before bare "ind"/"eng". Avoid bare "sa" (Hinglish "kaun sa").
   const known =
-    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|south\s+africa\s+a|england\s+a|rsa-a|eng-a|sa-a|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|\bdc\b|mie|dv|adkr|gg|sw|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates|sharjah\s+warrior[sz]?)\b/gi;
+    /\b(india\s+women\s+u19|england\s+women\s+u19|indw-u19|engw-u19|inda-w|enga-w|south\s+africa\s+a|england\s+a|rsa-a|eng-a|sa-a|australia|aus|england|eng|india|ind|pakistan|pak|new\s+zealand|nz|south\s+africa|sri\s+lanka|sl|bangladesh|ban|afghanistan|afg|west\s+indies|wi|ps-w|psw|bh-w|bhw|dcp|\bdc\b|mie|dv|adkr|gg|sw|mlr|prs|mls|sss|syt|ads|hbh|brh|perth\s+scorchers(?:\s+women)?|brisbane\s+heat(?:\s+women)?|dubai\s+capitals|mi\s+emirates|sharjah\s+warrior[sz]?)\b/gi;
   const found: string[] = [];
   let hit: RegExpExecArray | null;
   while ((hit = known.exec(question)) && found.length < 2) {
@@ -3180,6 +3190,10 @@ function compose(p: Parsed): string {
               ? lang === 'hi'
                 ? 'मैच स्क्वाड से (XI कन्फर्म नहीं)'
                 : 'from match squads (XI not confirmed)'
+              : source === 'history_h2h'
+                ? lang === 'hi'
+                  ? 'XI अभी नहीं — दोनों टीमों के पुराने हेड-टू-हेड मैचों के खिलाड़ियों से'
+                  : 'XI not out yet — from players in past head-to-head matches'
               : source === 'history_form'
                 ? lang === 'hi'
                   ? 'इस मैच की XI अभी नहीं — पुराने फॉर्म/टॉप 11 से'
