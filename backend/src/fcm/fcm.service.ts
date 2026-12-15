@@ -159,6 +159,14 @@ export class FcmService {
     return this.devices.countSummary();
   }
 
+  countSeenBetween(from: Date, to?: Date) {
+    return this.devices.countSeenBetween(from, to);
+  }
+
+  listSeenBetween(from: Date, to: Date | undefined, take: number) {
+    return this.devices.listSeenBetween(from, to, take);
+  }
+
   private async deliver(
     targets: Array<{ deviceId: string; fcmToken: string }>,
     notification: PushNotification,

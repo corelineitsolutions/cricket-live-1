@@ -9,11 +9,42 @@ export interface LoginResponse {
   expiresIn: string;
 }
 
+export type ActivityWindow = '1h' | '7h' | '24h' | '2d' | '7d';
+
+export interface DashboardActiveDevice {
+  deviceId: string;
+  platform: string;
+  appVersion: string | null;
+  isActive: boolean;
+  lastSeenAt: string;
+}
+
+export interface DashboardLastQuestion {
+  question: string;
+  language: string;
+  outcome: string;
+  matchId: string | null;
+  answerPreview: string | null;
+  createdAt: string;
+}
+
 export interface Dashboard {
   generatedAt: string;
   matches: { liveCount: number | null };
   realtime: { connectedClients: number; activeMatchRooms: number; subscriptions: number; instances: number };
   devices: { registered: number | null; active: number | null };
+  activity: {
+    windows: Record<ActivityWindow, number | null>;
+    selected: ActivityWindow | 'custom';
+    from: string;
+    to: string | null;
+    selectedCount: number | null;
+    recent: DashboardActiveDevice[];
+  };
+  ask: {
+    questionsToday: number | null;
+    lastQuestion: DashboardLastQuestion | null;
+  };
   ads: { total: number | null; enabled: number | null; visibleNow: number | null };
   provider: {
     workerState: string | null;

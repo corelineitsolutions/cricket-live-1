@@ -119,6 +119,28 @@ export class FcmRepository {
     return { registered, active };
   }
 
+  /** Devices whose lastSeenAt falls in [from, to] (inclusive ends). */
+  countSeenBetween(from: Date, to?: Date) {
+    return this.prisma.fcmDevice.count({
+      where: { lastSeenAt: { gte: from, ...(to ? { lte: to } : {}) } },
+    });
+  }
+
+  listSeenBetween(from: Date, to: Date | undefined, take: number) {
+    return this.prisma.fcmDevice.findMany({
+      where: { lastSeenAt: { gte: from, ...(to ? { lte: to } : {}) } },
+      orderBy: [{ lastSeenAt: 'desc' }, { id: 'asc' }],
+      take: Math.min(Math.max(take, 1), 50),
+      select: {
+        deviceId: true,
+        platform: true,
+        appVersion: true,
+        isActive: true,
+        lastSeenAt: true,
+      },
+    });
+  }
+
   async countActiveByPlatform() {
     const [registered, active, android, ios] = await Promise.all([
       this.prisma.fcmDevice.count(),

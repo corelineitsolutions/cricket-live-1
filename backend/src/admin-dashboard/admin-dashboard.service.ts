@@ -9,11 +9,28 @@ import { WorkerStateRepository, WorkerStatus } from '../live-score/worker-state.
 import { RedisService } from '../redis/redis.service';
 import { hourBucket, LatiyalQuotaService, UNLIMITED_CALLS } from '../latiyal/latiyal-quota.service';
 import { RealtimeMetricsService } from '../websocket/realtime-metrics.service';
-import type { DashboardDto, DashboardProviderDto, WorkerHealth } from './dto/dashboard.dto';
+import {
+  ACTIVITY_WINDOWS,
+  type ActivityWindow,
+  type DashboardActivityDto,
+  type DashboardAskDto,
+  type DashboardDto,
+  type DashboardProviderDto,
+  type WorkerHealth,
+} from './dto/dashboard.dto';
 
 /** The worker writes its status at least once per poll; idle polls are at most LATIYAL_IDLE_INTERVAL_MS apart. */
 const WORKER_SILENCE_FACTOR = 3;
 const MIN_WORKER_SILENCE_MS = 120_000;
+const RECENT_ACTIVE_LIMIT = 20;
+
+const WINDOW_MS: Record<ActivityWindow, number> = {
+  '1h': 1 * 60 * 60 * 1000,
+  '7h': 7 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '2d': 2 * 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+};
 
 const orNull = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
 /** A configured hourly limit of 0 means unlimited. */
@@ -29,6 +46,16 @@ export function workerHealth(status: WorkerStatus | null, idleIntervalMs: number
   const expectedGapMs = Math.max(status.nextIntervalMs ?? 0, idleIntervalMs);
   const silentForMs = now - Date.parse(status.updatedAt);
   return silentForMs > Math.max(expectedGapMs * WORKER_SILENCE_FACTOR, MIN_WORKER_SILENCE_MS) ? 'down' : 'up';
+}
+
+export type DashboardActivityQuery = {
+  window?: ActivityWindow;
+  activeFrom?: Date;
+  activeTo?: Date;
+};
+
+function utcDayStart(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
 /**
@@ -49,8 +76,8 @@ export class AdminDashboardService {
     private readonly ads: AdsService,
   ) {}
 
-  async getDashboard(): Promise<DashboardDto> {
-    const [redisStatus, mysqlStatus, liveCount, realtime, devices, ads, status] = await Promise.all([
+  async getDashboard(query: DashboardActivityQuery = {}): Promise<DashboardDto> {
+    const [redisStatus, mysqlStatus, liveCount, realtime, devices, ads, status, activity, ask] = await Promise.all([
       this.redis.ping(),
       this.prisma.ping(),
       orNull(this.liveScore.getLiveBoard().then((board) => board.matches.length)),
@@ -58,6 +85,8 @@ export class AdminDashboardService {
       orNull(this.devices.countSummary()),
       orNull(this.ads.countSummary()),
       orNull(this.workerState.getStatus()),
+      this.activitySummary(query),
+      this.askSummary(),
     ]);
     const provider = await this.provider(status);
 
@@ -71,6 +100,8 @@ export class AdminDashboardService {
         instances: realtime.instances,
       },
       devices: { registered: devices?.registered ?? null, active: devices?.active ?? null },
+      activity,
+      ask,
       ads: { total: ads?.total ?? null, enabled: ads?.enabled ?? null, visibleNow: ads?.visibleNow ?? null },
       provider,
       dependencies: {
@@ -79,6 +110,96 @@ export class AdminDashboardService {
         redis: redisStatus,
         mysql: mysqlStatus,
       },
+    };
+  }
+
+  private async activitySummary(query: DashboardActivityQuery): Promise<DashboardActivityDto> {
+    const now = Date.now();
+    const emptyWindows = {
+      '1h': null as number | null,
+      '7h': null,
+      '24h': null,
+      '2d': null,
+      '7d': null,
+    };
+
+    const custom = query.activeFrom != null;
+    const selected: ActivityWindow | 'custom' = custom
+      ? 'custom'
+      : query.window && (ACTIVITY_WINDOWS as readonly string[]).includes(query.window)
+        ? query.window
+        : '24h';
+    const from = custom
+      ? query.activeFrom!
+      : new Date(now - WINDOW_MS[selected as ActivityWindow]);
+    const to = custom ? (query.activeTo ?? new Date(now)) : null;
+
+    const windowCounts = await orNull(
+      Promise.all(
+        ACTIVITY_WINDOWS.map(async (key) => [key, await this.devices.countSeenBetween(new Date(now - WINDOW_MS[key]))] as const),
+      ).then((rows) => Object.fromEntries(rows) as Record<ActivityWindow, number>),
+    );
+
+    const [selectedCount, recentRows] = await Promise.all([
+      orNull(this.devices.countSeenBetween(from, to ?? undefined)),
+      orNull(this.devices.listSeenBetween(from, to ?? undefined, RECENT_ACTIVE_LIMIT)),
+    ]);
+
+    return {
+      windows: windowCounts
+        ? {
+            '1h': windowCounts['1h'],
+            '7h': windowCounts['7h'],
+            '24h': windowCounts['24h'],
+            '2d': windowCounts['2d'],
+            '7d': windowCounts['7d'],
+          }
+        : emptyWindows,
+      selected,
+      from: from.toISOString(),
+      to: to ? to.toISOString() : null,
+      selectedCount,
+      recent: (recentRows ?? []).map((row) => ({
+        deviceId: row.deviceId,
+        platform: String(row.platform).toLowerCase(),
+        appVersion: row.appVersion,
+        isActive: row.isActive,
+        lastSeenAt: row.lastSeenAt.toISOString(),
+      })),
+    };
+  }
+
+  private async askSummary(): Promise<DashboardAskDto> {
+    const dayStart = utcDayStart();
+    const [questionsToday, last] = await Promise.all([
+      orNull(this.prisma.aiTrainingQuestion.count({ where: { createdAt: { gte: dayStart } } })),
+      orNull(
+        this.prisma.aiTrainingQuestion.findFirst({
+          orderBy: { createdAt: 'desc' },
+          select: {
+            question: true,
+            language: true,
+            outcome: true,
+            matchId: true,
+            answerPreview: true,
+            createdAt: true,
+          },
+        }),
+      ),
+    ]);
+
+    return {
+      questionsToday,
+      lastQuestion: last
+        ? {
+            question: last.question,
+            language: last.language,
+            outcome: last.outcome,
+            matchId: last.matchId,
+            answerPreview: last.answerPreview,
+            createdAt: last.createdAt.toISOString(),
+          }
+        : null,
     };
   }
 

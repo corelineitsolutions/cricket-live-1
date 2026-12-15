@@ -1,17 +1,29 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { PageHeader } from '@/components/layout/header';
 import { Button } from '@/components/ui/button';
+import { DataTable, type Column } from '@/components/ui/data-table';
+import { Field, TextInput } from '@/components/ui/form';
 import { MetricCard, UsageBar } from '@/components/ui/metric-card';
 import { DescriptionList, Panel } from '@/components/ui/panel';
-import { ErrorState, InlineNotice, LoadingState } from '@/components/ui/states';
+import { EmptyState, ErrorState, InlineNotice, LoadingState } from '@/components/ui/states';
 import { healthTone, StatusBadge } from '@/components/ui/status-badge';
+import { dayBoundary } from '@/lib/date-filter';
 import { formatDateTime, formatInterval, formatNumber, formatRelative, humanize } from '@/lib/format';
-import type { Dashboard } from '@/lib/types';
+import type { ActivityWindow, Dashboard, DashboardActiveDevice } from '@/lib/types';
 import { useApi, useNow } from '@/lib/use-api';
 
 const REFRESH_MS = 15_000;
+
+const WINDOW_CHIPS: Array<{ id: ActivityWindow; label: string }> = [
+  { id: '1h', label: '1 hour' },
+  { id: '7h', label: '7 hours' },
+  { id: '24h', label: '24 hours' },
+  { id: '2d', label: '2 days' },
+  { id: '7d', label: '7 days' },
+];
 
 const WORKER_HEALTH_TEXT: Record<Dashboard['dependencies']['worker'], string> = {
   up: 'Reporting normally',
@@ -33,8 +45,26 @@ function ServiceTile({ name, status, detail }: { name: string; status: string; d
 }
 
 export default function DashboardPage() {
-  const { data, error, loading, refreshing, lastLoadedAt, reload } = useApi<Dashboard>('/admin/dashboard', { pollMs: REFRESH_MS });
   const now = useNow();
+  const [window, setWindow] = useState<ActivityWindow>('24h');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const customActive = Boolean(customFrom);
+
+  const query = useMemo(() => {
+    if (customActive) {
+      return {
+        activeFrom: dayBoundary(customFrom, 'start'),
+        activeTo: customTo ? dayBoundary(customTo, 'end') : undefined,
+      };
+    }
+    return { window };
+  }, [customActive, customFrom, customTo, window]);
+
+  const { data, error, loading, refreshing, lastLoadedAt, reload } = useApi<Dashboard>('/admin/dashboard', {
+    pollMs: REFRESH_MS,
+    query,
+  });
 
   if (loading) {
     return <LoadingState label="Loading dashboard…" />;
@@ -48,9 +78,28 @@ export default function DashboardPage() {
     );
   }
 
-  const { provider: sm, dependencies: deps } = data;
+  const { provider: sm, dependencies: deps, activity, ask } = data;
   const lastSuccessAge = sm.lastSuccessAt ? now - Date.parse(sm.lastSuccessAt) : null;
   const pollIsLate = lastSuccessAge !== null && lastSuccessAge > Math.max(3 * (sm.pollingIntervalMs ?? sm.configuredIntervalsMs.idle), 120_000);
+
+  const deviceColumns: Column<DashboardActiveDevice>[] = [
+    { key: 'deviceId', header: 'Device ID', render: (d) => <code className="text-xs text-slate-900">{d.deviceId}</code> },
+    { key: 'platform', header: 'Platform', render: (d) => (d.platform === 'ios' ? 'iOS' : 'Android') },
+    { key: 'appVersion', header: 'App', render: (d) => d.appVersion ?? '—' },
+    {
+      key: 'lastSeen',
+      header: 'Last active',
+      render: (d) => <span title={formatDateTime(d.lastSeenAt)}>{formatRelative(d.lastSeenAt, now)}</span>,
+    },
+    {
+      key: 'status',
+      header: 'Push',
+      render: (d) =>
+        d.isActive ? <StatusBadge tone="success">Active</StatusBadge> : <StatusBadge tone="neutral">Inactive</StatusBadge>,
+    },
+  ];
+
+  const lastQ = ask.lastQuestion;
 
   return (
     <>
@@ -72,10 +121,7 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Live matches" value={formatNumber(data.matches.liveCount)} hint={data.matches.liveCount === null ? 'Live store unavailable' : 'In the live feed now'} />
-        <MetricCard
-          label="Registered devices"
-          value={formatNumber(data.devices.registered)}
-        />
+        <MetricCard label="Registered devices" value={formatNumber(data.devices.registered)} />
         <MetricCard
           label="Live users"
           value={formatNumber(data.realtime.connectedClients)}
@@ -86,6 +132,130 @@ export default function DashboardPage() {
           value={formatNumber(data.ads.visibleNow)}
           hint={`${formatNumber(data.ads.enabled)} enabled · ${formatNumber(data.ads.total)} total`}
         />
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <MetricCard
+          label="Questions today (UTC)"
+          value={formatNumber(ask.questionsToday)}
+          hint={ask.questionsToday === null ? 'Ask log unavailable' : 'From AI training log (AI_LOG_QUESTIONS)'}
+        />
+        <MetricCard
+          label="Last question"
+          value={
+            lastQ ? (
+              <span className="block text-lg font-semibold leading-snug text-slate-900 normal-case tracking-normal">
+                {lastQ.question}
+              </span>
+            ) : (
+              '—'
+            )
+          }
+          hint={
+            lastQ ? (
+              <span title={formatDateTime(lastQ.createdAt)}>
+                {formatRelative(lastQ.createdAt, now)} · {lastQ.language.toUpperCase()} · {humanize(lastQ.outcome)}
+                {lastQ.matchId ? ` · match ${lastQ.matchId}` : ''}
+              </span>
+            ) : (
+              'No Ask logged yet'
+            )
+          }
+          footer={lastQ?.answerPreview ? <span className="line-clamp-2 text-slate-600">{lastQ.answerPreview}</span> : undefined}
+        />
+      </div>
+
+      <div className="mt-6">
+        <Panel
+          title="Last active players"
+          description="Devices by lastSeenAt. Pick a window or a custom date range."
+          actions={
+            <span className="text-sm font-medium text-slate-700 tabular-nums">
+              {formatNumber(activity.selectedCount)} active
+            </span>
+          }
+        >
+          <div className="mb-4 flex flex-wrap gap-2">
+            {WINDOW_CHIPS.map((chip) => {
+              const count = activity.windows[chip.id];
+              const selected = !customActive && activity.selected === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => {
+                    setCustomFrom('');
+                    setCustomTo('');
+                    setWindow(chip.id);
+                  }}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium ring-1 transition-colors ${
+                    selected
+                      ? 'bg-indigo-600 text-white ring-indigo-600'
+                      : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {chip.label}
+                  <span className={`ml-1.5 tabular-nums ${selected ? 'text-indigo-100' : 'text-slate-500'}`}>
+                    {formatNumber(count)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label="Custom from" htmlFor="activeFrom">
+              <TextInput
+                id="activeFrom"
+                type="date"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+              />
+            </Field>
+            <Field label="Custom to" htmlFor="activeTo">
+              <TextInput
+                id="activeTo"
+                type="date"
+                value={customTo}
+                min={customFrom || undefined}
+                onChange={(e) => setCustomTo(e.target.value)}
+              />
+            </Field>
+            <div className="flex items-end gap-2">
+              {customActive && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setCustomFrom('');
+                    setCustomTo('');
+                  }}
+                >
+                  Clear custom
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {activity.recent.length === 0 ? (
+            <EmptyState
+              title="No devices in this window"
+              description={
+                customActive
+                  ? 'Try a wider custom range, or pick 7 days.'
+                  : 'No app installs reported activity in this period.'
+              }
+            />
+          ) : (
+            <DataTable
+              columns={deviceColumns}
+              rows={activity.recent}
+              rowKey={(row) => row.deviceId}
+              busy={refreshing}
+              caption="Recently active devices"
+            />
+          )}
+        </Panel>
       </div>
 
       <div className="mt-6">

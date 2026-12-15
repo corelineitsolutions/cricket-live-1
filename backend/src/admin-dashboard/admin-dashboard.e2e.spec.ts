@@ -66,6 +66,13 @@ describe('Admin dashboard and match monitoring (e2e)', () => {
         matches: { liveCount: 1 },
         realtime: { connectedClients: 1, activeMatchRooms: 1, subscriptions: 1, instances: 1 },
         devices: { registered: 3, active: 2 },
+        activity: {
+          selected: '24h',
+          windows: expect.objectContaining({ '1h': expect.any(Number), '24h': expect.any(Number), '7d': expect.any(Number) }),
+          selectedCount: expect.any(Number),
+          recent: expect.any(Array),
+        },
+        ask: { questionsToday: expect.any(Number), lastQuestion: null },
         ads: { total: 3, enabled: 2, visibleNow: 1 },
         dependencies: { api: 'up', worker: 'up', redis: 'up', mysql: 'up' },
       });

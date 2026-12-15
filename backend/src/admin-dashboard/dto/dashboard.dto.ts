@@ -27,6 +27,99 @@ export class DashboardDevicesDto {
   active!: number | null;
 }
 
+export const ACTIVITY_WINDOWS = ['1h', '7h', '24h', '2d', '7d'] as const;
+export type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number];
+
+export class DashboardActivityWindowsDto {
+  @ApiProperty({ example: 12 })
+  '1h'!: number | null;
+
+  @ApiProperty({ example: 48 })
+  '7h'!: number | null;
+
+  @ApiProperty({ example: 120 })
+  '24h'!: number | null;
+
+  @ApiProperty({ example: 200 })
+  '2d'!: number | null;
+
+  @ApiProperty({ example: 900 })
+  '7d'!: number | null;
+}
+
+export class DashboardActiveDeviceDto {
+  @ApiProperty({ example: '6f1c0b3e-…' })
+  deviceId!: string;
+
+  @ApiProperty({ example: 'android' })
+  platform!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: '1.2.0' })
+  appVersion!: string | null;
+
+  @ApiProperty({ example: true })
+  isActive!: boolean;
+
+  @ApiProperty({ format: 'date-time' })
+  lastSeenAt!: string;
+}
+
+export class DashboardActivityDto {
+  @ApiProperty({ type: DashboardActivityWindowsDto, description: 'Devices last seen in each rolling window.' })
+  windows!: DashboardActivityWindowsDto;
+
+  @ApiProperty({
+    enum: [...ACTIVITY_WINDOWS, 'custom'],
+    description: 'Which window the recent list / selectedCount use.',
+  })
+  selected!: ActivityWindow | 'custom';
+
+  @ApiProperty({ format: 'date-time' })
+  from!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  to!: string | null;
+
+  @ApiProperty({ type: Number, nullable: true, example: 120 })
+  selectedCount!: number | null;
+
+  @ApiProperty({ type: [DashboardActiveDeviceDto], description: 'Newest devices in the selected window (max 20).' })
+  recent!: DashboardActiveDeviceDto[];
+}
+
+export class DashboardLastQuestionDto {
+  @ApiProperty({ example: 'ind kitna run marega' })
+  question!: string;
+
+  @ApiProperty({ example: 'hi' })
+  language!: string;
+
+  @ApiProperty({ example: 'answered' })
+  outcome!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  matchId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  answerPreview!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  createdAt!: string;
+}
+
+export class DashboardAskDto {
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 42,
+    description: 'Ask questions logged today (UTC). Null when MySQL is down. 0 when logging is off or empty.',
+  })
+  questionsToday!: number | null;
+
+  @ApiProperty({ type: DashboardLastQuestionDto, nullable: true })
+  lastQuestion!: DashboardLastQuestionDto | null;
+}
+
 export class DashboardAdsDto {
   @ApiProperty({ type: Number, nullable: true, example: 12 })
   total!: number | null;
@@ -176,6 +269,12 @@ export class DashboardDto {
 
   @ApiProperty({ type: DashboardDevicesDto })
   devices!: DashboardDevicesDto;
+
+  @ApiProperty({ type: DashboardActivityDto })
+  activity!: DashboardActivityDto;
+
+  @ApiProperty({ type: DashboardAskDto })
+  ask!: DashboardAskDto;
 
   @ApiProperty({ type: DashboardAdsDto })
   ads!: DashboardAdsDto;
