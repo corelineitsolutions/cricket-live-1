@@ -31,7 +31,8 @@ export interface AdFormValues {
   title: string;
   imageUrl: string;
   clickUrl: string;
-  placement: AdPlacement;
+  /** One or more placements (create makes one ad row per selection). */
+  placements: AdPlacement[];
   priority: string;
   isActive: boolean;
   /** How long this slide shows before the next ad (number + unit → displaySeconds). */
@@ -49,7 +50,7 @@ export const EMPTY_AD_FORM: AdFormValues = {
   title: '',
   imageUrl: '',
   clickUrl: '',
-  placement: 'HOME',
+  placements: ['HOME'],
   priority: '0',
   isActive: true,
   rotateAmount: '10',
@@ -134,8 +135,10 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
     }
   }
 
-  if (!AD_PLACEMENTS.includes(values.placement)) {
-    errors.placement = 'Choose a placement.';
+  if (values.placements.length === 0) {
+    errors.placements = 'Choose at least one placement.';
+  } else if (values.placements.some((p) => !AD_PLACEMENTS.includes(p))) {
+    errors.placements = 'Choose a valid placement.';
   }
 
   const priority = Number(values.priority);
@@ -163,13 +166,21 @@ export function validateAdForm(values: AdFormValues): AdFormErrors {
   return errors;
 }
 
-export function toAdPayload(values: AdFormValues): AdPayload {
+export type AdCreatePayload = Omit<AdPayload, 'placement'> & {
+  placement?: AdPlacement;
+  placements: AdPlacement[];
+};
+
+export function toAdPayload(values: AdFormValues): AdCreatePayload {
   const displaySeconds = toDisplaySeconds(values.rotateAmount, values.rotateUnit) ?? 10;
+  const placements = [...new Set(values.placements)];
   return {
     title: values.title.trim(),
     imageUrl: values.imageUrl.trim(),
     clickUrl: values.clickUrl.trim(),
-    placement: values.placement,
+    // Keep single placement for edit / single-select create; also send placements for multi-create.
+    placement: placements[0],
+    placements,
     priority: Number(values.priority),
     displaySeconds,
     isActive: values.isActive,
@@ -184,7 +195,7 @@ export function fromAd(ad: Ad): AdFormValues {
     title: ad.title,
     imageUrl: ad.imageUrl,
     clickUrl: ad.clickUrl,
-    placement: ad.placement,
+    placements: [ad.placement],
     priority: String(ad.priority),
     isActive: ad.isActive,
     rotateAmount: rotate.amount,
@@ -193,6 +204,10 @@ export function fromAd(ad: Ad): AdFormValues {
     endAt: toLocalInput(ad.endAt),
     imageMode: 'url',
   };
+}
+
+export function togglePlacement(selected: AdPlacement[], placement: AdPlacement): AdPlacement[] {
+  return selected.includes(placement) ? selected.filter((p) => p !== placement) : [...selected, placement];
 }
 
 export function newAdForm(): AdFormValues {

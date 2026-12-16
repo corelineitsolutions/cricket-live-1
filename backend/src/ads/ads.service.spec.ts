@@ -97,6 +97,22 @@ describe('AdsService', () => {
     expect((await service.getActive()).map((ad) => ad.id)).toEqual(['a']);
   });
 
+  it('creates one ad row per selected placement', async () => {
+    const { db, service } = setup();
+    const first = await service.create({
+      title: 'Multi',
+      imageUrl: 'https://cdn.example.com/ad.png',
+      clickUrl: 'https://example.com',
+      placements: [AdPlacement.HOME, AdPlacement.COMMENTARY, AdPlacement.HOME],
+      priority: 2,
+      isActive: true,
+    });
+    expect(db.rows.ad).toHaveLength(2);
+    expect(db.rows.ad.map((row) => row.placement).sort()).toEqual([AdPlacement.COMMENTARY, AdPlacement.HOME]);
+    expect(first.placement).toBe(AdPlacement.HOME);
+    expect(first.title).toBe('Multi');
+  });
+
   it('rejects a schedule that ends before it starts', async () => {
     const { service } = setup();
     await expect(

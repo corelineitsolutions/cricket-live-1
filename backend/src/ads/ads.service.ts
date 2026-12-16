@@ -17,6 +17,19 @@ import { UpdateAdDto } from './dto/update-ad.dto';
 /** Admin edits invalidate immediately, so the TTL only bounds memory and drift from direct DB edits. */
 export const ADS_CACHE_TTL_SECONDS = 300;
 
+/** Prefer `placements[]`; fall back to single `placement`. Dedupes while keeping order. */
+export function resolvePlacements(dto: Pick<CreateAdDto, 'placement' | 'placements'>): AdPlacement[] {
+  const raw = dto.placements?.length ? dto.placements : dto.placement ? [dto.placement] : [];
+  const seen = new Set<AdPlacement>();
+  const out: AdPlacement[] = [];
+  for (const placement of raw) {
+    if (seen.has(placement)) continue;
+    seen.add(placement);
+    out.push(placement);
+  }
+  return out;
+}
+
 @Injectable()
 export class AdsService {
   private readonly logger = new Logger(AdsService.name);
@@ -52,19 +65,28 @@ export class AdsService {
 
   async create(dto: CreateAdDto): Promise<AdminAdResponseDto> {
     this.assertSchedule(dto.startAt, dto.endAt);
-    const ad = await this.ads.create({
+    const placements = resolvePlacements(dto);
+    if (placements.length === 0) {
+      throw validationError('Choose at least one placement');
+    }
+
+    const base = {
       title: dto.title,
       imageUrl: dto.imageUrl,
       clickUrl: dto.clickUrl,
-      placement: dto.placement,
       priority: dto.priority,
       displaySeconds: dto.displaySeconds ?? 10,
       isActive: dto.isActive,
       startAt: dto.startAt ?? null,
       endAt: dto.endAt ?? null,
-    });
-    await this.invalidateCache('create', ad.id);
-    return toAdminAdResponse(ad);
+    };
+    // One DB row per placement so the app can keep filtering by a single placement.
+    const created = [];
+    for (const placement of placements) {
+      created.push(await this.ads.create({ ...base, placement }));
+    }
+    await this.invalidateCache('create', created.map((ad) => ad.id).join(','));
+    return toAdminAdResponse(created[0]!);
   }
 
   async update(id: string, dto: UpdateAdDto): Promise<AdminAdResponseDto> {

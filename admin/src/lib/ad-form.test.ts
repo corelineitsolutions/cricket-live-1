@@ -59,8 +59,9 @@ describe('validateAdForm', () => {
     expect(validateAdForm({ ...valid, startAt: '2026-10-01T10:00', endAt: '2026-10-01T10:00' }).endAt).toBeUndefined();
   });
 
-  it('rejects an unknown placement', () => {
-    expect(validateAdForm({ ...valid, placement: 'POPUP' as never }).placement).toBeDefined();
+  it('rejects an unknown or empty placement list', () => {
+    expect(validateAdForm({ ...valid, placements: [] }).placements).toBeDefined();
+    expect(validateAdForm({ ...valid, placements: ['POPUP' as never] }).placements).toBeDefined();
   });
 
   it('requires a valid rotate interval', () => {
@@ -76,12 +77,20 @@ describe('payload conversion', () => {
       imageUrl: 'https://cdn.example.com/banner.png',
       clickUrl: 'https://example.com/offer',
       placement: 'HOME',
+      placements: ['HOME'],
       priority: 10,
       displaySeconds: 10,
       isActive: true,
       startAt: null,
       endAt: null,
     });
+  });
+
+  it('sends every selected placement on create', () => {
+    expect(toAdPayload({ ...valid, placements: ['HOME', 'COMMENTARY', 'HOME'] }).placements).toEqual([
+      'HOME',
+      'COMMENTARY',
+    ]);
   });
 
   it('converts minutes rotate unit to seconds', () => {
@@ -129,7 +138,7 @@ describe('payload conversion', () => {
       title: 'T',
       imageUrl: ad.imageUrl,
       clickUrl: ad.clickUrl,
-      placement: 'COMMENTARY',
+      placements: ['COMMENTARY'],
       priority: '3',
       isActive: false,
       rotateAmount: '30',

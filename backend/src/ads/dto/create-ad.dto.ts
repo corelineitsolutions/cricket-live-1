@@ -2,6 +2,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AdPlacement } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsDate,
   IsEnum,
@@ -13,6 +16,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class CreateAdDto {
@@ -32,9 +36,25 @@ export class CreateAdDto {
   @MaxLength(512)
   clickUrl!: string;
 
-  @ApiProperty({ enum: AdPlacement })
+  @ApiPropertyOptional({
+    enum: AdPlacement,
+    description: 'Single placement. Required when placements is omitted.',
+  })
+  @ValidateIf((o: CreateAdDto) => !o.placements || o.placements.length === 0)
   @IsEnum(AdPlacement)
-  placement!: AdPlacement;
+  placement?: AdPlacement;
+
+  @ApiPropertyOptional({
+    enum: AdPlacement,
+    isArray: true,
+    description: 'One or more placements. Creates one ad row per placement (same creative).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsEnum(AdPlacement, { each: true })
+  placements?: AdPlacement[];
 
   @ApiPropertyOptional({ default: 0 })
   @IsOptional()

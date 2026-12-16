@@ -13,6 +13,7 @@ import {
   newAdForm,
   toAdPayload,
   toDisplaySeconds,
+  togglePlacement,
   validateAdForm,
   type AdFormErrors,
   type AdFormValues,
@@ -30,7 +31,7 @@ function serverFieldErrors(error: ApiError): AdFormErrors {
     'title',
     'imageUrl',
     'clickUrl',
-    'placement',
+    'placements',
     'priority',
     'rotateAmount',
     'isActive',
@@ -54,7 +55,8 @@ interface AdFormModalProps {
   /** `null` creates a new ad. */
   ad: Ad | null;
   onClose: () => void;
-  onSaved: (ad: Ad) => void;
+  /** `createdCount` is how many placement rows were created (create only). */
+  onSaved: (ad: Ad, createdCount?: number) => void;
 }
 
 /** Mount with a `key` per ad so the form resets when switching between ads. */
@@ -110,6 +112,9 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const found = validateAdForm(values);
+    if (ad && values.placements.length !== 1) {
+      found.placements = 'When editing, choose exactly one placement.';
+    }
     setErrors(found);
     setFormError(null);
     if (Object.values(found).some(Boolean)) {
@@ -117,8 +122,15 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
     }
     setSaving(true);
     try {
-      const saved = await apiRequest<Ad>(ad ? `/admin/ads/${ad.id}` : '/admin/ads', { method: ad ? 'PATCH' : 'POST', body: toAdPayload(values) });
-      onSaved(saved.data);
+      const payload = toAdPayload(values);
+      if (ad) {
+        const { placements: _placements, ...updateBody } = payload;
+        const saved = await apiRequest<Ad>(`/admin/ads/${ad.id}`, { method: 'PATCH', body: updateBody });
+        onSaved(saved.data);
+      } else {
+        const saved = await apiRequest<Ad>('/admin/ads', { method: 'POST', body: payload });
+        onSaved(saved.data, payload.placements.length);
+      }
     } catch (error) {
       if (error instanceof ApiError) {
         setErrors(serverFieldErrors(error));
@@ -129,6 +141,15 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const toggle = (placement: AdPlacement) => {
+    if (ad) {
+      // Edit: one placement only (radio behaviour).
+      set('placements', [placement]);
+      return;
+    }
+    set('placements', togglePlacement(values.placements, placement));
   };
 
   const imageUrl = values.imageUrl.trim();
@@ -263,20 +284,82 @@ export function AdFormModal({ ad, onClose, onSaved }: AdFormModalProps) {
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Placement" htmlFor="ad-placement" error={errors.placement}>
-            <Select id="ad-placement" value={values.placement} invalid={Boolean(errors.placement)} onChange={(e) => set('placement', e.target.value as AdPlacement)}>
-              {AD_PLACEMENTS.map((placement) => (
-                <option key={placement} value={placement}>
-                  {AD_PLACEMENT_LABELS[placement]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Priority" htmlFor="ad-priority" error={errors.priority} hint={`${AD_LIMITS.priorityMin}–${AD_LIMITS.priorityMax}; higher is shown first in the loop.`}>
-            <TextInput id="ad-priority" type="number" inputMode="numeric" min={AD_LIMITS.priorityMin} max={AD_LIMITS.priorityMax} step={1} value={values.priority} invalid={Boolean(errors.priority)} onChange={(e) => set('priority', e.target.value)} />
-          </Field>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium text-slate-800">Placement{ad ? '' : 's'}</p>
+            {!ad && (
+              <div className="flex gap-2 text-xs">
+                <button
+                  type="button"
+                  className="font-medium text-indigo-600 hover:text-indigo-500"
+                  disabled={busy}
+                  onClick={() => set('placements', [...AD_PLACEMENTS])}
+                >
+                  Select all
+                </button>
+                <button
+                  type="button"
+                  className="font-medium text-indigo-600 hover:text-indigo-500"
+                  disabled={busy}
+                  onClick={() => set('placements', [])}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+          <p className="text-xs text-slate-500">
+            {ad
+              ? 'This ad belongs to one placement. Pick a different one to move it.'
+              : 'Select one or more. Each placement gets its own ad row with the same creative.'}
+          </p>
+          <div
+            id="ad-placements"
+            role="group"
+            aria-invalid={Boolean(errors.placements) || undefined}
+            className={`grid grid-cols-1 gap-2 rounded-md p-3 sm:grid-cols-2 ${
+              errors.placements ? 'ring-2 ring-rose-400' : 'ring-1 ring-slate-200'
+            }`}
+          >
+            {AD_PLACEMENTS.map((placement) => {
+              const checked = values.placements.includes(placement);
+              return (
+                <label
+                  key={placement}
+                  className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
+                    checked ? 'bg-indigo-50 text-indigo-900' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <input
+                    type={ad ? 'radio' : 'checkbox'}
+                    name="ad-placements"
+                    checked={checked}
+                    disabled={busy}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                    onChange={() => toggle(placement)}
+                  />
+                  <span>{AD_PLACEMENT_LABELS[placement]}</span>
+                </label>
+              );
+            })}
+          </div>
+          {errors.placements ? (
+            <p id="ad-placements-error" className="text-xs text-rose-600">
+              {errors.placements}
+            </p>
+          ) : (
+            !ad &&
+            values.placements.length > 0 && (
+              <p className="text-xs text-slate-500">
+                {values.placements.length} placement{values.placements.length === 1 ? '' : 's'} selected.
+              </p>
+            )
+          )}
         </div>
+
+        <Field label="Priority" htmlFor="ad-priority" error={errors.priority} hint={`${AD_LIMITS.priorityMin}–${AD_LIMITS.priorityMax}; higher is shown first in the loop.`}>
+          <TextInput id="ad-priority" type="number" inputMode="numeric" min={AD_LIMITS.priorityMin} max={AD_LIMITS.priorityMax} step={1} value={values.priority} invalid={Boolean(errors.priority)} onChange={(e) => set('priority', e.target.value)} />
+        </Field>
 
         <div className="space-y-2">
           <p className="text-sm font-medium text-slate-800">Campaign schedule</p>

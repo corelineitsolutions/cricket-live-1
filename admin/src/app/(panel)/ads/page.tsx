@@ -205,9 +205,14 @@ export default function AdsPage() {
           key={editing.ad?.id ?? 'new'}
           ad={editing.ad}
           onClose={() => setEditing(null)}
-          onSaved={(saved) => {
+          onSaved={(saved, createdCount) => {
             setEditing(null);
-            setNotice({ tone: 'info', text: `"${saved.title}" ${editing.ad ? 'updated' : 'created'}.` });
+            const text = editing.ad
+              ? `"${saved.title}" updated.`
+              : createdCount && createdCount > 1
+                ? `"${saved.title}" created on ${createdCount} placements.`
+                : `"${saved.title}" created.`;
+            setNotice({ tone: 'info', text });
             reload();
           }}
         />
