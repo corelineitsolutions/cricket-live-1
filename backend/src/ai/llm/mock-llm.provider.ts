@@ -31,6 +31,13 @@ export function normalizeAskQuestion(question: string): string {
   // Dotted Hinglish: "3.december.ka.top.plaer" → spaces; keep decimal overs (6.4).
   out = out.replace(/(\d)\.([A-Za-z])/g, '$1 $2').replace(/([A-Za-z])\.(\d)/g, '$1 $2').replace(/([A-Za-z])\.([A-Za-z])/g, '$1 $2');
   out = out.replace(/\bplaer\b/gi, 'player').replace(/\bteem\b/gi, 'team').replace(/\bbanam\b/gi, 'vs');
+  // Typos / jammed vs: "india vssl", "indvssl", "shrilanka".
+  out = out
+    .replace(/\bshrilanka\b/gi, 'sri lanka')
+    .replace(/\bsri[\s\-]*lanka\b/gi, 'sri lanka')
+    .replace(/\bvssl\b/gi, 'vs sl')
+    .replace(/\bvsind\b/gi, 'vs ind')
+    .replace(/\b([a-z]{2,12})vs([a-z]{2,12})\b/gi, '$1 vs $2');
   // WBBL-style codes users type with spaces/commas: "PS W", "PS,w", "BH-W".
   out = out
     .replace(/\bps[\s,\-]*w\b/gi, 'PS-W')
@@ -131,9 +138,15 @@ const TOSS_WORDS =
 const WIN_PROB_WORDS =
   /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+kon\s+jit|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+jit|yah\s+match.{0,20}jit|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
 
-/** Chip-style "win chance / जीत संभावना" — answer with % only (not score dump). */
+/** Chip-style "win chance / जीत संभावना" — favoured team name only (not score dump). */
 const PURE_WIN_CHANCE_ASK =
   /win\s*chance|win\s*prob(?:ability)?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना/i;
+/** "Which team is in a strong position / who is winning" — same: one team name only. */
+const STRONG_SIDE_NAME_ASK =
+  /strong\s+position|good\s+position|dominant\s+position|who\s+(?:is\s+)?winning|winning\s+this\s+match|मजबूत\s*स्थिति|(?:kaun|koun|कौन)\s*si\s*team\s*mazboot|कौन\s*सी\s*टीम\s*मजबूत/i;
+function wantsFavouredTeamNameOnly(q: string): boolean {
+  return PURE_WIN_CHANCE_ASK.test(q) || STRONG_SIDE_NAME_ASK.test(q);
+}
 /** "Target chase ho sakata / run ho sakate kya" — AllCric-style chase outlook (not dry target line). */
 const CHASE_POSSIBLE_WORDS =
   /(?:target\s+)?chase\s+ho\s+saka?t[aei]?|chase\s+(?:ho\s+)?saka?t[aei]?|kya\s+chase|can\s+(?:they|we)\s+chase|chase\s+possible|possible\s+to\s+chase|run\s+ho\s+saka?t[aei]?|runs?\s+ho\s+saka?t[aei]?|ban\s+jayega\s+kya|jeet\s+saka?t[aei]?|win\s+ho\s+saka?t[aei]?|chase\s+kar\s+saka?t[aei]?|kya\s+ban\s+saka?t[aei]?|possible\s+hai\s+kya|mushkil\s+hai\s+kya/i;
@@ -144,7 +157,7 @@ const PROJECT_SCORE_WORDS =
   /project(?:ed)?\s*score|projected\s*total|final\s*score\s*predict|innings\s*total|what\s+score\s+might|score\s+might|lamba\s+score|lamb[aei]\s+score|bada\s+score|final\s+total|reach\s+in\s+\d+\s*overs?|in\s+(?:the\s+)?(?:full\s+)?(?:50|20)\s*overs?|(?:kitn[ae]|kya)\s+score|(?:full\s+)?innings\s*me\s*kitn|(?:nikal|bana)\s*sakat.*(?:50|20)\s*overs?|(?:50|20)\s*overs?.*(?:nikal|bana)\s*sakat|kitn[aei]\s*(?:run|runs|रन).{0,20}(?:mareg[aei]|baneg[aei]|banenge|kareg[aei]|karengi|nikaleg[aei]|nikalegi)|(?:run|runs|रन)\s*(?:mareg[aei]|baneg[aei]|banenge|kareg[aei])|अनुमानित\s*स्कोर|कितना\s*स्कोर|कितने\s*रन|लंबा\s*स्कोर|बड़ा\s*स्कोर/i;
 /** "10 over me kitne run banege" / pehle N — first-N of THIS innings (not full innings project_score). */
 const FIRST_N_RUNS_ASK =
-  /(?:first|pehle|pahale|pehla|पहले)\s*\d{1,3}\s*overs?|(?:\d{1,3})\s*overs?\s*me\s*(?:kitn[ae]|kitna|कितने).{0,24}(?:run|रन|bane|bana|banenge|banaye|nikal)|(?:kitn[ae]|kitna|कितने)\s*(?:run|रन).{0,16}(?:first|pehle|पहले|\d{1,3}\s*overs?)/i;
+  /(?:first|pehle|pahale|pehla|पहले)\s*\d{1,3}\s*overs?|(?:\d{1,3})\s*overs?\s*(?:me|mein|में)\s*(?:kitn[ae]|kitna|कितने).{0,24}(?:run|रन|bane|bana|banenge|banaye|nikal|paye|payegi)|(?:kitn[ae]|kitna|कितने)\s*(?:run|रन).{0,16}(?:first|pehle|पहले|\d{1,3}\s*overs?)|\d{1,3}\s*over(?:s)?\s*(?:me|mein|में)\s*(?:kitn[ae]|kitna)/i;
 /** Target / "kitna target" — 1st innings → project_score; chase → get_match. Never invent score+1 as the official target. */
 const TARGET_WORDS =
   /\btarget\b|लक्ष्य|kitn[ae]\s+(?:ka\s+)?target|target\s+kitn|target\s+might|might\s+.+\s+set|set\s+(?:a\s+)?target|mil\s+sakat|de\s+shakt|दे\s*सक|जीतने\s*के\s*लिए|jeetne\s*ke\s*liye/i;
@@ -217,10 +230,16 @@ const TEAM_PAIR_RE =
 
 const TEAM_CODE_EXPAND: Record<string, string> = {
   sl: 'Sri Lanka',
+  'sri lanka': 'Sri Lanka',
+  shrilanka: 'Sri Lanka',
   pak: 'Pakistan',
   ind: 'India',
+  india: 'India',
+  bharat: 'India',
   aus: 'Australia',
+  australia: 'Australia',
   eng: 'England',
+  england: 'England',
   nz: 'New Zealand',
   sa: 'South Africa',
   ban: 'Bangladesh',
@@ -974,7 +993,7 @@ export function guessFirstOvers(question: string): number | null {
   }
   if (!FIRST_OVERS_WORDS.test(q) && !FIRST_N_RUNS_ASK.test(q)) return null;
   const numbered =
-    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,3})\s*overs?|(\d{1,3})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run|bane|bana)|पहले\s*(\d{1,3})|(\d{1,3})\s*over\s*me\s*kitn/i.exec(
+    /(?:first|pehle|pahale|pehla|starting|opening|initial|पहले)\s*(\d{1,3})\s*overs?|(\d{1,3})\s*overs?\s*(?:me|mein|में)?\s*(?:kitn|run|bane|bana|paye|payegi)|पहले\s*(\d{1,3})|(\d{1,3})\s*over(?:s)?\s*(?:me|mein|में)\s*kitn/i.exec(
       q,
     );
   if (numbered) {
@@ -998,7 +1017,7 @@ export function guessMentionedTeamAlias(question: string): string | null {
     { re: /\b(?:pakistan|pak)\b|पाकिस्तान/, alias: 'pak' },
     { re: /\b(?:south\s*africa|sa)\b|दक्षिण\s*अफ्रीका/, alias: 'sa' },
     { re: /\b(?:west\s*indies|wi)\b|वेस्ट\s*इंडीज/, alias: 'wi' },
-    { re: /\b(?:sri\s*lanka|sl)\b|श्रीलंका|श्री\s*लंका/, alias: 'sl' },
+    { re: /\b(?:sri\s*lanka|shrilanka|sl)\b|श्रीलंका|श्री\s*लंका/, alias: 'sl' },
     { re: /\b(?:bangladesh|ban)\b|बांग्लादेश/, alias: 'ban' },
     { re: /\b(?:afghanistan|afg)\b|अफगानिस्तान/, alias: 'afg' },
   ];
@@ -1190,8 +1209,8 @@ export function planAskTools(
   const p: Parsed = { question, matchId, lang: 'en', toolMessages: [] };
   // Match-winner BEFORE fantasy/toss — "kon jitega" must never become toss or Dream11.
   if (wantsWinAsk(p.question) && (available.has('get_win_probability') || available.has('get_match'))) {
-    // Chip "जीत संभावना / win chance" → % only (include Draw on Tests). Skip score dump.
-    if (PURE_WIN_CHANCE_ASK.test(p.question) && available.has('get_win_probability')) {
+    // Chip "जीत संभावना / strong position" → favoured team name only. Skip score dump.
+    if (wantsFavouredTeamNameOnly(p.question) && available.has('get_win_probability')) {
       if (p.matchId) {
         return [
           {
@@ -1211,6 +1230,14 @@ export function planAskTools(
           },
         ];
       }
+      // Open match context usually supplies matchId; still prefer win% alone over live dump.
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_win_probability',
+          arguments: '{}',
+        },
+      ];
     }
     if (p.matchId) {
       const calls: LlmToolCall[] = [];
@@ -1338,22 +1365,36 @@ export function planAskTools(
   // (old bug: project_score matched "N overs me kitn" and answered as a chase/target).
   const firstOvers = guessFirstOvers(p.question);
   if (
-    p.matchId &&
     available.has('get_first_overs_score') &&
     (FIRST_OVERS_WORDS.test(p.question) || FIRST_N_RUNS_ASK.test(p.question) || firstOvers != null)
   ) {
     const teamHint = guessMentionedTeamAlias(p.question);
-    return [
-      {
-        id: 'mock_1',
-        name: 'get_first_overs_score',
-        arguments: JSON.stringify({
-          matchId: p.matchId,
-          overs: firstOvers ?? 6,
-          ...(teamHint ? { teamHint } : {}),
-        }),
-      },
-    ];
+    if (p.matchId) {
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_first_overs_score',
+          arguments: JSON.stringify({
+            matchId: p.matchId,
+            overs: firstOvers ?? 6,
+            ...(teamHint ? { teamHint } : {}),
+          }),
+        },
+      ];
+    }
+    // No open match: resolve via named side ("shrilanka … 10 over").
+    if (teamHint || guessTeamPair(p.question)) {
+      const pair = guessTeamPair(p.question);
+      const args: Record<string, unknown> = {
+        overs: firstOvers ?? 6,
+        ...(teamHint ? { teamHint } : {}),
+      };
+      if (pair) {
+        args.team1 = pair[0];
+        args.team2 = pair[1];
+      }
+      return [{ id: 'mock_1', name: 'get_first_overs_score', arguments: JSON.stringify(args) }];
+    }
   }
   // "NZ 50 overs me kitane run" / projected total / target — after first-N routing.
   if (
@@ -1515,6 +1556,29 @@ export function planAskTools(
       calls.push({ id: 'mock_3', name: 'get_recent_commentary', arguments: JSON.stringify({ matchId: p.matchId, limit: 6 }) });
     }
     return calls;
+  }
+  // Named fixture ("ind vs sl", "india vssl") → that match only, never the whole live dump.
+  if (!p.matchId && available.has('get_live_matches')) {
+    const pair = guessTeamPair(p.question);
+    if (pair) {
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_live_matches',
+          arguments: JSON.stringify({ team1: pair[0], team2: pair[1] }),
+        },
+      ];
+    }
+    const one = guessMentionedTeamAlias(p.question);
+    if (one && /over|run|score|match|मैच|ओवर|रन|स्कोर|innings|hand|panch|kitn/i.test(p.question)) {
+      return [
+        {
+          id: 'mock_1',
+          name: 'get_live_matches',
+          arguments: JSON.stringify({ team: expandAskTeam(one) }),
+        },
+      ];
+    }
   }
   if (opts.strict) return [];
   return [{ id: 'mock_1', name: 'get_live_matches', arguments: '{}' }];
@@ -2732,12 +2796,12 @@ function compose(p: Parsed): string {
           return `${name} ${str(t.probabilityPercent)}%`;
         });
       const hasMatchTool = p.toolMessages.some((t) => t.name === 'get_match' && !t.data.error);
-      const pureChance = PURE_WIN_CHANCE_ASK.test(p.question);
+      const nameOnly = wantsFavouredTeamNameOnly(p.question);
 
       if (data.available && usableTeams.length > 0) {
         const parts = formatWinParts(usableTeams);
-        if (pureChance) {
-          // One-line chip: Draw → "ड्रॉ की संभावना X%"; else only the favoured team name.
+        if (nameOnly) {
+          // One-line chip: Draw → "ड्रॉ की संभावना"; else only the favoured team name.
           const ranked = [...usableTeams].sort(
             (a, b) => Number(b.probabilityPercent ?? 0) - Number(a.probabilityPercent ?? 0),
           );
@@ -3055,19 +3119,22 @@ function compose(p: Parsed): string {
       }
     } else if (name === 'get_live_matches') {
       const matches = (data.matches as Array<Record<string, unknown>> | undefined) ?? [];
-      const filter = data.filtered as { league?: string | null; team?: string | null } | undefined;
+      const filter = data.filtered as {
+        league?: string | null;
+        team?: string | null;
+        team1?: string | null;
+        team2?: string | null;
+      } | undefined;
       if (filter) {
         const hi = lang === 'hi';
-        const label = filter.league || filter.team || (hi ? 'मैच' : 'Match');
+        const label =
+          filter.league ||
+          (filter.team1 && filter.team2 ? `${filter.team1} vs ${filter.team2}` : filter.team) ||
+          (hi ? 'मैच' : 'Match');
         const upcoming = (data.upcoming as Array<Record<string, unknown>> | undefined) ?? [];
         if (matches.length > 0) {
           for (const m of matches.slice(0, 3)) {
-            const vs = ((m.teams as unknown[] | undefined) ?? []).map(str).filter(Boolean).join(' vs ');
-            const innings = (m.innings as Array<Record<string, unknown>> | undefined) ?? [];
-            const score = innings.map((i) => `${str(i.team)} ${str(i.score)} (${str(i.overs)})`).join(', ');
-            lines.push(`${label}: ${vs} — ${hi ? 'लाइव' : 'Live'}`);
-            if (score) lines.push(`${hi ? 'स्कोर' : 'Score'}: ${score}`);
-            if (str(m.venue)) lines.push(`${hi ? 'मैदान' : 'Venue'}: ${str(m.venue)}`);
+            lines.push(describeMatch(m, lang));
           }
         } else if (upcoming.length > 0) {
           for (const m of upcoming.slice(0, 3)) {
@@ -3085,6 +3152,22 @@ function compose(p: Parsed): string {
         }
       } else if (matches.length === 0) {
         lines.push(lang === 'hi' ? 'अभी कोई मैच लाइव नहीं है।' : 'No matches are live right now.');
+      } else if (
+        // Vague ask fell through to the live board — ask which match; do not dump NZ domestic scores.
+        matches.length > 1 &&
+        !LIVE_MATCHES_WORDS.test(p.question) &&
+        !TOSS_WORDS.test(p.question) &&
+        !filter
+      ) {
+        const names = matches.slice(0, 6).map((m) => {
+          const teams = ((m.teams as unknown[] | undefined) ?? []).map(str).filter(Boolean);
+          return teams.join(lang === 'hi' ? ' बनाम ' : ' vs ') || 'Match';
+        });
+        lines.push(
+          lang === 'hi'
+            ? `अभी ${matches.length} मैच लाइव हैं — आप किस मैच के बारे में पूछ रहे हैं? ${names.join('; ')}.`
+            : `${matches.length} matches are live — which one do you mean? ${names.join('; ')}.`,
+        );
       } else if (TOSS_WORDS.test(p.question)) {
         const tossLines: string[] = [];
         for (const m of matches.slice(0, 8)) {
@@ -3348,8 +3431,8 @@ function compose(p: Parsed): string {
     } else if (name === 'get_match') {
       if (NEXT_WICKET_WORDS.test(p.question)) {
         lines.push(...describeNextWicketOutlook(data, lang));
-      } else if (PURE_WIN_CHANCE_ASK.test(p.question)) {
-        // Win-chance chips are answered by get_win_probability (% / Draw) — skip score dump.
+      } else if (wantsFavouredTeamNameOnly(p.question)) {
+        // Win-chance / strong-position chips are answered by get_win_probability — skip score dump.
       } else if (
         CHASE_POSSIBLE_WORDS.test(p.question) ||
         WIN_PROB_WORDS.test(p.question) ||

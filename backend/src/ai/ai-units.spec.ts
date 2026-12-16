@@ -332,6 +332,24 @@ describe('planAskTools', () => {
     }
   });
 
+  it('routes bare team pairs to filtered live and clarifies vague live dumps', () => {
+    const tools = new Set([...available, 'get_live_matches', 'get_first_overs_score', 'get_match']);
+    const indSl = planAskTools('ind vs sl', null, tools, { strict: true });
+    expect(indSl[0]?.name).toBe('get_live_matches');
+    expect(JSON.parse(indSl[0]!.arguments)).toMatchObject({ team1: 'India', team2: 'Sri Lanka' });
+
+    const jammed = planAskTools('india vssl', null, tools, { strict: true });
+    expect(jammed[0]?.name).toBe('get_live_matches');
+    expect(JSON.parse(jammed[0]!.arguments).team1.toLowerCase()).toBe('india');
+    expect(JSON.parse(jammed[0]!.arguments).team2).toMatch(/sri lanka/i);
+
+    const overs = planAskTools('shrilanka second hand mein 10 over mein Kitna ran banaa payegi', null, tools, {
+      strict: true,
+    });
+    expect(overs[0]?.name).toBe('get_first_overs_score');
+    expect(JSON.parse(overs[0]!.arguments)).toMatchObject({ teamHint: 'sl', overs: 10 });
+  });
+
   it('routes league match asks to one filtered match and ground+team asks to pitch with teams', () => {
     const tools = new Set([...available, 'get_live_matches', 'get_pitch_conditions', 'get_upcoming_matches']);
     const first = planAskTools('bigbash league ka aaj 1st match ki info do all', null, tools, { strict: true });
@@ -463,6 +481,35 @@ describe('planAskTools', () => {
     );
     expect(answer).toMatch(/165 wicket/i);
     expect(answer).not.toMatch(/75 runs/i);
+  });
+
+  it('routes strong-position chip to win% only and answers with team name', async () => {
+    const tools = new Set([...available, 'get_match', 'get_win_probability']);
+    const calls = planAskTools('अभी कौन सी टीम मजबूत स्थिति में है?', '14835', tools, { strict: true });
+    expect(calls.map((c) => c.name)).toEqual(['get_win_probability']);
+
+    const { composeAskAnswer } = await import('./llm/mock-llm.provider');
+    const ans = composeAskAnswer(
+      [
+        { role: 'user', content: 'Which team is in a strong position right now?' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'get_win_probability',
+          content: JSON.stringify({
+            available: true,
+            matchTeams: ['India', 'Sri Lanka'],
+            teams: [
+              { team: 'India', probabilityPercent: 58 },
+              { team: 'Sri Lanka', probabilityPercent: 42 },
+            ],
+          }),
+        },
+      ],
+      'en',
+    );
+    expect(ans.trim()).toBe('India');
+    expect(ans).not.toMatch(/Current Status|Required Rate|crease/i);
   });
 
   it('composes win-chance chips as draw% or only favoured team name', async () => {

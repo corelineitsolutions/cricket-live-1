@@ -636,10 +636,18 @@ function liveMatchBlob(m: MatchDto): string {
 }
 
 /** League and/or team filter for live boards (`resolveLiveMatch` in other tools). */
-export function liveMatchFits(m: MatchDto, opts: { league?: string | null; team?: string | null }): boolean {
+export function liveMatchFits(
+  m: MatchDto,
+  opts: { league?: string | null; team?: string | null; team1?: string | null; team2?: string | null },
+): boolean {
   if (opts.league && !leagueMatchesBlob(opts.league, liveMatchBlob(m))) return false;
+  const blob = liveMatchBlob(m).toLowerCase();
+  if (opts.team1 && opts.team2) {
+    const a = expandTeamAlias(opts.team1).some((x) => blob.includes(x));
+    const b = expandTeamAlias(opts.team2).some((x) => blob.includes(x));
+    return a && b;
+  }
   if (opts.team) {
-    const blob = liveMatchBlob(m).toLowerCase();
     if (!expandTeamAlias(opts.team).some((a) => blob.includes(a))) return false;
   }
   return true;
@@ -655,18 +663,26 @@ export function createLiveTools(
   details: MatchDetailService,
   feeds?: FeedsService,
 ): AiTool[] {
-  const getLiveMatches: AiTool<{ league: string | null; team: string | null; index: number | null }> = {
+  const getLiveMatches: AiTool<{
+    league: string | null;
+    team: string | null;
+    team1: string | null;
+    team2: string | null;
+    index: number | null;
+  }> = {
     definition: {
       name: 'get_live_matches',
       description:
-        'Matches in play right now with scores and match ids. Optional league (e.g. "Big Bash", "IPL"), team and ' +
-        'index (1 = first match of the day) to answer about ONE match only. With a league and nothing live it ' +
-        'returns that league\'s next upcoming matches instead.',
+        'Matches in play right now with scores and match ids. Optional league (e.g. "Big Bash", "IPL"), team, ' +
+        'team1+team2 (e.g. India vs Sri Lanka), and index (1 = first match of the day) to answer about ONE match only. ' +
+        'With a league/pair and nothing live it returns that fixture\'s next upcoming match instead.',
       parameters: {
         type: 'object',
         properties: {
           league: { type: 'string', description: 'Optional league / series name, e.g. "Big Bash".' },
-          team: { type: 'string', description: 'Optional team name or code.' },
+          team: { type: 'string', description: 'Optional single team name or code.' },
+          team1: { type: 'string', description: 'Optional first team when the ask names a fixture.' },
+          team2: { type: 'string', description: 'Optional second team when the ask names a fixture.' },
           index: { type: 'integer', description: 'Optional 1-based position (1 = first match of the day).' },
         },
         additionalProperties: false,
@@ -682,25 +698,30 @@ export function createLiveTools(
       if (league && /must be/.test(league)) return league;
       const team = text(raw.team, 'team');
       if (team && /must be/.test(team)) return team;
+      const team1 = text(raw.team1, 'team1');
+      if (team1 && /must be/.test(team1)) return team1;
+      const team2 = text(raw.team2, 'team2');
+      if (team2 && /must be/.test(team2)) return team2;
       let index: number | null = null;
       if (raw.index !== undefined && raw.index !== null && raw.index !== '') {
         const n = Number(raw.index);
         if (!Number.isInteger(n) || n < 1 || n > 20) return 'index must be 1-20';
         index = n;
       }
-      return { league, team, index };
+      return { league, team, team1, team2, index };
     },
-    run: async ({ league, team, index }) => {
+    run: async ({ league, team, team1, team2, index }) => {
       const board = await matches.getLive();
-      if (!league && !team && index == null) return summarizeLive(board);
+      const hasFilter = Boolean(league || team || (team1 && team2) || index != null);
+      if (!hasFilter) return summarizeLive(board);
 
       const live = board.matches
-        .filter((m) => liveMatchFits(m, { league, team }))
+        .filter((m) => liveMatchFits(m, { league, team, team1, team2 }))
         .sort((a, b) => startMillis(a.startTime) - startMillis(b.startTime));
       const picked = index != null ? live.slice(index - 1, index) : live;
       const out = {
         count: picked.length,
-        filtered: { league, team, index, totalLive: board.matches.length },
+        filtered: { league, team, team1, team2, index, totalLive: board.matches.length },
         stale: board.stale,
         updatedAt: board.updatedAt,
         matches: picked.slice(0, MAX_LIVE_MATCHES).map((m) => {
@@ -715,19 +736,25 @@ export function createLiveTools(
             statusDetail: s.statusDetail,
             innings: s.innings,
             note: s.note,
+            current: s.current,
+            batsmen: s.batsmen,
+            chaseActive: s.chaseActive,
           };
         }),
         upcoming: [] as Array<Record<string, unknown>>,
       };
-      // Nothing live for this league → show what is scheduled next (same league, 1 match when index given).
-      if (out.count === 0 && league && feeds) {
+      // Nothing live for this league/pair → show what is scheduled next.
+      if (out.count === 0 && feeds && (league || (team1 && team2) || team)) {
         try {
-          const collected = await collectUpcomingFromFeeds(feeds, team, 'male', league);
+          const collected = await collectUpcomingFromFeeds(feeds, team ?? team1, 'male', league);
           const rows = collected.matches
             .filter((m) => {
               const blob = [teamText(m.raw, 'a'), teamText(m.raw, 'b'), typeof m.raw.series === 'string' ? m.raw.series : '']
                 .join(' ');
-              return leagueMatchesBlob(league, blob) && (!team || matchesTeamFilter(m.raw, team));
+              if (league && !leagueMatchesBlob(league, blob)) return false;
+              if (team1 && team2) return matchesPairFilter(m.raw, team1, team2);
+              if (team) return matchesTeamFilter(m.raw, team);
+              return true;
             })
             .map((m) => ({
               matchId: m.id,
@@ -749,7 +776,8 @@ export function createLiveTools(
       }
       return out;
     },
-    label: ({ league, team }) => `Live matches${league ? `: ${league}` : team ? `: ${team}` : ''}`,
+    label: ({ league, team, team1, team2 }) =>
+      `Live matches${league ? `: ${league}` : team1 && team2 ? `: ${team1} vs ${team2}` : team ? `: ${team}` : ''}`,
   };
 
   const getUpcomingMatches: AiTool<{

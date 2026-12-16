@@ -134,8 +134,8 @@ function q(id: string, en: string, hi: string, language: SuggestionLanguage): Su
 function firstOversChip(n: number, language: SuggestionLanguage): SuggestionItem {
   return q(
     `m-first-${n}`,
-    `How many runs in the first ${n} overs?`,
-    `पहले ${n} ओवर में कितने रन?`,
+    `How many runs can they score in the first ${n} overs?`,
+    `पहले ${n} ओवर में कितने रन बन सकते?`,
     language,
   );
 }

@@ -264,11 +264,20 @@ export class AiGateway {
         if (cricketShaped) {
           if (effective.matchId && available.has('get_match')) {
             planned = [{ id: 'fallback_1', name: 'get_match', arguments: JSON.stringify({ matchId: effective.matchId }) }];
-          } else if (available.has('get_live_matches')) {
+          } else if (
+            available.has('get_live_matches') &&
+            /(?:which|what|any|kitne|kaun\s*se|कौन\s*से)?\s*(?:matches?\s+)?(?:are\s+)?live(?:\s+right\s+now)?|live\s+matches?|अभी\s*(?:कौन\s*से\s*)?मैच\s*लाइव|लाइव\s*मैच|aaj\s*(?:ke\s*)?(?:match|मैच)|आज\s*(?:के\s*)?मैच/i.test(
+              effective.question,
+            )
+          ) {
+            // Only dump/list lives when the user clearly asked what's live / today's matches.
             planned = [{ id: 'fallback_1', name: 'get_live_matches', arguments: '{}' }];
           } else {
             return {
-              answer: cricketCoverageGuide(language),
+              answer:
+                language === 'hi'
+                  ? 'समझ नहीं आया — कौन सा मैच या क्या जानना है? जैसे India vs Sri Lanka स्कोर, जीत संभावना, या पहले 10 ओवर।'
+                  : "I didn't catch that — which match or what do you need? e.g. India vs Sri Lanka score, win chance, or first 10 overs.",
               sources: [],
               usage: { promptTokens: 0, completionTokens: 0 },
               modelCalls: 0,

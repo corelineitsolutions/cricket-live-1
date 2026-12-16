@@ -3180,7 +3180,13 @@ export function createPredictionTools(
     label: ({ matchId }) => `Projected score ${matchId}`,
   };
 
-  const getFirstOversScore: AiTool<{ matchId: string; overs: number; teamHint?: string }> = {
+  const getFirstOversScore: AiTool<{
+    matchId: string | null;
+    overs: number;
+    teamHint?: string;
+    team1?: string;
+    team2?: string;
+  }> = {
     definition: {
       name: 'get_first_overs_score',
       description:
@@ -3189,11 +3195,12 @@ export function createPredictionTools(
         'Blends Latiyal liveMatch projected_score/session (~72%) with live RR / recent overs (~28%) when both exist; ' +
         'always returns a ~4–6 run band (never a single point like 94-94). ' +
         'Not Cricsheet archive. If the named team has not started batting yet (next innings), say so — ' +
-        'never reuse the other team\'s finished total as their first-N score.',
+        'never reuse the other team\'s finished total as their first-N score. ' +
+        'Pass matchId and/or team1+team2 / teamHint to resolve the live fixture.',
       parameters: {
         type: 'object',
         properties: {
-          matchId: { type: 'string', description: 'Numeric match id.' },
+          matchId: { type: 'string', description: 'Numeric match id (optional when team1+team2 or teamHint is set).' },
           overs: {
             type: 'integer',
             minimum: 1,
@@ -3203,25 +3210,69 @@ export function createPredictionTools(
           },
           teamHint: {
             type: 'string',
-            description: 'Optional team alias from the question (ind, nz, aus, …) when the user names a side.',
+            description: 'Optional team alias from the question (ind, nz, aus, sl …) when the user names a side.',
           },
+          team1: { type: 'string', description: 'Optional first team to resolve the fixture.' },
+          team2: { type: 'string', description: 'Optional second team to resolve the fixture.' },
         },
-        required: ['matchId'],
         additionalProperties: false,
       },
     },
     parse: (raw) => {
-      const matchId = parseMatchId(raw.matchId);
-      if (!matchId) return 'matchId must be a numeric id';
+      const matchId =
+        raw.matchId === undefined || raw.matchId === null || raw.matchId === ''
+          ? null
+          : parseMatchId(raw.matchId);
+      if (raw.matchId != null && raw.matchId !== '' && !matchId) return 'matchId must be a numeric id';
       const overs = raw.overs === undefined ? 6 : parseIntInRange(raw.overs, 1, 150);
       if (overs === null) return 'overs must be an integer from 1 to 150';
       const teamHint =
         typeof raw.teamHint === 'string' && /^[a-z]{2,3}$/i.test(raw.teamHint.trim())
           ? raw.teamHint.trim().toLowerCase()
           : undefined;
-      return { matchId, overs, ...(teamHint ? { teamHint } : {}) };
+      const team1 =
+        typeof raw.team1 === 'string' && raw.team1.trim().length >= 2 ? raw.team1.trim() : undefined;
+      const team2 =
+        typeof raw.team2 === 'string' && raw.team2.trim().length >= 2 ? raw.team2.trim() : undefined;
+      if (!matchId && !(team1 && team2) && !teamHint) {
+        return 'matchId or team1+team2 or teamHint required';
+      }
+      return {
+        matchId,
+        overs,
+        ...(teamHint ? { teamHint } : {}),
+        ...(team1 ? { team1 } : {}),
+        ...(team2 ? { team2 } : {}),
+      };
     },
-    run: async ({ matchId, overs, teamHint }) => {
+    run: async (args) => {
+      const { overs, teamHint, team1, team2 } = args;
+      let matchId = args.matchId;
+      if (!matchId && team1 && team2) {
+        try {
+          const hit = await resolveFixturePair(feeds, team1, team2, { prefer: ['live', 'upcoming'] });
+          if (hit) matchId = hit.matchId;
+        } catch {
+          /* optional */
+        }
+      }
+      if (!matchId && teamHint) {
+        try {
+          const live = await matches.getLive();
+          const hit = live.matches.find((m) => liveMatchFits(m, { team: teamHint }));
+          if (hit) matchId = String(hit.matchId);
+        } catch {
+          /* optional */
+        }
+      }
+      if (!matchId) {
+        return {
+          available: false,
+          matchId: null,
+          overs,
+          note: 'Could not find a live/upcoming match for that team — open the match or name both sides.',
+        };
+      }
       const match = await matches.getMatch(matchId);
       const summary = summarizeMatch(match);
       // Coerce — Redis/JSON occasionally yields string scores; typeof === 'number' then fails.
@@ -3298,7 +3349,7 @@ export function createPredictionTools(
       let overHistory: unknown = null;
       let stale = false;
       try {
-        const feed = await feeds.get('matchOverHistory', { match_id: matchId });
+        const feed = await feeds.get('matchOverHistory', { match_id: Number(matchId) });
         overHistory = feed.data;
         stale = feed.stale;
       } catch {
@@ -3310,7 +3361,7 @@ export function createPredictionTools(
       let liveProj = parseLatiyalLiveProjections(null);
       let nextBallsWindow: { balls: number; runs: number } | null = null;
       try {
-        const live = await feeds.get('liveMatch', { match_id: matchId });
+        const live = await feeds.get('liveMatch', { match_id: Number(matchId) });
         liveProj = parseLatiyalLiveProjections(live.data);
         nextBallsWindow = liveProj.nextBallsWindow;
         stale = stale || live.stale;
