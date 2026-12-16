@@ -43,9 +43,9 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
         aria-modal="true"
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
-        className={`w-full ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'} rounded-lg bg-white shadow-xl ring-1 ring-slate-200`}
+        className={`flex max-h-[min(92vh,56rem)] w-full flex-col ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'} rounded-lg bg-white shadow-xl ring-1 ring-slate-200`}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4">
           <h2 id={titleId} className="text-base font-semibold text-slate-900">
             {title}
           </h2>
@@ -55,8 +55,10 @@ export function Modal({ open, title, onClose, children, footer, size = 'md' }: M
             </svg>
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer && (
+          <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">{footer}</div>
+        )}
       </div>
     </div>
   );
