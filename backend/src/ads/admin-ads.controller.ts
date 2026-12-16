@@ -105,6 +105,30 @@ export class AdminAdsController {
     return this.ads.update(params.id, dto);
   }
 
+  @Patch('groups/:groupId/activate')
+  @ApiOperation({ summary: 'Activate every ad in a multi-placement group', description: CACHE_NOTE })
+  @ApiOkResponse({ description: '{ groupId, updated }' })
+  @ApiNotFoundResponse({ type: ErrorResponseDto })
+  activateGroup(@Param('groupId') groupId: string) {
+    return this.ads.setGroupActive(groupId, true);
+  }
+
+  @Patch('groups/:groupId/deactivate')
+  @ApiOperation({ summary: 'Deactivate every ad in a multi-placement group', description: CACHE_NOTE })
+  @ApiOkResponse({ description: '{ groupId, updated }' })
+  @ApiNotFoundResponse({ type: ErrorResponseDto })
+  deactivateGroup(@Param('groupId') groupId: string) {
+    return this.ads.setGroupActive(groupId, false);
+  }
+
+  @Delete('groups/:groupId')
+  @ApiOperation({ summary: 'Delete every ad in a multi-placement group', description: CACHE_NOTE })
+  @ApiOkResponse({ description: '{ groupId, deleted }' })
+  @ApiNotFoundResponse({ type: ErrorResponseDto })
+  removeGroup(@Param('groupId') groupId: string) {
+    return this.ads.removeGroup(groupId);
+  }
+
   @Patch(':id/activate')
   @ApiOperation({ summary: 'Activate an ad', description: `Sets isActive=true. It is served while inside startAt/endAt. ${CACHE_NOTE}` })
   @ApiOkResponse({ type: AdminAdDetailsResponseDto })

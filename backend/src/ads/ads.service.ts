@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { AdPlacement, Prisma } from '@prisma/client';
 import { SingleFlightCache } from '../cache/single-flight-cache.service';
@@ -70,6 +71,8 @@ export class AdsService {
       throw validationError('Choose at least one placement');
     }
 
+    // Multi-placement creatives share a groupId so admin can show one row + bulk on/off.
+    const groupId = placements.length > 1 ? randomUUID().replace(/-/g, '') : null;
     const base = {
       title: dto.title,
       imageUrl: dto.imageUrl,
@@ -79,6 +82,7 @@ export class AdsService {
       isActive: dto.isActive,
       startAt: dto.startAt ?? null,
       endAt: dto.endAt ?? null,
+      groupId,
     };
     // One DB row per placement so the app can keep filtering by a single placement.
     const created = [];
@@ -95,16 +99,25 @@ export class AdsService {
     const endAt = dto.endAt === undefined ? existing.endAt : dto.endAt;
     this.assertSchedule(startAt, endAt);
 
-    const data: Prisma.AdUpdateInput = {
+    const shared: Prisma.AdUpdateManyMutationInput = {
       ...(dto.title !== undefined ? { title: dto.title } : {}),
       ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
       ...(dto.clickUrl !== undefined ? { clickUrl: dto.clickUrl } : {}),
-      ...(dto.placement !== undefined ? { placement: dto.placement } : {}),
       ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
       ...(dto.displaySeconds !== undefined ? { displaySeconds: dto.displaySeconds } : {}),
       ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       ...(dto.startAt !== undefined ? { startAt: dto.startAt } : {}),
       ...(dto.endAt !== undefined ? { endAt: dto.endAt } : {}),
+    };
+
+    // Same creative on many placements: sync shared fields to the whole group.
+    if (existing.groupId && Object.keys(shared).length > 0) {
+      await this.ads.updateManyByGroupId(existing.groupId, shared);
+    }
+
+    const data: Prisma.AdUpdateInput = {
+      ...shared,
+      ...(dto.placement !== undefined ? { placement: dto.placement } : {}),
     };
     const ad = await this.ads.update(id, data);
     await this.invalidateCache('update', id);
@@ -118,11 +131,31 @@ export class AdsService {
     return toAdminAdResponse(ad);
   }
 
+  async setGroupActive(groupId: string, isActive: boolean): Promise<{ groupId: string; updated: number }> {
+    const members = await this.ads.findByGroupId(groupId);
+    if (members.length === 0) {
+      throw notFound('Ad group not found');
+    }
+    const result = await this.ads.updateManyByGroupId(groupId, { isActive });
+    await this.invalidateCache(isActive ? 'activate-group' : 'deactivate-group', groupId);
+    return { groupId, updated: result.count };
+  }
+
   async remove(id: string): Promise<{ id: string }> {
     await this.findOrThrow(id);
     await this.ads.delete(id);
     await this.invalidateCache('delete', id);
     return { id };
+  }
+
+  async removeGroup(groupId: string): Promise<{ groupId: string; deleted: number }> {
+    const members = await this.ads.findByGroupId(groupId);
+    if (members.length === 0) {
+      throw notFound('Ad group not found');
+    }
+    const result = await this.ads.deleteManyByGroupId(groupId);
+    await this.invalidateCache('delete-group', groupId);
+    return { groupId, deleted: result.count };
   }
 
   countSummary() {

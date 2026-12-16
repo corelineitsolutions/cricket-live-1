@@ -60,6 +60,21 @@ export class AdsRepository {
     return this.prisma.ad.update({ where: { id }, data });
   }
 
+  findByGroupId(groupId: string) {
+    return this.prisma.ad.findMany({
+      where: { groupId },
+      orderBy: [{ placement: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  updateManyByGroupId(groupId: string, data: Prisma.AdUpdateManyMutationInput) {
+    return this.prisma.ad.updateMany({ where: { groupId }, data });
+  }
+
+  deleteManyByGroupId(groupId: string) {
+    return this.prisma.ad.deleteMany({ where: { groupId } });
+  }
+
   delete(id: string) {
     return this.prisma.ad.delete({ where: { id } });
   }

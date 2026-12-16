@@ -313,6 +313,7 @@ export function adRow(id: string, placement: AdPlacement, priority = 0, override
     imageUrl: `https://cdn.example.com/${id}.png`,
     clickUrl: `https://example.com/${id}`,
     placement,
+    groupId: null,
     priority,
     displaySeconds: 10,
     isActive: true,

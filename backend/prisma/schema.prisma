@@ -208,6 +208,8 @@ model Ad {
   imageUrl       String      @map("image_url") @db.VarChar(512)
   clickUrl       String      @map("click_url") @db.VarChar(512)
   placement      AdPlacement
+  /** Shared when one creative is created for multiple placements; admin groups by this. */
+  groupId        String?     @map("group_id") @db.VarChar(32)
   priority       Int         @default(0)
   /** Seconds to show this creative before rotating to the next active ad (loops; one ad repeats). */
   displaySeconds Int         @default(10) @map("display_seconds")
@@ -218,6 +220,7 @@ model Ad {
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
   @@index([placement, isActive, priority])
+  @@index([groupId])
   @@map("ads")
 }
 

@@ -97,7 +97,7 @@ describe('AdsService', () => {
     expect((await service.getActive()).map((ad) => ad.id)).toEqual(['a']);
   });
 
-  it('creates one ad row per selected placement', async () => {
+  it('creates one ad row per selected placement with a shared groupId', async () => {
     const { db, service } = setup();
     const first = await service.create({
       title: 'Multi',
@@ -111,6 +111,11 @@ describe('AdsService', () => {
     expect(db.rows.ad.map((row) => row.placement).sort()).toEqual([AdPlacement.COMMENTARY, AdPlacement.HOME]);
     expect(first.placement).toBe(AdPlacement.HOME);
     expect(first.title).toBe('Multi');
+    expect(first.groupId).toEqual(expect.any(String));
+    expect(new Set(db.rows.ad.map((row) => row.groupId))).toEqual(new Set([first.groupId]));
+
+    await service.setGroupActive(first.groupId!, false);
+    expect(db.rows.ad.every((row) => row.isActive === false)).toBe(true);
   });
 
   it('rejects a schedule that ends before it starts', async () => {

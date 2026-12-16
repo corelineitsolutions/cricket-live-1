@@ -20,5 +20,9 @@ export function toAdResponse(ad: Ad): AdResponseDto {
 }
 
 export function toAdminAdResponse(ad: Ad, now = new Date()): AdminAdResponseDto {
-  return { ...toAdResponse(ad), isVisibleNow: isAdVisible(ad, now) };
+  return {
+    ...toAdResponse(ad),
+    isVisibleNow: isAdVisible(ad, now),
+    groupId: ad.groupId ?? null,
+  };
 }

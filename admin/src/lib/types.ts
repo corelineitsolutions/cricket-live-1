@@ -246,6 +246,8 @@ export interface Ad {
   imageUrl: string;
   clickUrl: string;
   placement: AdPlacement;
+  /** Shared when one creative was created for several placements. */
+  groupId?: string | null;
   priority: number;
   /** Seconds this slide is shown before rotating to the next ad (loops). */
   displaySeconds: number;

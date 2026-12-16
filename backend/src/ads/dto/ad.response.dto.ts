@@ -50,6 +50,14 @@ export class AdminAdResponseDto extends AdResponseDto {
     description: 'True when the public API serves this ad right now (isActive and inside startAt/endAt).',
   })
   isVisibleNow!: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'clx1group00000000000001',
+    description: 'Shared id when one creative was created for several placements. Null for single-placement ads.',
+  })
+  groupId!: string | null;
 }
 
 export class AdListResponseDto {
