@@ -32,9 +32,33 @@ describe('Admin dashboard and match monitoring (e2e)', () => {
     await seedAdmin(db);
     db.rows.match.push(matchRow(STORED_ID), matchRow(LIVE_ID, { status: MatchStatus.LIVE }));
     db.rows.fcmDevice.push(
-      { id: 'd1', deviceId: 'device-000001', fcmToken: DEVICE_TOKEN, platform: DevicePlatform.ANDROID, isActive: true },
-      { id: 'd2', deviceId: 'device-000002', fcmToken: 'fcm-token-2222222222222222', platform: DevicePlatform.IOS, isActive: true },
-      { id: 'd3', deviceId: 'device-000003', fcmToken: 'fcm-token-3333333333333333', platform: DevicePlatform.IOS, isActive: false },
+      {
+        id: 'd1',
+        deviceId: 'device-000001',
+        fcmToken: DEVICE_TOKEN,
+        platform: DevicePlatform.ANDROID,
+        isActive: true,
+        createdAt: new Date(),
+        lastSeenAt: new Date(),
+      },
+      {
+        id: 'd2',
+        deviceId: 'device-000002',
+        fcmToken: 'fcm-token-2222222222222222',
+        platform: DevicePlatform.IOS,
+        isActive: true,
+        createdAt: new Date(),
+        lastSeenAt: new Date(),
+      },
+      {
+        id: 'd3',
+        deviceId: 'device-000003',
+        fcmToken: 'fcm-token-3333333333333333',
+        platform: DevicePlatform.IOS,
+        isActive: false,
+        createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        lastSeenAt: new Date(),
+      },
     );
     db.rows.ad.push(
       adRow('visible', AdPlacement.LIVE_SCREEN_1, 0, { isActive: true }),
@@ -72,6 +96,7 @@ describe('Admin dashboard and match monitoring (e2e)', () => {
           selectedCount: expect.any(Number),
           recent: expect.any(Array),
         },
+        downloads: { selected: 'today', count: 2, from: expect.any(String) },
         ask: { questionsToday: expect.any(Number), lastQuestion: null },
         ads: { total: 3, enabled: 2, visibleNow: 1 },
         dependencies: { api: 'up', worker: 'up', redis: 'up', mysql: 'up' },
@@ -94,6 +119,27 @@ describe('Admin dashboard and match monitoring (e2e)', () => {
       });
       expect(provider.callsThisHour).toBeGreaterThanOrEqual(1);
       expect(provider.remainingQuota).toBeLessThan(1_600);
+    });
+
+    it('counts downloads for today, last 7 days, and a custom range', async () => {
+      const today = (await dashboard()).data.downloads;
+      expect(today).toMatchObject({ selected: 'today', count: 2 });
+
+      const week = (
+        await request(api.http).get('/api/v1/admin/dashboard').query({ downloadWindow: '7d' }).set('Authorization', auth).expect(200)
+      ).body.data.downloads;
+      expect(week).toMatchObject({ selected: '7d', count: 3 });
+
+      const from = new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString();
+      const to = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+      const custom = (
+        await request(api.http)
+          .get('/api/v1/admin/dashboard')
+          .query({ downloadFrom: from, downloadTo: to })
+          .set('Authorization', auth)
+          .expect(200)
+      ).body.data.downloads;
+      expect(custom).toMatchObject({ selected: 'custom', count: 1 });
     });
 
     it('reports unlimited limits as null while still counting calls', async () => {

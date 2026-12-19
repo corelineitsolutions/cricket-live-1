@@ -10,6 +10,7 @@ export interface LoginResponse {
 }
 
 export type ActivityWindow = '1h' | '7h' | '24h' | '2d' | '7d';
+export type DownloadWindow = 'today' | '7d';
 
 export interface DashboardActiveDevice {
   deviceId: string;
@@ -40,6 +41,12 @@ export interface Dashboard {
     to: string | null;
     selectedCount: number | null;
     recent: DashboardActiveDevice[];
+  };
+  downloads?: {
+    selected: DownloadWindow | 'custom';
+    from: string;
+    to: string | null;
+    count: number | null;
   };
   ask: {
     questionsToday: number | null;

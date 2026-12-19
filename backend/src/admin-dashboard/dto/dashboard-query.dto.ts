@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsISO8601, IsOptional, ValidateIf } from 'class-validator';
-import { ACTIVITY_WINDOWS, type ActivityWindow } from './dashboard.dto';
+import { ACTIVITY_WINDOWS, DOWNLOAD_WINDOWS, type ActivityWindow, type DownloadWindow } from './dashboard.dto';
 
 export class DashboardQueryDto {
   @ApiPropertyOptional({
@@ -28,4 +28,30 @@ export class DashboardQueryDto {
   @IsOptional()
   @IsISO8601()
   activeTo?: string;
+
+  @ApiPropertyOptional({
+    enum: DOWNLOAD_WINDOWS,
+    description: 'Download count window. Ignored when downloadFrom is set. Defaults to today (UTC).',
+    example: 'today',
+  })
+  @IsOptional()
+  @IsIn([...DOWNLOAD_WINDOWS])
+  downloadWindow?: DownloadWindow;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Custom download-count from (ISO). Use with downloadTo for a custom range.',
+  })
+  @IsOptional()
+  @IsISO8601()
+  downloadFrom?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'Custom download-count to (ISO). Defaults to now when downloadFrom is set.',
+  })
+  @ValidateIf((o: DashboardQueryDto) => o.downloadTo !== undefined && o.downloadTo !== null && o.downloadTo !== '')
+  @IsOptional()
+  @IsISO8601()
+  downloadTo?: string;
 }

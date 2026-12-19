@@ -163,6 +163,10 @@ export class FcmService {
     return this.devices.countSeenBetween(from, to);
   }
 
+  countCreatedBetween(from: Date, to?: Date) {
+    return this.devices.countCreatedBetween(from, to);
+  }
+
   listSeenBetween(from: Date, to: Date | undefined, take: number) {
     return this.devices.listSeenBetween(from, to, take);
   }

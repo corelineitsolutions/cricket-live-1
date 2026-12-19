@@ -20,7 +20,7 @@ export class AdminDashboardController {
   @ApiOperation({
     summary: 'Operational summary',
     description:
-      'Live matches, WebSocket clients and rooms (all instances), devices, ads, Latiyal worker and quota, Ask questions today / last question, last-active device windows (1h / 7h / 24h / 2d / 7d or custom dates), and the status of the API, worker, Redis and MySQL. When a dependency is down its figures are null and dependencies shows "down"; the endpoint still answers 200.',
+      'Live matches, WebSocket clients and rooms (all instances), devices, ads, Latiyal worker and quota, Ask questions today / last question, last-active device windows (1h / 7h / 24h / 2d / 7d or custom dates), downloads (today / last 7 days / custom dates), and the status of the API, worker, Redis and MySQL. When a dependency is down its figures are null and dependencies shows "down"; the endpoint still answers 200.',
   })
   @ApiOkResponse({ type: DashboardEnvelopeDto })
   getDashboard(@Query() query: DashboardQueryDto) {
@@ -28,6 +28,9 @@ export class AdminDashboardController {
       window: query.window,
       activeFrom: query.activeFrom ? new Date(query.activeFrom) : undefined,
       activeTo: query.activeTo ? new Date(query.activeTo) : undefined,
+      downloadWindow: query.downloadWindow,
+      downloadFrom: query.downloadFrom ? new Date(query.downloadFrom) : undefined,
+      downloadTo: query.downloadTo ? new Date(query.downloadTo) : undefined,
     });
   }
 

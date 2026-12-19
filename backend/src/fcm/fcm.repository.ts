@@ -126,6 +126,13 @@ export class FcmRepository {
     });
   }
 
+  /** First-time app installs (device createdAt) in [from, to]. */
+  countCreatedBetween(from: Date, to?: Date) {
+    return this.prisma.fcmDevice.count({
+      where: { createdAt: { gte: from, ...(to ? { lte: to } : {}) } },
+    });
+  }
+
   listSeenBetween(from: Date, to: Date | undefined, take: number) {
     return this.prisma.fcmDevice.findMany({
       where: { lastSeenAt: { gte: from, ...(to ? { lte: to } : {}) } },

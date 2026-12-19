@@ -11,11 +11,14 @@ import { hourBucket, LatiyalQuotaService, UNLIMITED_CALLS } from '../latiyal/lat
 import { RealtimeMetricsService } from '../websocket/realtime-metrics.service';
 import {
   ACTIVITY_WINDOWS,
+  DOWNLOAD_WINDOWS,
   type ActivityWindow,
   type DashboardActivityDto,
   type DashboardAskDto,
+  type DashboardDownloadsDto,
   type DashboardDto,
   type DashboardProviderDto,
+  type DownloadWindow,
   type WorkerHealth,
 } from './dto/dashboard.dto';
 
@@ -52,6 +55,9 @@ export type DashboardActivityQuery = {
   window?: ActivityWindow;
   activeFrom?: Date;
   activeTo?: Date;
+  downloadWindow?: DownloadWindow;
+  downloadFrom?: Date;
+  downloadTo?: Date;
 };
 
 function utcDayStart(now = new Date()): Date {
@@ -77,7 +83,7 @@ export class AdminDashboardService {
   ) {}
 
   async getDashboard(query: DashboardActivityQuery = {}): Promise<DashboardDto> {
-    const [redisStatus, mysqlStatus, liveCount, realtime, devices, ads, status, activity, ask] = await Promise.all([
+    const [redisStatus, mysqlStatus, liveCount, realtime, devices, ads, status, activity, downloads, ask] = await Promise.all([
       this.redis.ping(),
       this.prisma.ping(),
       orNull(this.liveScore.getLiveBoard().then((board) => board.matches.length)),
@@ -86,6 +92,7 @@ export class AdminDashboardService {
       orNull(this.ads.countSummary()),
       orNull(this.workerState.getStatus()),
       this.activitySummary(query),
+      this.downloadSummary(query),
       this.askSummary(),
     ]);
     const provider = await this.provider(status);
@@ -101,6 +108,7 @@ export class AdminDashboardService {
       },
       devices: { registered: devices?.registered ?? null, active: devices?.active ?? null },
       activity,
+      downloads,
       ask,
       ads: { total: ads?.total ?? null, enabled: ads?.enabled ?? null, visibleNow: ads?.visibleNow ?? null },
       provider,
@@ -166,6 +174,29 @@ export class AdminDashboardService {
         isActive: row.isActive,
         lastSeenAt: row.lastSeenAt.toISOString(),
       })),
+    };
+  }
+
+  private async downloadSummary(query: DashboardActivityQuery): Promise<DashboardDownloadsDto> {
+    const now = Date.now();
+    const custom = query.downloadFrom != null;
+    const selected: DownloadWindow | 'custom' = custom
+      ? 'custom'
+      : query.downloadWindow && (DOWNLOAD_WINDOWS as readonly string[]).includes(query.downloadWindow)
+        ? query.downloadWindow
+        : 'today';
+    const from = custom
+      ? query.downloadFrom!
+      : selected === '7d'
+        ? new Date(now - 7 * 24 * 60 * 60 * 1000)
+        : utcDayStart(new Date(now));
+    const to = custom ? (query.downloadTo ?? new Date(now)) : null;
+
+    return {
+      selected,
+      from: from.toISOString(),
+      to: to ? to.toISOString() : null,
+      count: await orNull(this.devices.countCreatedBetween(from, to ?? undefined)),
     };
   }
 

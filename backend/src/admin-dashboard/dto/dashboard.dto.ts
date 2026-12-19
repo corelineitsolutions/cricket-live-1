@@ -30,6 +30,9 @@ export class DashboardDevicesDto {
 export const ACTIVITY_WINDOWS = ['1h', '7h', '24h', '2d', '7d'] as const;
 export type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number];
 
+export const DOWNLOAD_WINDOWS = ['today', '7d'] as const;
+export type DownloadWindow = (typeof DOWNLOAD_WINDOWS)[number];
+
 export class DashboardActivityWindowsDto {
   @ApiProperty({ example: 12 })
   '1h'!: number | null;
@@ -105,6 +108,28 @@ export class DashboardLastQuestionDto {
 
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;
+}
+
+export class DashboardDownloadsDto {
+  @ApiProperty({
+    enum: [...DOWNLOAD_WINDOWS, 'custom'],
+    description: 'Which download window the count uses.',
+  })
+  selected!: DownloadWindow | 'custom';
+
+  @ApiProperty({ format: 'date-time' })
+  from!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  to!: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 18,
+    description: 'New app installs (first device registration) in the selected range. Null when MySQL is down.',
+  })
+  count!: number | null;
 }
 
 export class DashboardAskDto {
@@ -272,6 +297,9 @@ export class DashboardDto {
 
   @ApiProperty({ type: DashboardActivityDto })
   activity!: DashboardActivityDto;
+
+  @ApiProperty({ type: DashboardDownloadsDto })
+  downloads!: DashboardDownloadsDto;
 
   @ApiProperty({ type: DashboardAskDto })
   ask!: DashboardAskDto;

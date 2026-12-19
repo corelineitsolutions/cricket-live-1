@@ -10,9 +10,9 @@ import { MetricCard, UsageBar } from '@/components/ui/metric-card';
 import { DescriptionList, Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, InlineNotice, LoadingState } from '@/components/ui/states';
 import { healthTone, StatusBadge } from '@/components/ui/status-badge';
-import { dayBoundary } from '@/lib/date-filter';
+import { dayBoundary, localDateInput } from '@/lib/date-filter';
 import { formatDateTime, formatInterval, formatNumber, formatRelative, humanize } from '@/lib/format';
-import type { ActivityWindow, Dashboard, DashboardActiveDevice } from '@/lib/types';
+import type { ActivityWindow, Dashboard, DashboardActiveDevice, DownloadWindow } from '@/lib/types';
 import { useApi, useNow } from '@/lib/use-api';
 
 const REFRESH_MS = 15_000;
@@ -23,6 +23,11 @@ const WINDOW_CHIPS: Array<{ id: ActivityWindow; label: string }> = [
   { id: '24h', label: '24 hours' },
   { id: '2d', label: '2 days' },
   { id: '7d', label: '7 days' },
+];
+
+const DOWNLOAD_CHIPS: Array<{ id: DownloadWindow; label: string }> = [
+  { id: 'today', label: 'Today' },
+  { id: '7d', label: 'Last 7 days' },
 ];
 
 const WORKER_HEALTH_TEXT: Record<Dashboard['dependencies']['worker'], string> = {
@@ -50,16 +55,39 @@ export default function DashboardPage() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const customActive = Boolean(customFrom);
+  const [downloadWindow, setDownloadWindow] = useState<DownloadWindow>('today');
+  const [downloadFrom, setDownloadFrom] = useState('');
+  const [downloadTo, setDownloadTo] = useState('');
+  const downloadCustomActive = Boolean(downloadFrom);
 
   const query = useMemo(() => {
-    if (customActive) {
-      return {
-        activeFrom: dayBoundary(customFrom, 'start'),
-        activeTo: customTo ? dayBoundary(customTo, 'end') : undefined,
-      };
-    }
-    return { window };
-  }, [customActive, customFrom, customTo, window]);
+    const activity = customActive
+      ? {
+          activeFrom: dayBoundary(customFrom, 'start'),
+          activeTo: customTo ? dayBoundary(customTo, 'end') : undefined,
+        }
+      : { window };
+
+    const today = localDateInput(0);
+    const downloads = downloadCustomActive
+      ? {
+          downloadFrom: dayBoundary(downloadFrom, 'start'),
+          downloadTo: downloadTo ? dayBoundary(downloadTo, 'end') : undefined,
+        }
+      : downloadWindow === '7d'
+        ? {
+            downloadWindow,
+            downloadFrom: dayBoundary(localDateInput(6), 'start'),
+            downloadTo: dayBoundary(today, 'end'),
+          }
+        : {
+            downloadWindow,
+            downloadFrom: dayBoundary(today, 'start'),
+            downloadTo: dayBoundary(today, 'end'),
+          };
+
+    return { ...activity, ...downloads };
+  }, [customActive, customFrom, customTo, window, downloadCustomActive, downloadFrom, downloadTo, downloadWindow]);
 
   const { data, error, loading, refreshing, lastLoadedAt, reload } = useApi<Dashboard>('/admin/dashboard', {
     pollMs: REFRESH_MS,
@@ -79,6 +107,7 @@ export default function DashboardPage() {
   }
 
   const { provider: sm, dependencies: deps, activity, ask } = data;
+  const downloads = data.downloads ?? { selected: 'today' as const, from: '', to: null, count: null };
   const lastSuccessAge = sm.lastSuccessAt ? now - Date.parse(sm.lastSuccessAt) : null;
   const pollIsLate = lastSuccessAge !== null && lastSuccessAge > Math.max(3 * (sm.pollingIntervalMs ?? sm.configuredIntervalsMs.idle), 120_000);
 
@@ -132,6 +161,81 @@ export default function DashboardPage() {
           value={formatNumber(data.ads.visibleNow)}
           hint={`${formatNumber(data.ads.enabled)} enabled · ${formatNumber(data.ads.total)} total`}
         />
+      </div>
+
+      <div className="mt-6">
+        <Panel
+          title={downloadCustomActive ? 'Downloads' : downloadWindow === '7d' ? 'Downloads (last 7 days)' : 'Downloads today'}
+          description="New app installs that registered with the API. Pick today, last 7 days, or a custom date."
+        >
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-3xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                {formatNumber(downloads.count)}
+              </p>
+              <p className="mt-1 text-sm text-slate-500">
+                {downloads.count === null ? 'Device registry unavailable' : 'First-time device registrations'}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {DOWNLOAD_CHIPS.map((chip) => {
+                const selected = !downloadCustomActive && downloadWindow === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => {
+                      setDownloadFrom('');
+                      setDownloadTo('');
+                      setDownloadWindow(chip.id);
+                    }}
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium ring-1 transition-colors ${
+                      selected
+                        ? 'bg-indigo-600 text-white ring-indigo-600'
+                        : 'bg-white text-slate-700 ring-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label="Custom from" htmlFor="downloadFrom">
+              <TextInput
+                id="downloadFrom"
+                type="date"
+                value={downloadFrom}
+                onChange={(e) => setDownloadFrom(e.target.value)}
+              />
+            </Field>
+            <Field label="Custom to" htmlFor="downloadTo">
+              <TextInput
+                id="downloadTo"
+                type="date"
+                value={downloadTo}
+                min={downloadFrom || undefined}
+                onChange={(e) => setDownloadTo(e.target.value)}
+              />
+            </Field>
+            <div className="flex items-end gap-2">
+              {downloadCustomActive && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setDownloadFrom('');
+                    setDownloadTo('');
+                  }}
+                >
+                  Clear custom
+                </Button>
+              )}
+            </div>
+          </div>
+        </Panel>
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
