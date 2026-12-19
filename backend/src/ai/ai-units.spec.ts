@@ -569,7 +569,7 @@ describe('planAskTools', () => {
     expect(secondInn).not.toMatch(/%/);
   });
 
-  it('composes jada-run asks as series ranking 1-2-3, not Stats cards', async () => {
+  it('composes jada-run asks as form sentence plus ranked series figures', async () => {
     const { composeAskAnswer } = await import('./llm/mock-llm.provider');
     const ans = composeAskAnswer(
       [
@@ -600,10 +600,46 @@ describe('planAskTools', () => {
       ],
       'hi',
     );
-    expect(ans).toMatch(/1\.\s*Rohit Sharma/);
-    expect(ans).toMatch(/2\.\s*Virat Kohli/);
-    expect(ans).toMatch(/3\.\s*Pathum Nissanka/);
-    expect(ans).not.toMatch(/Most runs|Highest score|Most wickets|Best average|सबसे ज्यादा|Stats|179|Asitha|15073/i);
+    expect(ans).toMatch(/Rohit Sharma ka form accha hai/i);
+    expect(ans).toMatch(/run bana sakte hain/i);
+    expect(ans).toMatch(/1\.\s*Rohit Sharma — 295/);
+    expect(ans).toMatch(/2\.\s*Virat Kohli — 180/);
+    expect(ans).toMatch(/3\.\s*Pathum Nissanka — 120/);
+    expect(ans).not.toMatch(/Most runs|Highest score|Stats|15073/i);
+  });
+
+  it('composes jada-wicket asks as form sentence plus ranked series wickets', async () => {
+    const { composeAskAnswer } = await import('./llm/mock-llm.provider');
+    const ans = composeAskAnswer(
+      [
+        { role: 'user', content: 'sabse jada wicket kon lega' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'suggest_fantasy_xi',
+          content: JSON.stringify({
+            available: true,
+            source: 'latiyal_series_stats',
+            focus: 'bowler',
+            teams: ['India', 'Sri Lanka'],
+            seriesStats: {
+              mostWickets: [
+                { name: 'Asitha Fernando', team: 'Sri Lanka', value: 6, valueText: '6' },
+                { name: 'Jasprit Bumrah', team: 'India', value: 4, valueText: '4' },
+                { name: 'Mohammed Siraj', team: 'India', value: 3, valueText: '3' },
+              ],
+            },
+            suggestedXi: [{ name: 'Asitha Fernando' }],
+          }),
+        },
+      ],
+      'hi',
+    );
+    expect(ans).toMatch(/Asitha Fernando ka form accha hai/i);
+    expect(ans).toMatch(/wicket le sakte hain/i);
+    expect(ans).toMatch(/1\.\s*Asitha Fernando — 6/);
+    expect(ans).toMatch(/2\.\s*Jasprit Bumrah — 4/);
+    expect(ans).toMatch(/3\.\s*Mohammed Siraj — 3/);
   });
 
   it('composes win-chance chips as draw% or only favoured team name', async () => {
@@ -761,6 +797,12 @@ describe('planAskTools', () => {
     expect(planAskTools('match kon jit sakta', '14193', available, { strict: true })[0]?.name).toBe(
       'get_win_probability',
     );
+    expect(planAskTools('match kon jeet sakta hai?', '14193', available, { strict: true }).map((c) => c.name)).toEqual([
+      'get_win_probability',
+    ]);
+    expect(planAskTools('match kon jeetega', '14193', available, { strict: true }).map((c) => c.name)).toEqual([
+      'get_win_probability',
+    ]);
     expect(planAskTools('match kon jit sakata', '14193', available, { strict: true })[0]?.name).toBe(
       'get_win_probability',
     );

@@ -7,7 +7,7 @@ import { normalizeAskQuestion } from './llm/mock-llm.provider';
 import type { LlmToolCall } from './llm/llm.types';
 
 const WEAK_ANSWER =
-  /could not|can'?t help|cannot help|no information|don'?t have|do not have|unable to|try again|माफ़|नहीं\s*मिला|डेटा नहीं मिला|Archive answers need|open a match|मैच खोलकर|लाइव स्कोर चाहिए|needs live score|फ़ाइनल विजेता नहीं|लीडरबोर्ड नहीं|for routing training|i can help with live scores/i;
+  /could not|can'?t help|cannot help|no information|don'?t have|do not have|unable to|try again|didn'?t catch|समझ नहीं आया|माफ़|नहीं\s*मिला|डेटा नहीं मिला|Archive answers need|open a match|मैच खोलकर|लाइव स्कोर चाहिए|needs live score|फ़ाइनल विजेता नहीं|लीडरबोर्ड नहीं|for routing training|i can help with live scores/i;
 
 /** Live-volatile tools — never freeze their answers into the learned cache. */
 const LIVE_VOLATILE_TOOLS = new Set([

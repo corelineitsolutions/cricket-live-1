@@ -12,6 +12,7 @@ import {
   stripLanguageSwitch,
   wantsLanguageSwitch,
   wantsPersonalBio,
+  wantsWinAsk,
 } from './llm/mock-llm.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
 
@@ -262,7 +263,15 @@ export class AiGateway {
             effective.question,
           );
         if (cricketShaped) {
-          if (effective.matchId && available.has('get_match')) {
+          if (wantsWinAsk(effective.question) && available.has('get_win_probability')) {
+            planned = [
+              {
+                id: 'fallback_1',
+                name: 'get_win_probability',
+                arguments: JSON.stringify(effective.matchId ? { matchId: effective.matchId } : {}),
+              },
+            ];
+          } else if (effective.matchId && available.has('get_match')) {
             planned = [{ id: 'fallback_1', name: 'get_match', arguments: JSON.stringify({ matchId: effective.matchId }) }];
           } else if (
             available.has('get_live_matches') &&

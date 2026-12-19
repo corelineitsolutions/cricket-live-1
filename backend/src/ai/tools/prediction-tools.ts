@@ -2125,7 +2125,7 @@ export function createPredictionTools(
       };
       let stale = false;
       try {
-        const feed = await feeds.get('matchProbHistory', { match_id: resolvedMatchId });
+        const feed = await feeds.get('matchProbHistory', { match_id: String(resolvedMatchId) });
         stale = feed.stale;
         const parsed = parseMatchProbHistory(feed.data, match);
         if (parsed.available) {
@@ -2145,7 +2145,7 @@ export function createPredictionTools(
         /* fall through */
       }
       try {
-        const live = await feeds.get('liveMatch', { match_id: resolvedMatchId });
+        const live = await feeds.get('liveMatch', { match_id: String(resolvedMatchId) });
         const fromLive = parseLiveMatchPrediction(live.data, match);
         // Need real team % rows — favourite-only / projected-score-only is not enough for win-chance chips.
         if (fromLive.available && fromLive.teams.length > 0) {

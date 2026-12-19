@@ -23,7 +23,13 @@ import {
 } from './ai-training.service';
 import { AiUsageService, UsageIncrements, utcDay } from './ai-usage.service';
 import { AI_LANGUAGES, AI_QUESTION_MAX_LENGTH, AiStatusDto, AskDto, AskResultDto, SuggestionsResultDto } from './dto/ask.dto';
-import { directKnowledgeAnswer, planAskTools } from './llm/mock-llm.provider';
+import {
+  directKnowledgeAnswer,
+  isLiveMatchQuestion,
+  planAskTools,
+  wantsFantasyXi,
+  wantsWinAsk,
+} from './llm/mock-llm.provider';
 import { LlmProvider, LlmProviderError } from './llm/llm.types';
 import { validateLlmBaseUrl } from './llm/openai-compatible.provider';
 import { AiToolRegistry } from './tools/ai-tool.registry';
@@ -226,7 +232,12 @@ export class AiService {
     const timer = setTimeout(() => controller.abort(), this.config.aiRequestTimeoutMs);
     try {
       // Replay auto-learned answer for the same (normalized) question.
-      const learned = await this.training.findLearned(dto.question);
+      // Live / win / form asks must never freeze a previous clarify or stale %.
+      const skipLearned =
+        wantsWinAsk(dto.question) ||
+        wantsFantasyXi(dto.question) ||
+        isLiveMatchQuestion(dto.question);
+      const learned = skipLearned ? null : await this.training.findLearned(dto.question);
       if (learned?.fixedAnswer && !isWeakAskAnswer(learned.fixedAnswer)) {
         await this.training.bumpLearnedHit(learned.id);
         await this.usage.record(this.providerName, this.modelName, { ...base, answered: 1, latencyMsTotal: Date.now() - started });

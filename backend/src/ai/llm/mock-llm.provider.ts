@@ -138,7 +138,7 @@ const PERSONAL_BIO_WORDS =
 const TOSS_WORDS =
   /\btoss\b|टॉस|toss\s+kon|kon\s+.*\btoss|toss\s+jit|jit\s+.*\btoss|who\s+(?:will\s+)?win\s+the\s+toss|toss\s+kon\s+jit|how\s+win\s+toss/i;
 const WIN_PROB_WORDS =
-  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+win\s+(?:the\s+|this\s+)?match|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+win\b|match\s+winner|winner\s+of\s+(?:this\s+|the\s+)?match|match\s+kon\s+(?:jit|win)|(?:kon|kaun|koun)\s+win|win\s+hoga|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|मैच\s*विन|विन\s*होगा|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|win|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|win|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+(?:jit|win)|yah\s+match.{0,20}(?:jit|win)|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
+  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+win\s+(?:the\s+|this\s+)?match|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+win\b|match\s+winner|winner\s+of\s+(?:this\s+|the\s+)?match|match\s+kon\s+(?:jit|jeet|win)|(?:kon|kaun|koun)\s+(?:win|jeet)|(?:jeet|jit|win)\s+sak(?:ta|ti|te|ega)|win\s+hoga|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|मैच\s*विन|विन\s*होगा|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|win|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|jeetega|win|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+(?:jit|jeet|win)|yah\s+match.{0,20}(?:jit|jeet|win)|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
 
 /** Chip-style "win chance / जीत संभावना" — favoured team name only (not score dump). */
 const PURE_WIN_CHANCE_ASK =
@@ -148,11 +148,19 @@ const STRONG_SIDE_NAME_ASK =
   /strong\s+position|good\s+position|dominant\s+position|who\s+(?:is\s+)?winning|winning\s+this\s+match|मजबूत\s*स्थिति|(?:kaun|koun|कौन)\s*si\s*team\s*mazboot|कौन\s*सी\s*टीम\s*मजबूत/i;
 /** "Target chase ho sakata / run ho sakate kya" — AllCric-style chase outlook (not dry target line). */
 const CHASE_POSSIBLE_WORDS =
-  /(?:target\s+)?chase\s+ho\s+saka?t[aei]?|chase\s+(?:ho\s+)?saka?t[aei]?|kya\s+chase|can\s+(?:they|we)\s+chase|chase\s+possible|possible\s+to\s+chase|run\s+ho\s+saka?t[aei]?|runs?\s+ho\s+saka?t[aei]?|ban\s+jayega\s+kya|jeet\s+saka?t[aei]?|win\s+ho\s+saka?t[aei]?|chase\s+kar\s+saka?t[aei]?|kya\s+ban\s+saka?t[aei]?|possible\s+hai\s+kya|mushkil\s+hai\s+kya/i;
+  /(?:target\s+)?chase\s+ho\s+saka?t[aei]?|chase\s+(?:ho\s+)?saka?t[aei]?|kya\s+chase|can\s+(?:they|we)\s+chase|chase\s+possible|possible\s+to\s+chase|run\s+ho\s+saka?t[aei]?|runs?\s+ho\s+saka?t[aei]?|ban\s+jayega\s+kya|chase\s+kar\s+saka?t[aei]?|kya\s+ban\s+saka?t[aei]?|possible\s+hai\s+kya|mushkil\s+hai\s+kya/i;
+/** "match kon jeet sakta / jeetega" — win outlook, not a chase-status dump. */
+const WHO_CAN_WIN_ASK =
+  /(?:match|मैच).{0,16}(?:kon|kaun|कौन).{0,12}(?:jeet|jit|win|जीत)|(?:kon|kaun|कौन)\s+(?:jeet|jit|win)\s+sak|(?:jeet|jit|win)\s+sak(?:ta|ti|te)|match\s+kon\s+jeetega|कौन\s*जीत\s*सक/i;
 /** Who-wins / win-chance (not chase outlook) — load win% only, never a score dump. */
 function wantsMatchWinOutlook(q: string): boolean {
-  if (CHASE_POSSIBLE_WORDS.test(q)) return false;
-  return WIN_PROB_WORDS.test(q) || PURE_WIN_CHANCE_ASK.test(q) || STRONG_SIDE_NAME_ASK.test(q);
+  if (CHASE_POSSIBLE_WORDS.test(q) && !WHO_CAN_WIN_ASK.test(q)) return false;
+  return (
+    WHO_CAN_WIN_ASK.test(q) ||
+    WIN_PROB_WORDS.test(q) ||
+    PURE_WIN_CHANCE_ASK.test(q) ||
+    STRONG_SIDE_NAME_ASK.test(q)
+  );
 }
 function isChaseInningsWin(data: Record<string, unknown>): boolean {
   const n = Number(data.currentInning);
@@ -205,12 +213,19 @@ const FANTASY_XI_WORDS =
 const ILT_LEAGUE_WORDS =
   /\bilt\b|\bilt20\b|i\s*l\s*t\s*20|international\s+league\s*(?:t20)?|uae\s*t20|il\s*t20/i;
 /** Fixture "who will fire / top player" without Dream11 keywords — still fantasy/form when teams named. */
+const MORE_RUN_WORDS = String.raw`(?:jada|jaada|jyada|zyada|jyaada|ज्यादा)`;
 const FIXTURE_PLAYER_FORM_WORDS =
-  /kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट\s*देगा|ज्यादा\s*पॉ?इंट|kaun\s*sa\s+player.{0,24}point|kaun\s*kaun\s*sa\s+player|कौन[-\s]*कौन\s*sa\s+player|कौन\s*सा\s+प्लेयर|kon\s+jada\s+run|kaun\s+jada\s+run|kon\s+jyada\s+run|kaun\s+jyada\s+run|jada\s+run\s+mareg|jyada\s+run\s+mareg|sabse\s+(?:jyada|jada)\s+run|most\s+runs?\s+(?:today|aaj|in\s+this)|who\s+will\s+score\s+the\s+most|kon\s+jada\s+wicket|kaun\s+jada\s+wicket|kon\s+jyada\s+wicket|jada\s+wicket\s+leg|jyada\s+wicket\s+leg|sabse\s+(?:jyada|jada)\s+wicket|most\s+wickets?\s+(?:today|aaj)|who\s+will\s+take\s+the\s+most\s+wicket|कौन\s*ज्यादा\s*रन|कौन\s*ज्यादा\s*विकेट/i;
+  new RegExp(
+    String.raw`kons[ae]\s+player\s+chalega|kaunsa\s+player\s+chalega|player\s+chalega|which\s+player\s+will\s+(?:perform|fire|play)|top\s+(?:5\s+)?(?:batters?|batsmen|players?|khiladi)|behtarin\s+(?:khiladi|player)|best\s+player|kons[ae]\s+khiladi\s+chalega|jyada\s+point|points?\s*dega|point\s*dega|पॉ?इंट\s*देगा|ज्यादा\s*पॉ?इंट|kaun\s*sa\s+player.{0,24}point|kaun\s*kaun\s*sa\s+player|कौन[-\s]*कौन\s*sa\s+player|कौन\s*सा\s+प्लेयर|kon\s+${MORE_RUN_WORDS}\s+run|kaun\s+${MORE_RUN_WORDS}\s+run|${MORE_RUN_WORDS}\s+run\s+(?:mareg|bana|banaa)|sabse\s+${MORE_RUN_WORDS}\s+run|player.{0,24}${MORE_RUN_WORDS}\s+run|player.{0,24}most\s+runs?|प्लेयर.{0,24}most\s+runs?|most\s+runs?\s+(?:today|aaj|in\s+(?:this|the)\s+match)|(?:who|which\s+player).{0,20}most\s+runs?|who\s+will\s+score\s+the\s+most|kon\s+${MORE_RUN_WORDS}\s+wicket|kaun\s+${MORE_RUN_WORDS}\s+wicket|${MORE_RUN_WORDS}\s+wicket\s+leg|sabse\s+${MORE_RUN_WORDS}\s+wicket|most\s+wickets?\s+(?:today|aaj)|who\s+will\s+take\s+the\s+most\s+wicket|कौन\s*ज्यादा\s*रन|सबसे\s*ज्यादा\s*रन|कौन\s*ज्यादा\s*विकेट`,
+    'i',
+  );
 
 /** Top run-scorer lean (not full innings project_score). */
 const TOP_BATTER_FORM_ASK =
-  /kon\s+jada\s+run|kaun\s+jada\s+run|kon\s+jyada\s+run|kaun\s+jyada\s+run|jada\s+run\s+(?:mareg|bana|banaa)|jyada\s+run\s+(?:mareg|bana|banaa)|run\s+bana\s+sh?akta|sabse\s+(?:jyada|jada)\s+run|most\s+runs?\s+(?:today|aaj|in\s+(?:this|the)\s+match)|who\s+will\s+score\s+the\s+most|top\s+(?:5\s+)?batters?|कौन\s*ज्यादा\s*रन/i;
+  new RegExp(
+    String.raw`kon\s+${MORE_RUN_WORDS}\s+run|kaun\s+${MORE_RUN_WORDS}\s+run|${MORE_RUN_WORDS}\s+run\s+(?:mareg|bana|banaa)|run\s+banaa?\s+sh?akta|sabse\s+${MORE_RUN_WORDS}\s+run|player.{0,28}${MORE_RUN_WORDS}\s+run|player.{0,28}most\s+runs?|प्लेयर.{0,28}most\s+runs?|most\s+runs?\s+(?:today|aaj|in\s+(?:this|the)\s+match)|(?:who|which\s+player).{0,24}most\s+runs?|who\s+will\s+score\s+the\s+most|top\s+(?:5\s+)?batters?|कौन\s*ज्यादा\s*रन|सबसे\s*ज्यादा\s*रन`,
+    'i',
+  );
 
 /** Top wicket-taker lean (form + pitch spin/pace). */
 const TOP_BOWLER_FORM_ASK =
@@ -923,7 +938,8 @@ function wantsPlayerHistory(question: string): boolean {
   const name = guessPlayerName(question);
   if (!name) return false;
   // Reject garbage names from template questions ("Specified Format", "S Result").
-  if (/^(Specified|Available|International|Distinguish|Compare|Two|Most|Wicketkeepers|Top)\b/i.test(name)) return false;
+  if (/^(Specified|Available|International|Distinguish|Compare|Two|Most|Wicketkeepers|Top|Sabse|Player|Konsa|Kaunsa)\b/i.test(name)) return false;
+  if (TOP_BATTER_FORM_ASK.test(question) || FIXTURE_PLAYER_FORM_WORDS.test(question)) return false;
   return PLAYER_HISTORY_WORDS.test(question) || EVENT_WORDS.test(question) || /centur|hundred|\b100\b|wickets?/i.test(question);
 }
 
@@ -2820,8 +2836,8 @@ function compose(p: Parsed): string {
       if (data.available && usableTeams.length > 0) {
         const parts = formatWinParts(usableTeams);
         if (wantsMatchWinOutlook(p.question) && !nameOnly) {
-          // 1st innings: complete API split, e.g. "India 60%, Sri Lanka 40%".
-          lines.push(parts.join(', '));
+          // 1st innings: complete split, e.g. "India 60%, Sri Lanka 40%" (API or score estimate).
+          lines.push(`• ${parts.join(', ')}`);
         } else if (nameOnly) {
           // 2nd innings / strong position: Draw → "ड्रॉ की संभावना"; else favoured team name.
           const ranked = [...usableTeams].sort(
@@ -3347,11 +3363,45 @@ function compose(p: Parsed): string {
           source === 'latiyal_series_stats'
             ? ((focus === 'bowler' ? stats.mostWickets : stats.mostRuns) ?? xi).slice(0, 3)
             : xi.slice(0, 3);
-        ranked.forEach((row, i) => {
-          const bit = row.team ? ` (${str(row.team)})` : '';
-          const fig = source === 'latiyal_series_stats' ? str(row.valueText ?? row.value) : '';
-          lines.push(`• ${i + 1}. ${str(row.name)}${bit}${fig ? ` — ${fig}` : ''}`);
-        });
+        const names = ranked.map((row) => str(row.name)).filter(Boolean);
+        const lead = names[0];
+        const rest = names.slice(1);
+        if (lead) {
+          const others =
+            rest.length === 0
+              ? ''
+              : rest.length === 1
+                ? rest[0]
+                : `${rest.slice(0, -1).join(', ')} aur ${rest[rest.length - 1]}`;
+          const othersEn =
+            rest.length === 0
+              ? ''
+              : rest.length === 1
+                ? rest[0]
+                : `${rest.slice(0, -1).join(', ')} and ${rest[rest.length - 1]}`;
+          if (focus === 'bowler') {
+            lines.push(
+              lang === 'hi'
+                ? `• ${lead} ka form accha hai — yeh wicket le sakte hain.` +
+                    (others ? ` ${others} bhi form mein hain.` : '')
+                : `• ${lead} is in good form — they can take wickets.` +
+                    (othersEn ? ` ${othersEn} are also in form.` : ''),
+            );
+          } else {
+            lines.push(
+              lang === 'hi'
+                ? `• ${lead} ka form accha hai — yeh run bana sakte hain.` +
+                    (others ? ` ${others} bhi form mein hain.` : '')
+                : `• ${lead} is in good form — they can score runs.` +
+                    (othersEn ? ` ${othersEn} are also in form.` : ''),
+            );
+          }
+          ranked.forEach((row, i) => {
+            const fig = str(row.valueText ?? row.value);
+            const bit = fig ? ` — ${fig}` : '';
+            lines.push(`• ${i + 1}. ${str(row.name)}${bit}`);
+          });
+        }
       } else if (formAsk) {
         const src = str(data.source);
         const fromLive = /scorecard|live|playing_xi|squad/i.test(src);

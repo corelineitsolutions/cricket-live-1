@@ -35,6 +35,9 @@ describe('fantasy XI routing', () => {
     const today = planAskTools('आज ke match me kon jada run bana shakta he', '15292', tools, { strict: true });
     expect(today[0]?.name).toBe('suggest_fantasy_xi');
     expect(JSON.parse(today[0]!.arguments)).toMatchObject({ focus: 'batter', matchId: '15292' });
+    const jaada = planAskTools('konsa player sabse jaada run banaa sakta hai', '15292', tools, { strict: true });
+    expect(jaada[0]?.name).toBe('suggest_fantasy_xi');
+    expect(JSON.parse(jaada[0]!.arguments)).toMatchObject({ focus: 'batter', matchId: '15292' });
     const bowl = planAskTools('kon jada wicket lega', '15292', tools, { strict: true });
     expect(bowl[0]?.name).toBe('suggest_fantasy_xi');
     expect(JSON.parse(bowl[0]!.arguments)).toMatchObject({ focus: 'bowler', matchId: '15292' });

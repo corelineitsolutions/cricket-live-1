@@ -17,6 +17,7 @@ describe('askFingerprint / needs review', () => {
   it('flags Needs-match and empty answers as review', () => {
     expect(isWeakAskAnswer('कृपया कोई मैच खोलकर फिर पूछें — इस सवाल के लिए लाइव स्कोर चाहिए।')).toBe(true);
     expect(isWeakAskAnswer('Australia won the 2023 Men\'s ODI World Cup.')).toBe(false);
+    expect(isWeakAskAnswer('समझ नहीं आया — कौन सा मैच या क्या जानना है?')).toBe(true);
     expect(
       askNeedsReview({
         outcome: 'answered',
