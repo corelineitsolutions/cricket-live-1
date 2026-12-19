@@ -2114,6 +2114,15 @@ export function createPredictionTools(
           rawShape: 'not_found',
         };
       }
+      const inningsN = Math.max(
+        match.currentInning ?? 0,
+        match.innings?.length ?? 0,
+        match.runsRequired != null || match.target != null ? 2 : 0,
+      );
+      const inningsMeta = {
+        currentInning: inningsN > 0 ? inningsN : match.currentInning,
+        chaseActive: inningsN >= 2 || match.runsRequired != null,
+      };
       let stale = false;
       try {
         const feed = await feeds.get('matchProbHistory', { match_id: resolvedMatchId });
@@ -2127,6 +2136,7 @@ export function createPredictionTools(
             isFinished: match.isFinished,
             stale: feed.stale,
             kind: 'match_win',
+            ...inningsMeta,
             ...parsed,
             message: feed.message,
           };
@@ -2147,6 +2157,7 @@ export function createPredictionTools(
             stale: live.stale || stale,
             available: true,
             kind: 'match_win',
+            ...inningsMeta,
             teams: fromLive.teams,
             favouriteTeam: fromLive.favouriteTeam,
             note: fromLive.note,
@@ -2166,6 +2177,7 @@ export function createPredictionTools(
           isFinished: match.isFinished,
           stale,
           kind: 'match_win',
+          ...inningsMeta,
           ...estimated,
         };
       }
@@ -2177,6 +2189,7 @@ export function createPredictionTools(
         isFinished: match.isFinished,
         available: false,
         kind: 'match_win',
+        ...inningsMeta,
         teams: [],
         note: 'Win outlook not available for this match yet.',
         rawShape: 'unavailable',

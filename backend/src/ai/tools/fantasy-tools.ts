@@ -166,6 +166,130 @@ function walkPitchBlob(node: unknown, depth = 0): string | null {
   return null;
 }
 
+type SeriesStatLeader = { name: string; team: string | null; value: number; valueText: string };
+
+function numLoose(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const n = Number(value.trim().replace(/[*,]/g, ''));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function textLoose(value: unknown): string | null {
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+/** Flatten Latiyal seriesStatsBySeriesId rows (Most Runs / Highest Score / Wickets / Avg). */
+export function parseSeriesStatLeaders(
+  data: unknown,
+  valueKeys: string[],
+): SeriesStatLeader[] {
+  const out: SeriesStatLeader[] = [];
+  const seen = new Set<string>();
+  const walk = (node: unknown) => {
+    if (node == null) return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    const row = asRecord(node);
+    if (!row) return;
+    const name = textLoose(row.player ?? row.player_name ?? row.name ?? row.batsman ?? row.bowler);
+    if (name) {
+      let value: number | null = null;
+      let valueText: string | null = null;
+      for (const key of valueKeys) {
+        const raw = row[key];
+        const n = numLoose(raw);
+        if (n != null) {
+          value = n;
+          valueText = textLoose(raw) ?? String(n);
+          break;
+        }
+      }
+      if (value != null) {
+        const key = name.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push({
+            name,
+            team: textLoose(row.team ?? row.team_name ?? row.country ?? row.team_short),
+            value,
+            valueText: valueText ?? String(value),
+          });
+        }
+        return;
+      }
+    }
+    for (const v of Object.values(row)) {
+      if (v && typeof v === 'object') walk(v);
+    }
+  };
+  walk(data);
+  return out.sort((a, b) => b.value - a.value);
+}
+
+async function resolveSeriesRef(
+  feeds: FeedsService,
+  matches: MatchesService,
+  matchId: string | null,
+): Promise<{ seriesId: number; seriesName: string | null } | null> {
+  if (!matchId) return null;
+  try {
+    const match = await matches.getMatch(matchId);
+    if (match.league?.sportmonksId) {
+      return { seriesId: match.league.sportmonksId, seriesName: match.league.name };
+    }
+  } catch {
+    /* optional */
+  }
+  const mid = Number(matchId);
+  if (!Number.isInteger(mid) || mid <= 0) return null;
+  for (const endpoint of ['matchInfo', 'liveMatch'] as const) {
+    try {
+      const feed = await feeds.get(endpoint, { match_id: String(mid) });
+      const root = asRecord(feed.data);
+      const nested = asRecord(root?.match_info) ?? asRecord(root?.matchInfo) ?? root;
+      const id = numLoose(nested?.series_id ?? nested?.seriesId ?? root?.series_id);
+      if (id != null && id > 0) {
+        return {
+          seriesId: id,
+          seriesName: textLoose(nested?.series ?? nested?.series_name ?? root?.series),
+        };
+      }
+    } catch {
+      /* optional */
+    }
+  }
+  return null;
+}
+
+async function loadSeriesStatBoard(feeds: FeedsService, seriesId: number) {
+  const get = async (type: number, subType: number, keys: string[]) => {
+    try {
+      const feed = await feeds.get('seriesStatsBySeriesId', {
+        series_id: String(seriesId),
+        type: String(type),
+        sub_type: String(subType),
+      });
+      return parseSeriesStatLeaders(feed.data, keys);
+    } catch {
+      return [] as SeriesStatLeader[];
+    }
+  };
+  const [mostRuns, highestScore, bestAverage, mostWickets] = await Promise.all([
+    get(1, 1, ['runs', 'run', 'total_runs', 'most_runs']),
+    get(1, 2, ['highest_score', 'high_score', 'hs', 'runs', 'score', 'run']),
+    get(1, 3, ['avg', 'average', 'batting_avg', 'bat_avg']),
+    get(2, 1, ['wickets', 'wicket', 'wkts', 'wk']),
+  ]);
+  return { mostRuns, highestScore, bestAverage, mostWickets };
+}
+
 function bowlingStyleHint(name: string, role?: string | null): 'spin' | 'pace' | 'unknown' {
   const blob = `${name} ${role ?? ''}`;
   if (SPIN_NAME.test(blob) || /\b(?:sp|sla|lb|lbg|ob)\b/i.test(role ?? '')) return 'spin';
@@ -190,7 +314,7 @@ function buildFocusedPicks(input: {
     return batPool.slice(0, 3).map((p) => ({
       name: p.name,
       team: p.team,
-      reason: `on form (~${p.runs} archive runs) — top run lean`,
+      reason: `career/form (~${p.runs} runs) — top run lean`,
     }));
   }
 
@@ -536,7 +660,60 @@ export function createFantasyTools(
         };
       }
 
+      // "kon jada run / wicket" — prefer this series Stats tab once a match has been played.
+      if ((focus === 'batter' || focus === 'bowler') && resolvedMatchId && teamA && teamB) {
+        const series = await resolveSeriesRef(feeds, matches, resolvedMatchId);
+        if (series) {
+          const board = await loadSeriesStatBoard(feeds, series.seriesId);
+          const hasSeries =
+            board.mostRuns.length > 0 ||
+            board.highestScore.length > 0 ||
+            board.mostWickets.length > 0 ||
+            board.bestAverage.length > 0;
+          if (hasSeries) {
+            const leaders = focus === 'bowler' ? board.mostWickets : board.mostRuns;
+            const picks = (leaders.length ? leaders : focus === 'bowler' ? board.mostWickets : board.highestScore)
+              .slice(0, 3)
+              .map((p) => ({
+                name: p.name,
+                team: p.team,
+                reason:
+                  focus === 'bowler'
+                    ? `series wickets ${p.valueText}`
+                    : `series runs ${p.valueText}`,
+              }));
+            if (picks.length > 0) {
+              return {
+                available: true,
+                source: 'latiyal_series_stats',
+                focus,
+                matchId: resolvedMatchId,
+                matchSource,
+                teams: [teamA, teamB],
+                format: histFormat,
+                seriesId: series.seriesId,
+                seriesName: series.seriesName,
+                seriesStats: {
+                  mostRuns: board.mostRuns.slice(0, 3),
+                  highestScore: board.highestScore.slice(0, 3),
+                  bestAverage: board.bestAverage.slice(0, 3),
+                  mostWickets: board.mostWickets.slice(0, 3),
+                },
+                playingXi,
+                squads: squads.slice(0, 30),
+                suggestedXi: picks,
+                captain: picks[0]?.name ?? null,
+                viceCaptain: picks[1]?.name ?? null,
+                note: 'Series stats from completed matches in this series — not career totals.',
+                feedNotes,
+              };
+            }
+          }
+        }
+      }
+
       // History / form fallback when this match's Playing XI is not out yet (pre-match OK).
+      // First match of a series (no Stats tab yet) may use career/archive runs.
       if (history && teamA && teamB) {
         // Franchise boards (WBBL/BBL) often omit "Women" in the label — try both genders, best data wins.
         const genderOrder: Array<'male' | 'female'> =

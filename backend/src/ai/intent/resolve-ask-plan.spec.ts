@@ -269,8 +269,7 @@ describe('resolveAskPlan', () => {
       signal: signal(),
       classifier: mockClassifier(async () => ({ ok: false, reason: 'timeout', latencyMs: 5000 })),
     });
-    // Win asks now pair get_match + get_win_probability so empty win% still gets a score narrative.
-    expect(plan.calls.map((c) => c.name)).toEqual(['get_match', 'get_win_probability']);
+    expect(plan.calls.map((c) => c.name)).toEqual(['get_win_probability']);
     expect(plan.source).toBe('deterministic');
   });
 
@@ -283,7 +282,7 @@ describe('resolveAskPlan', () => {
       signal: signal(),
       classifier: mockClassifier(async () => ({ ok: false, reason: 'invalid_json', latencyMs: 40 })),
     });
-    expect(plan.calls.map((c) => c.name)).toEqual(['get_match', 'get_win_probability']);
+    expect(plan.calls.map((c) => c.name)).toEqual(['get_win_probability']);
   });
 
   it('works without a classifier (mock-only rollback)', async () => {

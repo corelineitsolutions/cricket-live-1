@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildXiFromLiveForm, parseFantasyPlayerFeed, pitchBowlingLean } from './fantasy-tools';
+import { buildXiFromLiveForm, parseFantasyPlayerFeed, parseSeriesStatLeaders, pitchBowlingLean } from './fantasy-tools';
 import { scoreFixturePair } from './live-tools';
 import { guessFantasyTeam, planAskTools, wantsFantasyXi } from '../llm/mock-llm.provider';
 
@@ -20,6 +20,7 @@ describe('fantasy XI routing', () => {
     expect(wantsFantasyXi('in dream team')).toBe(true);
     expect(wantsFantasyXi('today ilt match best player')).toBe(true);
     expect(wantsFantasyXi('kon jada run marega')).toBe(true);
+    expect(wantsFantasyXi('आज ke match me kon jada run bana shakta he')).toBe(true);
     expect(wantsFantasyXi('kon jada wicket lega')).toBe(true);
   });
 
@@ -31,6 +32,9 @@ describe('fantasy XI routing', () => {
       team1: 'Dubai Capitals',
       team2: 'Sharjah Warriors',
     });
+    const today = planAskTools('आज ke match me kon jada run bana shakta he', '15292', tools, { strict: true });
+    expect(today[0]?.name).toBe('suggest_fantasy_xi');
+    expect(JSON.parse(today[0]!.arguments)).toMatchObject({ focus: 'batter', matchId: '15292' });
     const bowl = planAskTools('kon jada wicket lega', '15292', tools, { strict: true });
     expect(bowl[0]?.name).toBe('suggest_fantasy_xi');
     expect(JSON.parse(bowl[0]!.arguments)).toMatchObject({ focus: 'bowler', matchId: '15292' });
@@ -116,5 +120,19 @@ describe('parseFantasyPlayerFeed', () => {
     expect(players.map((p) => p.name)).toEqual(
       expect.arrayContaining(['Travis Head', 'Pat Cummins', 'Jos Buttler']),
     );
+  });
+});
+
+describe('parseSeriesStatLeaders', () => {
+  it('reads Most Runs rows from Latiyal series stats', () => {
+    const rows = parseSeriesStatLeaders(
+      [
+        { player: 'Rohit Sharma', team: 'India', runs: '295' },
+        { player_name: 'Virat Kohli', team_name: 'India', runs: 210 },
+      ],
+      ['runs', 'run'],
+    );
+    expect(rows[0]).toMatchObject({ name: 'Rohit Sharma', value: 295 });
+    expect(rows[1]?.name).toBe('Virat Kohli');
   });
 });

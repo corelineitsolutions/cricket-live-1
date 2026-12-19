@@ -512,6 +512,100 @@ describe('planAskTools', () => {
     expect(ans).not.toMatch(/Current Status|Required Rate|crease/i);
   });
 
+  it('routes match-win asks to win% and answers by innings', async () => {
+    const tools = new Set([...available, 'get_match', 'get_win_probability']);
+    for (const q of ['match win....?', 'match kon win hoga', 'IND बनाम SL की जीत संभावना क्या है?']) {
+      const calls = planAskTools(q, '14193', tools, { strict: true });
+      expect(calls.map((c) => c.name), q).toEqual(['get_win_probability']);
+    }
+
+    const { composeAskAnswer } = await import('./llm/mock-llm.provider');
+    const firstInn = composeAskAnswer(
+      [
+        { role: 'user', content: 'match kon win hoga' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'get_win_probability',
+          content: JSON.stringify({
+            available: true,
+            currentInning: 1,
+            matchTeams: ['India', 'Sri Lanka'],
+            teams: [
+              { team: 'India', probabilityPercent: 60 },
+              { team: 'Sri Lanka', probabilityPercent: 40 },
+            ],
+          }),
+        },
+      ],
+      'hi',
+    );
+    expect(firstInn).toMatch(/India 60%/);
+    expect(firstInn).toMatch(/Sri Lanka 40%/);
+    expect(firstInn).not.toMatch(/Match:|Crease|Score:/);
+
+    const secondInn = composeAskAnswer(
+      [
+        { role: 'user', content: 'match win' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'get_win_probability',
+          content: JSON.stringify({
+            available: true,
+            currentInning: 2,
+            chaseActive: true,
+            matchTeams: ['India', 'Sri Lanka'],
+            teams: [
+              { team: 'India', probabilityPercent: 58 },
+              { team: 'Sri Lanka', probabilityPercent: 42 },
+            ],
+          }),
+        },
+      ],
+      'en',
+    );
+    expect(secondInn.trim()).toBe('India');
+    expect(secondInn).not.toMatch(/%/);
+  });
+
+  it('composes jada-run asks as series ranking 1-2-3, not Stats cards', async () => {
+    const { composeAskAnswer } = await import('./llm/mock-llm.provider');
+    const ans = composeAskAnswer(
+      [
+        { role: 'user', content: 'आज ke match me kon jada run bana shakta he' },
+        {
+          role: 'tool',
+          toolCallId: '1',
+          name: 'suggest_fantasy_xi',
+          content: JSON.stringify({
+            available: true,
+            source: 'latiyal_series_stats',
+            focus: 'batter',
+            teams: ['India', 'Sri Lanka'],
+            seriesName: 'Sri Lanka tour of India, 2026',
+            seriesStats: {
+              mostRuns: [
+                { name: 'Rohit Sharma', team: 'India', value: 295, valueText: '295' },
+                { name: 'Virat Kohli', team: 'India', value: 180, valueText: '180' },
+                { name: 'Pathum Nissanka', team: 'Sri Lanka', value: 120, valueText: '120' },
+              ],
+              highestScore: [{ name: 'Rohit Sharma', team: 'India', value: 179, valueText: '179' }],
+              mostWickets: [{ name: 'Asitha Fernando', team: 'Sri Lanka', value: 6, valueText: '6' }],
+              bestAverage: [{ name: 'Rohit Sharma', team: 'India', value: 147.5, valueText: '147.50' }],
+            },
+            suggestedXi: [{ name: 'Rohit Sharma', team: 'India', reason: 'series runs 295' }],
+          }),
+        },
+      ],
+      'hi',
+    );
+    expect(ans).toMatch(/1\.\s*Rohit Sharma/);
+    expect(ans).toMatch(/2\.\s*Virat Kohli/);
+    expect(ans).toMatch(/3\.\s*Pathum Nissanka/);
+    expect(ans).not.toMatch(/Most runs|Highest score|Most wickets|Best average|सबसे ज्यादा|Stats|179|Asitha|15073/i);
+  });
+
   it('composes win-chance chips as draw% or only favoured team name', async () => {
     const { composeAskAnswer } = await import('./llm/mock-llm.provider');
     const drawAns = composeAskAnswer(
@@ -523,6 +617,7 @@ describe('planAskTools', () => {
           name: 'get_win_probability',
           content: JSON.stringify({
             available: true,
+            currentInning: 2,
             teams: [
               { team: 'Draw', probabilityPercent: 70 },
               { team: 'New Zealand', probabilityPercent: 18 },
@@ -545,6 +640,7 @@ describe('planAskTools', () => {
           name: 'get_win_probability',
           content: JSON.stringify({
             available: true,
+            currentInning: 2,
             matchTeams: ['South Africa Women', 'India Women'],
             teams: [
               { team: 'India Women', probabilityPercent: 48 },
@@ -857,7 +953,7 @@ describe('planAskTools', () => {
       expect.arrayContaining(['get_match', 'get_recent_commentary']),
     );
     const win = planAskTools("Who is likely to win today's match?", '15142', tools, { strict: true }).map((c) => c.name);
-    expect(win).toEqual(expect.arrayContaining(['get_match', 'get_win_probability']));
+    expect(win).toEqual(['get_win_probability']);
     expect(isLiveMatchQuestion('Is this team in a strong position right now?')).toBe(true);
     expect(isLiveMatchQuestion('How many runs does India need to win?')).toBe(true);
     expect(planAskTools('How many runs does India need to win?', '15142', tools, { strict: true })[0]?.name).toBe('get_match');

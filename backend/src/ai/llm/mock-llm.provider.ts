@@ -31,6 +31,8 @@ export function normalizeAskQuestion(question: string): string {
   // Dotted Hinglish: "3.december.ka.top.plaer" → spaces; keep decimal overs (6.4).
   out = out.replace(/(\d)\.([A-Za-z])/g, '$1 $2').replace(/([A-Za-z])\.(\d)/g, '$1 $2').replace(/([A-Za-z])\.([A-Za-z])/g, '$1 $2');
   out = out.replace(/\bplaer\b/gi, 'player').replace(/\bteem\b/gi, 'team').replace(/\bbanam\b/gi, 'vs');
+  // Trailing "match win....?" / ellipsis — keep decimal overs intact.
+  out = out.replace(/[.?!,;:…]+$/g, '').trim();
   // Typos / jammed vs: "india vssl", "indvssl", "shrilanka".
   out = out
     .replace(/\bshrilanka\b/gi, 'sri lanka')
@@ -136,7 +138,7 @@ const PERSONAL_BIO_WORDS =
 const TOSS_WORDS =
   /\btoss\b|टॉस|toss\s+kon|kon\s+.*\btoss|toss\s+jit|jit\s+.*\btoss|who\s+(?:will\s+)?win\s+the\s+toss|toss\s+kon\s+jit|how\s+win\s+toss/i;
 const WIN_PROB_WORDS =
-  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+kon\s+jit|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+jit|yah\s+match.{0,20}jit|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
+  /win\s*chance|win\s*prob|probability|who\s+will\s+win|who\s+wins|who\s+win\s+(?:the\s+|this\s+)?match|who\s+do\s+you\s+think\s+will\s+win|what\s+do\s+you\s+think\s+who\s+win|can they chase|chase this|likely to win|match\s+win\b|match\s+winner|winner\s+of\s+(?:this\s+|the\s+)?match|match\s+kon\s+(?:jit|win)|(?:kon|kaun|koun)\s+win|win\s+hoga|kon\s+jit\s+sakt|jit\s+sakt[ae]|favourites?|की\s*जीत\s*संभावना|जीत(?:ने)?\s*की\s*संभावना|जीत\s*संभावना|कौन\s*जीतेगा|मैच\s*कौन\s*जीत|मैच\s*विन|विन\s*होगा|कौन\s*जीत\s*सक|कोन\s*जित|कौन\s*जित|(?:^|\b)(?:kon|kaun|koun|कोन|कौन)\s+(?:(?:team|match|मैच|टीम)\s+)?(?:jit|jitega|jeetega|jeete?ga|jeet(?:ega)?|win|जितेगा|जीतेगा|जितने|जीतने)|(?:team|match|मैच|टीम)\s+(?:kon|kaun|कोन|कौन)\s+(?:jit|jitega|jeet|win|जीत|जित)|jeet\s*rh[aei]|jitne\s+wala|jeetne\s+wala|aaj\s+(?:ka\s+)?(?:match\s+)?(?:kon|kaun|prediction)|(?:match\s+)?prediction\s+(?:do|de|bata|to\s+de)|ismein\s+(?:kaun|kon)\s+(?:jit|win)|yah\s+match.{0,20}(?:jit|win)|kaun\s+jitega|kon\s+jitega|कोन\s+जितेगा|कौन\s+जितेगा/i;
 
 /** Chip-style "win chance / जीत संभावना" — favoured team name only (not score dump). */
 const PURE_WIN_CHANCE_ASK =
@@ -144,12 +146,25 @@ const PURE_WIN_CHANCE_ASK =
 /** "Which team is in a strong position / who is winning" — same: one team name only. */
 const STRONG_SIDE_NAME_ASK =
   /strong\s+position|good\s+position|dominant\s+position|who\s+(?:is\s+)?winning|winning\s+this\s+match|मजबूत\s*स्थिति|(?:kaun|koun|कौन)\s*si\s*team\s*mazboot|कौन\s*सी\s*टीम\s*मजबूत/i;
-function wantsFavouredTeamNameOnly(q: string): boolean {
-  return PURE_WIN_CHANCE_ASK.test(q) || STRONG_SIDE_NAME_ASK.test(q);
-}
 /** "Target chase ho sakata / run ho sakate kya" — AllCric-style chase outlook (not dry target line). */
 const CHASE_POSSIBLE_WORDS =
   /(?:target\s+)?chase\s+ho\s+saka?t[aei]?|chase\s+(?:ho\s+)?saka?t[aei]?|kya\s+chase|can\s+(?:they|we)\s+chase|chase\s+possible|possible\s+to\s+chase|run\s+ho\s+saka?t[aei]?|runs?\s+ho\s+saka?t[aei]?|ban\s+jayega\s+kya|jeet\s+saka?t[aei]?|win\s+ho\s+saka?t[aei]?|chase\s+kar\s+saka?t[aei]?|kya\s+ban\s+saka?t[aei]?|possible\s+hai\s+kya|mushkil\s+hai\s+kya/i;
+/** Who-wins / win-chance (not chase outlook) — load win% only, never a score dump. */
+function wantsMatchWinOutlook(q: string): boolean {
+  if (CHASE_POSSIBLE_WORDS.test(q)) return false;
+  return WIN_PROB_WORDS.test(q) || PURE_WIN_CHANCE_ASK.test(q) || STRONG_SIDE_NAME_ASK.test(q);
+}
+function isChaseInningsWin(data: Record<string, unknown>): boolean {
+  const n = Number(data.currentInning);
+  if (Number.isFinite(n) && n >= 2) return true;
+  return data.chaseActive === true;
+}
+/** 2nd innings / chase / strong-position → favoured name; 1st innings who-win → both %. */
+function wantsFavouredTeamNameOnly(q: string, data?: Record<string, unknown>): boolean {
+  if (STRONG_SIDE_NAME_ASK.test(q)) return true;
+  if (!wantsMatchWinOutlook(q)) return false;
+  return data ? isChaseInningsWin(data) : false;
+}
 /** Hinglish / English: "next wicket kb hogi" — live match, never player-history name guess. */
 const NEXT_WICKET_WORDS =
   /next\s+wicket|wicket\s+(?:kab|kb)\s+hog|kab\s+(?:wicket|out)|kb\s+(?:wicket|out)|when\s+(?:will\s+)?(?:the\s+)?next\s+wicket|अगला\s*विकेट|विकेट\s*कब/i;
@@ -195,7 +210,7 @@ const FIXTURE_PLAYER_FORM_WORDS =
 
 /** Top run-scorer lean (not full innings project_score). */
 const TOP_BATTER_FORM_ASK =
-  /kon\s+jada\s+run|kaun\s+jada\s+run|kon\s+jyada\s+run|kaun\s+jyada\s+run|jada\s+run\s+mareg|jyada\s+run\s+mareg|sabse\s+(?:jyada|jada)\s+run|most\s+runs?\s+(?:today|aaj|in\s+(?:this|the)\s+match)|who\s+will\s+score\s+the\s+most|top\s+(?:5\s+)?batters?|कौन\s*ज्यादा\s*रन/i;
+  /kon\s+jada\s+run|kaun\s+jada\s+run|kon\s+jyada\s+run|kaun\s+jyada\s+run|jada\s+run\s+(?:mareg|bana|banaa)|jyada\s+run\s+(?:mareg|bana|banaa)|run\s+bana\s+sh?akta|sabse\s+(?:jyada|jada)\s+run|most\s+runs?\s+(?:today|aaj|in\s+(?:this|the)\s+match)|who\s+will\s+score\s+the\s+most|top\s+(?:5\s+)?batters?|कौन\s*ज्यादा\s*रन/i;
 
 /** Top wicket-taker lean (form + pitch spin/pace). */
 const TOP_BOWLER_FORM_ASK =
@@ -1208,9 +1223,14 @@ export function planAskTools(
   const question = normalizeAskQuestion(questionRaw);
   const p: Parsed = { question, matchId, lang: 'en', toolMessages: [] };
   // Match-winner BEFORE fantasy/toss — "kon jitega" must never become toss or Dream11.
-  if (wantsWinAsk(p.question) && (available.has('get_win_probability') || available.has('get_match'))) {
-    // Chip "जीत संभावना / strong position" → favoured team name only. Skip score dump.
-    if (wantsFavouredTeamNameOnly(p.question) && available.has('get_win_probability')) {
+  // Tournament "who win the 2024 world cup" stays on event results.
+  if (
+    wantsWinAsk(p.question) &&
+    !(guessEvent(p.question) && !p.matchId) &&
+    (available.has('get_win_probability') || available.has('get_match'))
+  ) {
+    // Who-wins / win-chance / strong position → win% only (innings decides % vs team name).
+    if (wantsMatchWinOutlook(p.question) && available.has('get_win_probability')) {
       if (p.matchId) {
         return [
           {
@@ -1230,7 +1250,6 @@ export function planAskTools(
           },
         ];
       }
-      // Open match context usually supplies matchId; still prefer win% alone over live dump.
       return [
         {
           id: 'mock_1',
@@ -2796,12 +2815,15 @@ function compose(p: Parsed): string {
           return `${name} ${str(t.probabilityPercent)}%`;
         });
       const hasMatchTool = p.toolMessages.some((t) => t.name === 'get_match' && !t.data.error);
-      const nameOnly = wantsFavouredTeamNameOnly(p.question);
+      const nameOnly = wantsFavouredTeamNameOnly(p.question, data);
 
       if (data.available && usableTeams.length > 0) {
         const parts = formatWinParts(usableTeams);
-        if (nameOnly) {
-          // One-line chip: Draw → "ड्रॉ की संभावना"; else only the favoured team name.
+        if (wantsMatchWinOutlook(p.question) && !nameOnly) {
+          // 1st innings: complete API split, e.g. "India 60%, Sri Lanka 40%".
+          lines.push(parts.join(', '));
+        } else if (nameOnly) {
+          // 2nd innings / strong position: Draw → "ड्रॉ की संभावना"; else favoured team name.
           const ranked = [...usableTeams].sort(
             (a, b) => Number(b.probabilityPercent ?? 0) - Number(a.probabilityPercent ?? 0),
           );
@@ -3319,40 +3341,17 @@ function compose(p: Parsed): string {
             ? `${vs} के लिए इस मैच की Fantasy XI अभी API में नहीं है, और पुराना फॉर्म/टॉप 11 भी नहीं मिला। Playing XI आने पर फिर पूछें।`
             : `No Fantasy XI for ${vs} in this match's API yet, and archive form/top 11 was also empty. Ask again when Playing XI is published.`,
         );
-      } else if (focus === 'batter' || focus === 'bowler') {
-        lines.push(
-          lang === 'hi'
-            ? focus === 'batter'
-              ? `${vs} — फॉर्म से ज्यादा रन के lean (अनुमान):`
-              : `${vs} — फॉर्म से ज्यादा विकेट के lean (अनुमान):`
-            : focus === 'batter'
-              ? `${vs} — top run-scorer leans from recent form (estimate):`
-              : `${vs} — top wicket leans from recent form (estimate):`,
-        );
-        xi.slice(0, 3).forEach((row, i) => {
-          const why = row.reason ? ` — ${str(row.reason)}` : '';
+      } else if (source === 'latiyal_series_stats' || focus === 'batter' || focus === 'bowler') {
+        const stats = (data.seriesStats as Record<string, Array<Record<string, unknown>>> | undefined) ?? {};
+        const ranked =
+          source === 'latiyal_series_stats'
+            ? ((focus === 'bowler' ? stats.mostWickets : stats.mostRuns) ?? xi).slice(0, 3)
+            : xi.slice(0, 3);
+        ranked.forEach((row, i) => {
           const bit = row.team ? ` (${str(row.team)})` : '';
-          lines.push(`${i + 1}. ${str(row.name)}${bit}${why}`);
+          const fig = source === 'latiyal_series_stats' ? str(row.valueText ?? row.value) : '';
+          lines.push(`• ${i + 1}. ${str(row.name)}${bit}${fig ? ` — ${fig}` : ''}`);
         });
-        const lean = str(data.pitchLean);
-        if (focus === 'bowler' && lean === 'spin') {
-          lines.push(
-            lang === 'hi'
-              ? 'आज की पिच स्पिन-फ्रेंडली लगती है — तेज गेंदबाज फॉर्म में हों तो भी स्पिनर को प्राथमिकता।'
-              : 'Pitch text looks spin-friendly — preferring spinners even if a pacer led last-match wickets.',
-          );
-        } else if (focus === 'bowler' && lean === 'pace') {
-          lines.push(
-            lang === 'hi'
-              ? 'आज की पिच पेस/सीम के अनुकूल लगती है — तेज गेंदबाजों का lean।'
-              : 'Pitch text looks pace/seam-friendly — leaning fast bowlers.',
-          );
-        }
-        lines.push(
-          lang === 'hi'
-            ? 'पुराने मैच फॉर्म + पिच संकेत पर आधारित — गारंटी नहीं।'
-            : 'Based on past-match form + pitch cues — not a guarantee.',
-        );
       } else if (formAsk) {
         const src = str(data.source);
         const fromLive = /scorecard|live|playing_xi|squad/i.test(src);
@@ -3431,8 +3430,8 @@ function compose(p: Parsed): string {
     } else if (name === 'get_match') {
       if (NEXT_WICKET_WORDS.test(p.question)) {
         lines.push(...describeNextWicketOutlook(data, lang));
-      } else if (wantsFavouredTeamNameOnly(p.question)) {
-        // Win-chance / strong-position chips are answered by get_win_probability — skip score dump.
+      } else if (wantsMatchWinOutlook(p.question)) {
+        // Who-wins / win-chance / strong-position are answered by get_win_probability — skip score dump.
       } else if (
         CHASE_POSSIBLE_WORDS.test(p.question) ||
         WIN_PROB_WORDS.test(p.question) ||
