@@ -65,7 +65,7 @@ export function CyberAttackScreen({ onSecretLogin }: { onSecretLogin: () => void
           }}
           className="animate-pulse text-center text-5xl font-black tracking-widest text-red-600 sm:text-7xl"
         >
-          CYBER ATTACK
+          UNDER ATTACK
         </button>
         <p className="mt-4 text-sm text-red-400">SYSTEM LOCKED · LOOPING CODE</p>
 
