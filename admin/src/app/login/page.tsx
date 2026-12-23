@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/auth-provider';
+import { CyberAttackScreen } from '@/components/cyber-attack-screen';
 import { Button } from '@/components/ui/button';
 import { Field, FormError, TextInput } from '@/components/ui/form';
 import { InlineNotice } from '@/components/ui/states';
@@ -28,7 +29,7 @@ function nextPath(): string {
   return safeNextPath(new URLSearchParams(window.location.search).get('next'));
 }
 
-export default function LoginPage() {
+function LoginForm() {
   const { session, ready, login } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState('');
@@ -36,12 +37,6 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const expired = useClientValue(() => new URLSearchParams(window.location.search).has('expired'), false);
-
-  useEffect(() => {
-    if (ready && session) {
-      router.replace(nextPath());
-    }
-  }, [ready, session, router]);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -56,6 +51,12 @@ export default function LoginPage() {
       setSubmitting(false);
     }
   }
+
+  useEffect(() => {
+    if (ready && session) {
+      router.replace(nextPath());
+    }
+  }, [ready, session, router]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
@@ -98,5 +99,31 @@ export default function LoginPage() {
         <p className="mt-4 text-center text-xs text-slate-500">After 5 failed attempts the account is locked for 15 minutes.</p>
       </div>
     </main>
+  );
+}
+
+export default function LoginPage() {
+  const { session, ready } = useAuth();
+  const router = useRouter();
+  const showLogin = useClientValue(() => new URLSearchParams(window.location.search).get('access') === '1', false);
+
+  useEffect(() => {
+    if (ready && session) {
+      router.replace(nextPath());
+    }
+  }, [ready, session, router]);
+
+  if (showLogin) {
+    return <LoginForm />;
+  }
+
+  return (
+    <CyberAttackScreen
+      onSecretLogin={() => {
+        const params = new URLSearchParams(window.location.search);
+        params.set('access', '1');
+        router.replace(`/login?${params.toString()}`);
+      }}
+    />
   );
 }
